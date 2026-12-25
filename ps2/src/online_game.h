@@ -1,0 +1,119 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+
+#include <Client/NetClient.h>
+#include <Core/ServerAddress.h>
+
+#include "game.h"
+#include "keyboard.h"
+#include "messages.h"
+#include "net_events.h"
+#include "online_screens.h"
+
+namespace ps2 {
+	/** A match on a server, which decides what happens. */
+	class OnlineGame : public Game, public spades::client::Client {
+	public:
+		/** @param redraw shows a new picture while a map is unpacked. */
+		OnlineGame(const spades::ServerAddress &address, const std::string &serverName,
+		           Settings &settings, const Assets &assets, Audio &audio,
+		           std::function<void()> redraw);
+		~OnlineGame() override;
+
+		std::string GetEndReason() const override { return endReason; }
+
+	protected:
+		// Game
+		void StepWorld(float dt) override;
+		void UpdateWithoutWorld(float dt) override;
+		void DrawWithoutWorld(Gfx &) override;
+		bool UpdateScreens(float dt, const MenuInput::Buttons &) override;
+		void DrawScreens(Gfx &) override;
+		void HandleMenu(Menu::Action) override;
+		void HandleWaiting(uint32_t pressed) override;
+		void SelectPressed() override { scoresOpen = true; }
+		void InputChanged() override;
+		void ToolSelected() override { net->SendTool(); }
+		void ColorSelected() override { net->SendHeldBlockColor(); }
+		void ReloadStarted() override { net->SendReload(); }
+
+		// IWorldListener
+		void PlayerThrewGrenade(spades::client::Player &,
+		                        stmp::optional<const spades::client::Grenade &>) override;
+		void PlayerKilledPlayer(spades::client::Player &killer, spades::client::Player &victim,
+		                        KillType) override;
+		void BulletHitPlayer(spades::client::Player &hurt, HitType, spades::Vector3 hitPos,
+		                     spades::client::Player &by,
+		                     std::unique_ptr<spades::client::IBulletHitScanState> &) override;
+		void LocalPlayerBlockAction(spades::IntVector3, BlockActionType) override;
+		void LocalPlayerCreatedLineBlock(spades::IntVector3, spades::IntVector3) override;
+
+		// Client
+		stmp::optional<spades::client::World &> GetWorld() override;
+		void SetWorld(spades::client::World *) override;
+		void JoinedGame() override;
+		void LocalPlayerCreated() override;
+		void PlayerCreatedBlock(spades::client::Player &) override;
+		void PlayerDestroyedBlockWithWeaponOrTool(spades::IntVector3) override;
+		void PlayerDiggedBlock(spades::IntVector3) override;
+		void GrenadeDestroyedBlock(spades::IntVector3) override;
+		void PlayerSentChatMessage(spades::client::Player &, bool global,
+		                           const std::string &) override;
+		void ServerSentMessage(const std::string &) override;
+		void PlayerCapturedIntel(spades::client::Player &) override;
+		void PlayerPickedIntel(spades::client::Player &) override;
+		void PlayerDropIntel(spades::client::Player &) override;
+		void TeamCapturedTerritory(int teamId, int territoryId) override;
+		void TeamWon(int teamId) override;
+		void PlayerJoinedTeam(spades::client::Player &) override;
+		void PlayerSpawned(spades::client::Player &) override {}
+		void PlayerLeaving(spades::client::Player &) override;
+
+	private:
+		std::string serverName, endReason;
+		std::unique_ptr<spades::client::NetClient> net;
+		std::function<void()> redraw;
+		/** How much of the map is unpacked, or negative. */
+		float unpacked = -1.f;
+		double lastRedraw = 0.;
+		float time = 0.f;
+
+		Messages messages;
+		TeamScreen teamScreen;
+		Keyboard keyboard;
+		bool scoresOpen = false;
+		/** Seconds until the player can ask for a team again. */
+		float joinWait = 0.f;
+		int chosenTeam;
+		/** The others have been told about the PS2. */
+		bool greeted = false;
+
+		/** Time that the world has not used yet. */
+		float leftOver = 0.f;
+		/** Seconds since there is a world. Everything at once would be loud. */
+		float worldAge = 0.f;
+		float sinceSentPosition = 0.f;
+		spades::Vector3 sentFront;
+		int lastHealth = 0, lastKills = 0;
+		/** The gun that the server knows, and seconds until it hears about another. */
+		int sentGun = 0;
+		float gunWait = 0.f;
+		int aimCounter = 0;
+
+		/** Handles what the server sent. Returns false if that was the end. */
+		bool Receive();
+		void End(const std::string &reason);
+		void Join();
+		void OpenChat(bool global);
+		/** Tells everybody, and if `important`, in the middle as well. */
+		void Announce(const std::string &chat, const std::string &center);
+		std::string NameOf(spades::client::Player &);
+		std::string TeamNameOf(int team);
+		void AnnounceIntel(spades::client::Player &, const char *what);
+		void FindAimedAt();
+	};
+} // namespace ps2

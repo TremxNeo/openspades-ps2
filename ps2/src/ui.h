@@ -33,7 +33,7 @@ namespace ps2 {
 		struct Buttons {
 			/** Pressed since the last time. */
 			uint32_t pressed = 0;
-			/** The directions, again and again while they are held. */
+			/** The directions and SQUARE (delete), again and again while they are held. */
 			uint32_t repeated = 0;
 		};
 		/** Has to be called all the time, or held buttons would count as new ones. */

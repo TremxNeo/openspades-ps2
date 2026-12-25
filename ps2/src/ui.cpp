@@ -65,7 +65,8 @@ namespace ps2 {
 
 	MenuInput::Buttons MenuInput::Update(float dt, const PadState &pad) {
 		constexpr float RepeatDelay = 0.35f, RepeatInterval = 0.09f;
-		constexpr uint32_t Directions = ButtonLeft | ButtonRight | ButtonUp | ButtonDown;
+		constexpr uint32_t Repeated =
+		  ButtonLeft | ButtonRight | ButtonUp | ButtonDown | ButtonSquare;
 		// the stick has to go back further than it had to be pushed
 		uint32_t held = pad.buttons;
 		auto axis = [&](float v, uint32_t less, uint32_t more) {
@@ -80,15 +81,15 @@ namespace ps2 {
 		Buttons out;
 		out.pressed = held & ~previous;
 		previous = held;
-		if ((out.pressed & Directions) || !(held & Directions)) {
+		if ((out.pressed & Repeated) || !(held & Repeated)) {
 			repeatTime = 0.f;
-			out.repeated = out.pressed & Directions;
+			out.repeated = out.pressed & Repeated;
 			return out;
 		}
 		repeatTime += dt;
 		if (repeatTime >= RepeatDelay) {
 			repeatTime -= RepeatInterval;
-			out.repeated = held & Directions;
+			out.repeated = held & Repeated;
 		}
 		return out;
 	}

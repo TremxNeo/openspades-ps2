@@ -23,7 +23,7 @@ CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
         Client/TCGameMode Core/CP437 Core/DeflateStream
 ENET := callbacks compress host list packet peer protocol
 PORT := assets atmosphere block_mesh bodies camera controls effects game hittest_stub hud keyboard \
-        lens_flare map_loader map_screen map_wrapper menu messages model network offline_game \
+        lens_flare map_loader map_screen map_wrapper menu messages model network offline_game online_game online_screens \
         platform_stubs settings surface_map tint ui view_weapon world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
@@ -119,7 +119,7 @@ HOST_FLAGS := $(DEFS) $(CXXSTD) -MMD -MP -O2 -g $(INCS)
 
 host: $(BUILD)/host
 
-$(BUILD)/host: $(HOST_OBJS) host/host_main.cpp host/gfx_host.cpp host/platform_host.cpp
+$(BUILD)/host: $(HOST_OBJS) $(wildcard host/*.cpp)
 	$(HOST_CXX) $(HOST_FLAGS) $^ -lz -o $@
 
 $(BUILD)/host-obj/core/%.o: $(SRC)/%.cpp

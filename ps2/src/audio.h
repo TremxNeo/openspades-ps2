@@ -23,8 +23,13 @@ namespace ps2 {
 			this->right = right;
 		}
 
+		/** Ignores sounds from now on, or stops doing that. */
+		void SetMuted(bool m) { muted = m; }
+
 		/** A sound somewhere in the world. */
 		void Play(SoundId id, spades::Vector3 position, SoundParam param = SoundParam()) {
+			if (muted)
+				return;
 			const spades::Vector3 offset = position - eye;
 			const float distance = offset.GetLength();
 			// OpenAL's inverse distance model, which the desktop game uses
@@ -38,7 +43,8 @@ namespace ps2 {
 
 		/** A sound that moves with the player; +x is to the right. */
 		void PlayLocal(SoundId id, float x = 0.f, SoundParam param = SoundParam()) {
-			Start(id, param.volume, x);
+			if (!muted)
+				Start(id, param.volume, x);
 		}
 
 	protected:
@@ -46,6 +52,7 @@ namespace ps2 {
 		virtual void Start(SoundId id, float gain, float pan) = 0;
 
 	private:
+		bool muted = false;
 		spades::Vector3 eye = spades::MakeVector3(0, 0, 0);
 		spades::Vector3 right = spades::MakeVector3(1, 0, 0);
 	};

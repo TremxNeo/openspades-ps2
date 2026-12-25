@@ -16,35 +16,23 @@
 #include <Core/MemoryStream.h>
 
 #include "../src/offline_game.h"
+#include "check.h"
 #include "gfx_host.h"
 
 using namespace ps2;
 using spades::client::GameMap;
 using spades::client::Player;
 
+int failures = 0;
+
+void Check(bool ok, const char *what) {
+	std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+	std::fflush(stdout);
+	if (!ok)
+		failures++;
+}
+
 namespace {
-	int failures = 0;
-
-	/** Only remembers what was played. */
-	class LogAudio : public Audio {
-	public:
-		struct Entry {
-			SoundId id;
-			float gain, pan;
-		};
-		std::vector<Entry> log;
-
-		bool Has(SoundId first, SoundId last) const {
-			return std::any_of(log.begin(), log.end(), [&](const Entry &e) {
-				return e.id >= first && e.id <= last && e.gain > 0.05f;
-			});
-		}
-		bool Has(SoundId id) const { return Has(id, id); }
-
-	protected:
-		void Start(SoundId id, float gain, float pan) override { log.push_back({id, gain, pan}); }
-	};
-
 	std::vector<unsigned char> ReadFile(const char *path) {
 		std::vector<unsigned char> data;
 		if (FILE *f = std::fopen(path, "rb")) {
@@ -53,12 +41,6 @@ namespace {
 			std::fclose(f);
 		}
 		return data;
-	}
-
-	void Check(bool ok, const char *what) {
-		std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
-		if (!ok)
-			failures++;
 	}
 
 	struct Session {
@@ -121,15 +103,17 @@ namespace {
 } // namespace
 
 int main(int argc, char **argv) {
-	if (argc != 4) {
-		std::fprintf(stderr, "usage: host <map.vxl> <assets.bin> <out-dir>\n");
+	const bool online = argc == 5 && std::string(argv[1]) == "online";
+	if (argc != 4 && !online) {
+		std::fprintf(stderr, "usage: host <map.vxl> <assets.bin> <out-dir>\n"
+		                     "       host online <address> <assets.bin> <out-dir>\n");
 		return 2;
 	}
-	const std::vector<unsigned char> vxl = ReadFile(argv[1]), pack = ReadFile(argv[2]);
+	const std::vector<unsigned char> pack = ReadFile(argv[argc - 2]);
 	const Assets assets(pack.data(), pack.size());
 
 	Session s;
-	s.out = argv[3];
+	s.out = argv[argc - 1];
 	{
 		const Assets::Blob sheet = assets.GetSheet();
 		const uint32_t *palette =
@@ -139,6 +123,10 @@ int main(int argc, char **argv) {
 			pixels[i] = palette[sheet.data[i]];
 		s.gfx.SetSheet(pixels, SheetSize, SheetSize);
 	}
+	if (online)
+		return CheckOnline(argv[2], assets, s.gfx, s.out) ? 1 : 0;
+
+	const std::vector<unsigned char> vxl = ReadFile(argv[1]);
 	s.game.reset(new OfflineGame(vxl.data(), vxl.size(), s.settings, assets, s.audio));
 
 	// --- moving -----------------------------------------------------------------

@@ -8,6 +8,8 @@
 namespace ps2 {
 	namespace {
 		constexpr float LineHeight = 17.f, MarginX = 28.f;
+		/** More would hide too much of the world. */
+		constexpr int MaxChatLines = 6;
 		/** The end of a message fades away during its last second. */
 		float Fade(float timeLeft) { return std::max(0.f, std::min(timeLeft, 1.f)); }
 
@@ -127,7 +129,9 @@ namespace ps2 {
 		const float squeeze = wide ? WideSqueeze : 1.f;
 		gfx.SetSqueeze(squeeze, 0.f);
 		float y = ViewH - 84.f;
-		for (auto line = chat.rbegin(); line != chat.rend() && line->timeLeft > 0.f; ++line) {
+		int lines = MaxChatLines;
+		for (auto line = chat.rbegin();
+		     line != chat.rend() && line->timeLeft > 0.f && lines-- > 0; ++line) {
 			DrawLine(gfx, MarginX, y, *line, Fade(line->timeLeft));
 			y -= LineHeight;
 		}

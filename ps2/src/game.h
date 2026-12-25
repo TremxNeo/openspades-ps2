@@ -41,6 +41,8 @@ namespace ps2 {
 
 		virtual void Update(float dt, const PadState &pad);
 		void Render(Gfx &gfx);
+		/** Why it is over, if the player did not want that. */
+		virtual std::string GetEndReason() const { return ""; }
 		/** Returns the last request once. */
 		Request TakeRequest() {
 			const Request r = request;
@@ -49,7 +51,7 @@ namespace ps2 {
 		}
 
 		/** False while there is no map, or while the map screen hides the world. */
-		bool IsWorldShown() const { return world && !mapScreen.IsOpen(); }
+		bool IsWorldShown() const { return hud && !mapScreen.IsOpen(); }
 		/** Has to follow a change of the video mode. */
 		void RefreshPictures() {
 			if (hud)
@@ -86,8 +88,11 @@ namespace ps2 {
 
 		Game(Menu::Context context, Settings &settings, const Assets &assets, Audio &audio);
 
-		/** Replaces everything that shows the old one, which may be the last. */
+		/** Forgets everything about the old one, which may be the last. */
 		void ReplaceWorld(std::unique_ptr<spades::client::World> newWorld);
+		/** Gets ready to show the world. Its map and the colour of the fog have to be there. */
+		void PrepareWorld();
+		bool IsReady() const { return hud != nullptr; }
 
 		/** Null before joining a team. */
 		spades::client::Player *GetLocalPlayer() {
@@ -109,8 +114,9 @@ namespace ps2 {
 
 		// --- for the one who decides what happens ------------------------------------
 		virtual void StepWorld(float dt) = 0;
-		/** While there is no world. */
+		/** While there is no world to show. */
 		virtual void UpdateWithoutWorld(float) {}
+		virtual void DrawWithoutWorld(Gfx &) {}
 		/**
 		 * Screens of its own, on top of everything. While one is open, the player
 		 * stands still. Returns true if one is open.

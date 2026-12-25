@@ -1,0 +1,311 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+//
+// Two players join a server and play with each other. For a private test server
+// only: `ps2/build/host online <address> <assets.bin> <out-dir>`.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <string>
+
+#include <unistd.h>
+
+#include <Client/CTFGameMode.h>
+#include <Client/GameMap.h>
+#include <Client/IGameMode.h>
+#include <Client/Player.h>
+#include <Client/Weapon.h>
+
+#include "../src/online_game.h"
+#include "check.h"
+
+using namespace ps2;
+using spades::IntVector3;
+using spades::MakeVector3;
+using spades::Vector3;
+using spades::client::Player;
+
+namespace {
+	struct Person {
+		LogAudio audio;
+		Settings settings;
+		std::unique_ptr<Game> game;
+		PadState pad;
+
+		bool IsIn() { return game->HasWorld() && game->GetWorld().GetLocalPlayer(); }
+		Player &P() { return game->GetPlayer(); }
+		void Face(Vector3 target) {
+			const Vector3 way = target - P().GetEye();
+			const Vector3 front = P().GetFront();
+			auto wrap = [](float a) { return std::remainder(a, 2.f * float(M_PI)); };
+			const float yaw = wrap(std::atan2(way.y, way.x) - std::atan2(front.y, front.x));
+			const float pitch = std::atan2(way.z, std::hypot(way.x, way.y)) - std::asin(front.z);
+			// the stick is not linear, so go step by step
+			auto push = [](float v) {
+				return std::fabs(v) < 0.002f ? 0.f
+				                             : std::copysign(std::min(std::fabs(v) * 3.f + 0.22f, 1.f), v);
+			};
+			pad.rx = push(yaw);
+			pad.ry = push(pitch);
+		}
+	};
+} // namespace
+
+int CheckOnline(const char *address, const Assets &assets, HostGfx &gfx, const std::string &out) {
+	Person a, b;
+	auto start = [&](Person &p, const char *name) {
+		p.settings.name = name;
+		p.game.reset(new OnlineGame(
+		  spades::ServerAddress(address, spades::ProtocolVersion::v075), "Test server", p.settings,
+		  assets, p.audio, [&] {
+			  gfx.Clear();
+			  p.game->Render(gfx);
+		  }));
+	};
+	auto step = [&] {
+		for (Person *p : {&a, &b})
+			if (p->game)
+				p->game->Update(1.f / 60.f, p->pad);
+		usleep(1000000 / 60);
+	};
+	auto wait = [&](float seconds, const std::function<bool()> &done) {
+		for (int i = 0; i < static_cast<int>(seconds * 60.f); i++) {
+			if (done())
+				return true;
+			step();
+		}
+		return done();
+	};
+	auto idle = [&](float seconds) { wait(seconds, [] { return false; }); };
+	auto tap = [&](Person &p, uint32_t button) {
+		p.pad.buttons = button;
+		idle(0.05f);
+		p.pad.buttons = 0;
+		idle(0.05f);
+	};
+	auto save = [&](Person &p, const char *name) {
+		gfx.Clear();
+		p.game->Render(gfx);
+		gfx.Save(out + "/" + name + ".ppm");
+	};
+
+	a.settings.nextGun = 1;
+	start(a, "Tester A");
+	save(a, "online_connecting");
+	Check(wait(15.f, [&] { return a.game->HasWorld(); }), "the map arrives");
+	if (!a.game->HasWorld()) {
+		std::printf("     %s\n", a.game->GetEndReason().c_str());
+		return failures;
+	}
+	idle(0.2f);
+	save(a, "online_team");
+	tap(a, ButtonCross);
+	Check(wait(5.f, [&] { return a.IsIn() && a.P().IsAlive(); }), "cross joins the first team");
+	Check(a.P().GetTeamId() == 0 && a.P().GetWeaponType() == SMG_WEAPON, "with the chosen gun");
+
+	start(b, "Tester B");
+	wait(15.f, [&] { return b.game->HasWorld(); });
+	idle(0.2f);
+	tap(b, ButtonDown);
+	tap(b, ButtonCross);
+	Check(wait(5.f, [&] { return b.IsIn() && b.P().IsAlive(); }), "the other joins the second team");
+	if (!a.IsIn() || !b.IsIn())
+		return failures;
+	idle(1.f);
+	save(a, "online_joined");
+	Check(b.P().GetTeamId() == 1, "which is not the same");
+
+	// --- meet ---------------------------------------------------------------------------
+	const auto &map = a.game->GetWorld().GetMap();
+	auto standAt = [&](Person &p, float x, float y) {
+		int z = 0;
+		while (z < 62 && !map->IsSolid((int)x, (int)y, z))
+			z++;
+		p.P().SetPosition(MakeVector3(x, y, z - 2.4f));
+	};
+	// somewhere flat
+	int px = 200, py = 200;
+	auto top = [&](int x, int y) {
+		int z = 0;
+		while (z < 63 && !map->IsSolid(x, y, z))
+			z++;
+		return z;
+	};
+	for (int tries = 0; tries < 200000; tries++) {
+		px = 60 + std::rand() % 390;
+		py = 60 + std::rand() % 390;
+		int low = 0, high = 63;
+		for (int x = -3; x <= 14; x++)
+			for (int y = -3; y <= 3; y++) {
+				low = std::max(low, top(px + x, py + y));
+				high = std::min(high, top(px + x, py + y));
+			}
+		if (low == high && low < 62)
+			break;
+	}
+	standAt(a, px + 0.5f, py + 0.5f);
+	standAt(b, px + 9.5f, py + 0.5f);
+	idle(2.5f);
+	auto seen = [&](Person &who, Person &whom) -> Player & {
+		return who.game->GetWorld().GetPlayer(whom.P().GetId()).value();
+	};
+	const float apart = (seen(a, b).GetPosition() - b.P().GetPosition()).GetLength();
+	std::printf("     B is %.2f blocks from where A sees them\n", apart);
+	Check(apart < 1.f, "players see each other where they are");
+	auto aim = [&](Person &p, const std::function<Vector3()> &target, float seconds) {
+		wait(seconds, [&] {
+			p.Face(target());
+			return p.pad.rx == 0.f && p.pad.ry == 0.f;
+		});
+		p.pad.rx = p.pad.ry = 0.f;
+	};
+	aim(a, [&] { return seen(a, b).GetEye(); }, 4.f);
+	aim(b, [&] { return seen(b, a).GetEye(); }, 4.f);
+	idle(0.5f);
+	save(a, "online_facing");
+	b.pad.lx = 1.f;
+	idle(0.4f);
+	save(a, "online_walking");
+	b.pad.lx = -1.f;
+	idle(0.4f);
+	b.pad.lx = 0.f;
+	tap(b, ButtonCircle);
+	idle(0.4f);
+	save(a, "online_crouching");
+	tap(b, ButtonCircle);
+
+	// --- build and dig --------------------------------------------------------------------
+	a.audio.log.clear();
+	for (int i = 0; i < 4 && b.P().GetTool() != Player::ToolBlock; i++)
+		tap(b, ButtonR1);
+	idle(0.8f);
+	aim(b, [&] { return b.P().GetPosition() + MakeVector3(-1.9f, 0.f, 2.2f); }, 4.f);
+	idle(0.2f);
+	const IntVector3 place = b.P().GetBlockCursorPos();
+	const bool ready = b.P().IsBlockCursorActive() && !map->IsSolid(place.x, place.y, place.z);
+	save(b, "online_block");
+	b.pad.buttons = ButtonL2;
+	idle(0.1f);
+	b.pad.buttons = 0;
+	idle(0.7f);
+	save(a, "online_built");
+	Check(ready && map->IsSolid(place.x, place.y, place.z), "A sees the block that B has placed");
+	Check(a.audio.Has(SoundId::Build), "and hears it");
+	const Vector3 block = MakeVector3(place) + .5f;
+	for (int i = 0; i < 4 && b.P().GetTool() != Player::ToolSpade; i++)
+		tap(b, ButtonR1);
+	aim(b, [&] { return block; }, 4.f);
+	b.pad.buttons = ButtonR2;
+	wait(4.f, [&] { return !map->IsSolid(place.x, place.y, place.z); });
+	b.pad.buttons = 0;
+	Check(!map->IsSolid(place.x, place.y, place.z), "and that B has dug it away");
+
+	// --- talk -------------------------------------------------------------------------------
+	tap(b, ButtonSelect);
+	save(b, "online_scores");
+	tap(b, ButtonSquare);
+	tap(b, ButtonSelect);
+	tap(b, ButtonDown);
+	save(b, "online_phrases");
+	tap(b, ButtonCross);
+	save(b, "online_keyboard");
+	tap(b, ButtonStart);
+	idle(0.5f);
+	Check(a.audio.Has(SoundId::Chat), "chat arrives");
+	tap(b, ButtonCircle);
+	save(a, "online_chat");
+
+	// --- fight -------------------------------------------------------------------------------
+	for (int i = 0; i < 4 && a.P().GetTool() != Player::ToolWeapon; i++)
+		tap(a, ButtonR1);
+	a.audio.log.clear();
+	b.audio.log.clear();
+	aim(a, [&] { return seen(a, b).GetEye(); }, 4.f);
+	a.pad.buttons = ButtonR2;
+	for (int i = 0; i < 20; i++) {
+		a.Face(seen(a, b).GetEye());
+		step();
+	}
+	save(a, "online_shooting");
+	save(b, "online_shot_at");
+	const int hurt = b.P().GetHealth();
+	std::printf("     B's health: %d\n", hurt);
+	Check(hurt < 100, "shots hurt");
+	Check(b.audio.Has(SoundId::SmgFire1, SoundId::SmgFire4), "B hears them");
+	wait(5.f, [&] {
+		a.Face(seen(a, b).GetEye());
+		return !b.P().IsAlive();
+	});
+	a.pad = PadState();
+	Check(!b.P().IsAlive(), "and kill");
+	idle(0.6f);
+	save(a, "online_killed");
+	save(b, "online_dead");
+	Check(a.game->GetWorld().GetPlayerPersistent(a.P().GetId()).kills > 0, "which counts");
+	tap(b, ButtonRight);
+	Check(wait(20.f, [&] { return b.P().IsAlive(); }), "B comes back");
+	Check(b.P().GetWeaponType() == SMG_WEAPON, "with the gun chosen in the meantime");
+	const int stock = a.P().GetWeapon().GetStock();
+	tap(a, ButtonSquare);
+	Check(wait(5.f, [&] {
+		      return a.P().GetWeapon().GetStock() < stock && !a.P().IsAwaitingReloadCompletion();
+	      }),
+	      "the server reloads the gun");
+
+	// --- the intel, if there is one -------------------------------------------------------------
+	auto mode = a.game->GetWorld().GetMode();
+	if (mode && mode->ModeType() == spades::client::IGameMode::m_CTF) {
+		auto &ctf = static_cast<spades::client::CTFGameMode &>(*mode);
+		const Vector3 flag = ctf.GetTeam(1).flagPos;
+		standAt(a, flag.x + 5.f, flag.y);
+		idle(0.5f);
+		aim(a, [&] { return flag; }, 4.f);
+		idle(0.3f);
+		save(a, "online_intel");
+		standAt(a, flag.x, flag.y);
+		Check(wait(4.f, [&] { return ctf.GetTeam(0).hasIntel; }), "the intel can be taken");
+		standAt(b, a.P().GetPosition().x - 4.f, a.P().GetPosition().y);
+		idle(1.2f);
+		aim(b, [&] { return seen(b, a).GetEye(); }, 4.f);
+		aim(a, [&] { return a.P().GetEye() + MakeVector3(5.f, 0.f, 0.f); }, 4.f);
+		idle(0.3f);
+		save(b, "online_carrier");
+		const Vector3 base = ctf.GetTeam(0).basePos;
+		standAt(a, base.x + 6.f, base.y);
+		idle(0.5f);
+		aim(a, [&] { return base; }, 4.f);
+		save(a, "online_base");
+		standAt(a, base.x, base.y);
+		Check(wait(4.f, [&] { return ctf.GetTeam(0).score == 1; }), "and brought home");
+		idle(0.3f);
+		save(a, "online_captured");
+	}
+	tap(a, ButtonUp);
+	save(a, "online_map");
+	tap(a, ButtonUp);
+
+	// --- watch ----------------------------------------------------------------------------------
+	tap(a, ButtonStart);
+	tap(a, ButtonDown);
+	save(a, "online_menu");
+	tap(a, ButtonCross);
+	tap(a, ButtonUp);
+	tap(a, ButtonCross);
+	Check(wait(8.f, [&] { return a.IsIn() && a.P().IsSpectator(); }), "A becomes a spectator");
+	idle(0.5f);
+	save(a, "online_free");
+	const Vector3 bPlace = b.P().GetPosition();
+	tap(a, ButtonR1);
+	idle(0.5f);
+	save(a, "online_watching");
+	(void)bPlace;
+
+	b.game.reset();
+	idle(1.f);
+	Check(!a.game->GetWorld().GetPlayer(1) || !a.game->GetWorld().GetPlayer(0),
+	      "B leaves, and A hears about it");
+	save(a, "online_left");
+	a.game.reset();
+	return failures;
+}

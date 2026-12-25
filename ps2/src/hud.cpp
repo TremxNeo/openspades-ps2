@@ -218,6 +218,8 @@ namespace ps2 {
 	}
 
 	void Hud::DrawDead(Gfx &gfx, const State &state) {
+		// between the big messages and the body on the ground
+		constexpr float DeadTop = 152.f;
 		gfx.SetSqueeze(1.f, 0.f);
 		gfx.Rect(0, 0, ViewW, ViewH, RGBA(80, 0, 0, 40));
 		gfx.SetSqueeze(state.wide ? WideSqueeze : 1.f, ViewW * 0.5f);
@@ -227,10 +229,10 @@ namespace ps2 {
 			              static_cast<int>(state.respawnTime) + 1);
 		else
 			std::snprintf(text, sizeof(text), "You will be back soon.");
-		DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.66f, text, White);
+		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop, text, White);
 		std::snprintf(text, sizeof(text), "Next gun: %s", state.nextGun);
-		DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.66f + 26.f, text, Tint(1.f, 1.f, .5f));
-		DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.66f + 46.f, "D-pad left / right: change it",
+		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop + 24.f, text, Tint(1.f, 1.f, .5f));
+		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop + 42.f, "D-pad left / right: change it",
 		                 Tint(.7f, .7f, .7f));
 	}
 

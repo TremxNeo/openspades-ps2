@@ -26,6 +26,9 @@ namespace ps2 {
 		void WeaponFired(spades::client::Player &player);
 		/** How much a player sprints, 0 to 1. */
 		float GetSprintState(spades::client::Player &player) const;
+		/** Where the body of a dead player lies. */
+		static spades::Vector3 GetGrave(spades::client::World &world,
+		                                spades::client::Player &player);
 		/** Where the barrel ends. */
 		spades::Vector3 GetMuzzle(spades::client::Player &player) const;
 

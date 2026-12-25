@@ -1,0 +1,37 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+#pragma once
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "../src/assets.h"
+#include "../src/audio.h"
+#include "gfx_host.h"
+
+/** How many checks have failed so far. */
+extern int failures;
+void Check(bool ok, const char *what);
+
+/** Only remembers what was played. */
+class LogAudio : public ps2::Audio {
+public:
+	struct Entry {
+		ps2::SoundId id;
+		float gain, pan;
+	};
+	std::vector<Entry> log;
+
+	bool Has(ps2::SoundId first, ps2::SoundId last) const {
+		return std::any_of(log.begin(), log.end(), [&](const Entry &e) {
+			return e.id >= first && e.id <= last && e.gain > 0.05f;
+		});
+	}
+	bool Has(ps2::SoundId id) const { return Has(id, id); }
+
+protected:
+	void Start(ps2::SoundId id, float gain, float pan) override { log.push_back({id, gain, pan}); }
+};
+
+int CheckOnline(const char *address, const ps2::Assets &assets, ps2::HostGfx &gfx,
+                const std::string &out);

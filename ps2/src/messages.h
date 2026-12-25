@@ -32,7 +32,7 @@ namespace ps2 {
 		void SetTeamColor(int team, spades::IntVector3 color);
 		void Clear();
 
-		void AddChat(const std::string &text) { Add(chat, text, ChatWidth, 15.f, 8); }
+		void AddChat(const std::string &text) { Add(chat, text, ChatWidth, 12.f, 12); }
 		void AddKill(const std::string &text) { Add(kills, text, KillWidth, 10.f, 6); }
 		void AddCenter(const std::string &text);
 

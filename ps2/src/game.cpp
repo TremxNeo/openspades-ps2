@@ -69,9 +69,9 @@ namespace ps2 {
 		surface.reset();
 		world = std::move(newWorld);
 		watched = -1;
-		if (!world)
-			return;
+	}
 
+	void Game::PrepareWorld() {
 		const Handle<GameMap> &map = world->GetMap();
 		surface.reset(new SurfaceMap(*map, world->GetFogColor()));
 		surface->SetSunlight(settings.sunlight);
@@ -327,7 +327,7 @@ namespace ps2 {
 		previousButtons = pad.buttons;
 		const MenuInput::Buttons buttons = menuInput.Update(dt, pad);
 		hudState.padConnected = pad.connected;
-		if (!world) {
+		if (!IsReady()) {
 			UpdateWithoutWorld(dt);
 			return;
 		}
@@ -350,9 +350,6 @@ namespace ps2 {
 			const Menu::Action action = menu.Update(dt, buttons, settings);
 			if (action != Menu::Action::None)
 				HandleMenu(action);
-			// one of these may have ended everything
-			if (!world)
-				return;
 			if (menu.IsOpen()) {
 				hudState.showHelp = false;
 				mapScreen.SetOpen(false);
@@ -381,7 +378,7 @@ namespace ps2 {
 			front = GetPlayer().GetFront();
 		StepWorld(dt);
 		// a server can end a match, too
-		if (!world)
+		if (!IsReady())
 			return;
 		if (IsAlive()) {
 			// recoil turns the player
@@ -432,7 +429,7 @@ namespace ps2 {
 	}
 
 	void Game::Fragments(IntVector3 b) {
-		if (b.z >= 0 && b.z <= 61 && world->GetMap()->IsSolidWrapped(b.x, b.y, b.z))
+		if (effects && b.z >= 0 && b.z <= 61 && world->GetMap()->IsSolidWrapped(b.x, b.y, b.z))
 			effects->BlockDestroyFragments(b, GetBlockColor(b));
 	}
 
@@ -640,7 +637,7 @@ namespace ps2 {
 			// around somebody else, or the player's own body
 			Vector3 center = shown->GetEye();
 			if (!shown->IsAlive())
-				center = shown->GetOrigin();
+				center = Bodies::GetGrave(*world, *shown) - MakeVector3(0, 0, 0.7f);
 			const Vector3 back = Direction(yaw, pitch) * -1.f;
 			float distance = 5.f;
 			if (IsLocal(*shown))
@@ -760,8 +757,10 @@ namespace ps2 {
 	}
 
 	void Game::Render(Gfx &gfx) {
-		if (!world)
+		if (!IsReady()) {
+			DrawWithoutWorld(gfx);
 			return;
+		}
 		Player *const local = IsAlive() ? GetLocalPlayer() : nullptr;
 		if (mapScreen.IsOpen()) {
 			mapScreen.Draw(gfx, *surface, *world, GetViewpoint(), settings);

@@ -599,6 +599,13 @@ namespace spades {
 										statusString = _Tr("NetClient", "Error");
 										throw;
 									}
+#ifdef OPENSPADES_PS2
+									// out of memory, for example
+									if (!GetWorld()) {
+										Disconnect();
+										throw;
+									}
+#endif
 								} catch (...) {
 									Disconnect();
 									statusString = _Tr("NetClient", "Error");

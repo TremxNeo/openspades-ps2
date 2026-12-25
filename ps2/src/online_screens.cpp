@@ -1,0 +1,176 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+#include "online_screens.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include <Client/CTFGameMode.h>
+#include <Client/IGameMode.h>
+#include <Client/Player.h>
+#include <Client/TCGameMode.h>
+
+using spades::client::CTFGameMode;
+using spades::client::IGameMode;
+using spades::client::TCGameMode;
+using spades::client::World;
+
+namespace ps2 {
+	using namespace colors;
+
+	namespace {
+		constexpr float RowHeight = 22.f, SmallRowHeight = 17.f;
+
+		/** Teams can have dark colours, which would be hard to read. */
+		uint32_t TeamColor(World &world, int team, uint32_t alpha = 128) {
+			if (team >= 2)
+				return (White & 0xffffffU) | (alpha << 24);
+			const spades::IntVector3 c = world.GetTeam(team).color;
+			auto part = [](int v) { return static_cast<uint32_t>(v * 80 / 255 + 48); };
+			return RGBA(part(c.x), part(c.y), part(c.z), alpha);
+		}
+
+		std::string TeamName(World &world, int team) {
+			return team >= 2 ? std::string("Spectators")
+			                 : FitText(PlainText(world.GetTeam(team).name), 150.f);
+		}
+
+		int CountPlayers(World &world, int team) {
+			int n = 0;
+			for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
+				auto p = world.GetPlayer(static_cast<unsigned int>(i));
+				n += p && std::min(p->GetTeamId(), 2) == team;
+			}
+			return n;
+		}
+
+		/** What the teams have done, and how much of it is needed. */
+		std::string TeamScore(World &world, int team) {
+			auto mode = world.GetMode();
+			if (!mode)
+				return "";
+			if (mode->ModeType() == IGameMode::m_CTF) {
+				CTFGameMode &ctf = static_cast<CTFGameMode &>(*mode);
+				return std::to_string(ctf.GetTeam(team).score) + " / " +
+				       std::to_string(ctf.GetCaptureLimit());
+			}
+			TCGameMode &tc = static_cast<TCGameMode &>(*mode);
+			int n = 0;
+			for (int i = 0; i < tc.GetNumTerritories(); i++)
+				n += tc.GetTerritory(i).ownerTeamId == team;
+			return std::to_string(n) + " / " + std::to_string(tc.GetNumTerritories());
+		}
+	} // namespace
+
+	TeamScreen::Result TeamScreen::Update(const MenuInput::Buttons &buttons, Settings &settings) {
+		if (buttons.repeated & ButtonUp)
+			team = (team + NumTeams - 1) % NumTeams;
+		if (buttons.repeated & ButtonDown)
+			team = (team + 1) % NumTeams;
+		if (buttons.pressed & (ButtonLeft | ButtonRight))
+			settings.ChooseGun((buttons.pressed & ButtonRight) ? 1 : -1);
+		if (buttons.pressed & ButtonCross)
+			return Result::Chosen;
+		if ((buttons.pressed & (ButtonCircle | ButtonStart)) && cancellable)
+			return Result::Cancelled;
+		return Result::None;
+	}
+
+	void TeamScreen::Draw(Gfx &gfx, World &world, const Settings &settings) const {
+		constexpr float W = 360.f, H = 214.f;
+		const float x = (ViewW - W) * 0.5f, center = ViewW * 0.5f;
+		float y = (ViewH - H) * 0.5f;
+		gfx.SetSqueeze(settings.IsWide() ? WideSqueeze : 1.f, center);
+		gfx.Rect(x, y, W, H, Panel);
+		y += 12.f;
+		DrawText(gfx, x + 16.f, y, "Choose a team", White);
+		y += RowHeight + 6.f;
+		for (int i = 0; i < NumTeams; i++) {
+			if (i == team)
+				gfx.Rect(x + 8.f, y - 2.f, W - 16.f, RowHeight - 1.f, Selected);
+			DrawText(gfx, x + 20.f, y, TeamName(world, i).c_str(), TeamColor(world, i));
+			const int n = CountPlayers(world, i);
+			char text[32];
+			std::snprintf(text, sizeof(text), n == 1 ? "%d player" : "%d players", n);
+			DrawTextRight(gfx, x + W - 20.f, y, text, i == team ? White : Grey);
+			y += RowHeight;
+		}
+		y += 12.f;
+		const bool armed = team < 2;
+		DrawText(gfx, x + 20.f, y, "Gun", armed ? White : Grey);
+		for (int i = 0; i < Settings::NumGuns; i++) {
+			const float gunX = x + 70.f + i * 90.f;
+			if (armed && i == settings.nextGun)
+				gfx.Rect(gunX, y - 2.f, 84.f, RowHeight - 1.f, Selected);
+			DrawTextCentered(gfx, gunX + 42.f, y, Settings::GunNames[i],
+			                 !armed                  ? Grey
+			                 : i == settings.nextGun ? Yellow
+			                                         : White);
+		}
+		y += RowHeight + 14.f;
+		DrawText(gfx, x + 16.f, y, "Up / down: team   Left / right: gun", Grey);
+		DrawText(gfx, x + 16.f, y + SmallRowHeight,
+		         cancellable ? "Cross: go   Circle: back" : "Cross: go", Grey);
+	}
+
+	void DrawScores(Gfx &gfx, World &world, const Messages &messages, int ping, bool wide) {
+		constexpr float Left = 24.f, Top = 20.f, W = ViewW - 48.f, H = ViewH - 40.f;
+		constexpr float Half = W * 0.5f;
+		constexpr int ChatLines = 4;
+		const float bottom = Top + H;
+		gfx.SetSqueeze(wide ? WideSqueeze : 1.f, ViewW * 0.5f);
+		gfx.Rect(Left, Top, W, H, Panel);
+
+		struct Row {
+			int id, score;
+		};
+		const int own = world.GetLocalPlayer() ? world.GetLocalPlayer()->GetId() : -1;
+		std::string spectators;
+		std::vector<Row> rows[2];
+		for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
+			const int id = static_cast<int>(i);
+			auto p = world.GetPlayer(static_cast<unsigned int>(id));
+			if (!p)
+				continue;
+			if (p->GetTeamId() < 2)
+				rows[p->GetTeamId()].push_back({id, world.GetPlayerPersistent(id).kills});
+			else
+				spectators += (spectators.empty() ? "" : ", ") + PlainText(p->GetName());
+		}
+
+		const float listTop = Top + 40.f, listBottom = bottom - 48.f - ChatLines * SmallRowHeight;
+		const std::size_t most = static_cast<std::size_t>((listBottom - listTop) / SmallRowHeight);
+		for (int team = 0; team < 2; team++) {
+			const float x = Left + team * Half + 14.f, right = Left + (team + 1) * Half - 14.f;
+			gfx.Rect(x - 6.f, Top + 8.f, Half - 16.f, 24.f, TeamColor(world, team, 40));
+			DrawText(gfx, x, Top + 11.f, TeamName(world, team).c_str(), TeamColor(world, team));
+			DrawTextRight(gfx, right, Top + 11.f, TeamScore(world, team).c_str(), White);
+
+			std::vector<Row> &list = rows[team];
+			std::stable_sort(list.begin(), list.end(),
+			                 [](const Row &a, const Row &b) { return a.score > b.score; });
+			float y = listTop;
+			for (std::size_t i = 0; i < list.size() && i < most; i++) {
+				auto p = world.GetPlayer(static_cast<unsigned int>(list[i].id));
+				const uint32_t color = list[i].id == own ? Yellow : p->IsAlive() ? White : Grey;
+				const std::string number = "#" + std::to_string(list[i].id);
+				DrawText(gfx, x, y, number.c_str(), Grey);
+				DrawText(gfx, x + 36.f, y, FitText(PlainText(p->GetName()), 170.f).c_str(), color);
+				DrawTextRight(gfx, right, y, std::to_string(list[i].score).c_str(), color);
+				y += SmallRowHeight;
+			}
+		}
+
+		if (!spectators.empty())
+			DrawText(gfx, Left + 14.f, listBottom,
+			         FitText("Watching: " + spectators, W - 28.f).c_str(), Grey);
+		messages.DrawHistory(gfx, Left + 14.f, bottom - 28.f, ChatLines);
+		gfx.Rect(Left + 10.f, bottom - 27.f, W - 20.f, 1.f, Grey);
+		DrawText(gfx, Left + 14.f, bottom - 22.f,
+		         "Square: talk to all   Triangle: to your team   Circle: close", Grey);
+		char text[24];
+		std::snprintf(text, sizeof(text), "Ping %d", ping);
+		DrawTextRight(gfx, Left + W - 14.f, bottom - 22.f, text, White);
+	}
+} // namespace ps2

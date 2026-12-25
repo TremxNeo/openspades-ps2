@@ -9,6 +9,8 @@
 #include <cmath>
 
 #include <Client/CTFGameMode.h>
+#include <Client/GameMap.h>
+#include <Client/GameMapWrapper.h>
 #include <Client/IGameMode.h>
 #include <Client/Player.h>
 #include <Client/TCGameMode.h>
@@ -125,6 +127,16 @@ namespace ps2 {
 		return pose;
 	}
 
+	Vector3 Bodies::GetGrave(World &world, Player &p) {
+		// a dead player's own height says nothing about where the ground is
+		const Vector3 eye = p.GetEye();
+		int z = std::max(static_cast<int>(floorf(eye.z)), 0);
+		while (z < 63 && !world.GetMap()->IsSolidWrapped(static_cast<int>(floorf(eye.x)),
+		                                                 static_cast<int>(floorf(eye.y)), z))
+			z++;
+		return MakeVector3(eye.x, eye.y, static_cast<float>(z));
+	}
+
 	Vector3 Bodies::GetMuzzle(Player &p) const {
 		Vector3 place = MakeVector3(0.35f, -1.85f, -0.125f);
 		if (p.GetWeaponType() == SMG_WEAPON)
@@ -138,7 +150,7 @@ namespace ps2 {
 		const Vector3 color = ToColor(p.GetColor());
 		if (!p.IsAlive()) {
 			renderer.Add(models->dead,
-			             Matrix4::Translate(p.GetOrigin() + MakeVector3(0, 0, 1)) *
+			             Matrix4::Translate(GetGrave(world, p) - MakeVector3(0, 0, .28f)) *
 			               Matrix4::Scale(.1f),
 			             color);
 			return;
@@ -219,7 +231,7 @@ namespace ps2 {
 		for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
 			auto p = world.GetPlayer(static_cast<unsigned int>(i));
 			if (!p || p->IsSpectator() || p->GetId() == hidden ||
-			    !IsInView(cam, p->GetOrigin(), 2.5f, distance))
+			    !IsInView(cam, p->GetEye(), 3.5f, distance))
 				continue;
 			renderer.SetLight(surface.LightAt(p->GetEye()));
 			DrawPlayer(renderer, world, *p);

@@ -51,6 +51,7 @@ namespace ps2 {
 		world->GetTeam(1).color = IntVector3::Make(0, 255, 0);
 		world->GetPlayerPersistent(0).name = settings.name;
 		ReplaceWorld(std::move(world));
+		PrepareWorld();
 		Spawn();
 	}
 

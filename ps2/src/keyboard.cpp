@@ -14,6 +14,8 @@ namespace ps2 {
 		enum { KeyShift, KeySpace, KeyDelete, KeyDone, NumWideKeys };
 		constexpr const char *WideKeys[NumWideKeys] = {"Shift", "Space", "Delete", "Done"};
 
+		constexpr int PhraseRows = 7;
+
 		constexpr float KeyW = 40.f, KeyH = 30.f, Width = Columns * KeyW + 24.f;
 		constexpr float Left = (ViewW - Width) * 0.5f, Height = 262.f, Top = ViewH - Height - 26.f;
 	} // namespace
@@ -60,6 +62,11 @@ namespace ps2 {
 				phrase = (phrase + numPhrases - 1) % numPhrases;
 			if (repeated & ButtonDown)
 				phrase = (phrase + 1) % numPhrases;
+			// they are in two columns
+			if (repeated & (ButtonLeft | ButtonRight)) {
+				const int other = phrase + (phrase < PhraseRows ? PhraseRows : -PhraseRows);
+				phrase = std::min(other, numPhrases - 1);
+			}
 			if (pressed & ButtonCircle)
 				choosing = false;
 			if (pressed & (ButtonCross | ButtonStart)) {
@@ -75,7 +82,7 @@ namespace ps2 {
 			return finish(Result::Done);
 		if (pressed & ButtonR1)
 			shift = !shift;
-		if ((pressed & ButtonSquare) && !text.empty())
+		if ((repeated & ButtonSquare) && !text.empty())
 			text.pop_back();
 		if (pressed & ButtonTriangle)
 			Type(' ');
@@ -135,12 +142,13 @@ namespace ps2 {
 		y += 32.f;
 
 		if (choosing) {
-			const float rowHeight = std::min(150.f / numPhrases, 21.f);
+			const float columnWidth = (right - x) * 0.5f, rowHeight = 21.f;
 			for (int i = 0; i < numPhrases; i++) {
+				const float left = x + i / PhraseRows * columnWidth,
+				            top = y + i % PhraseRows * rowHeight;
 				if (i == phrase)
-					gfx.Rect(x, y - 1.f, right - x, rowHeight, Selected);
-				DrawText(gfx, x + 8.f, y, phrases[i], i == phrase ? Yellow : White);
-				y += rowHeight;
+					gfx.Rect(left, top - 1.f, columnWidth, rowHeight, Selected);
+				DrawText(gfx, left + 8.f, top, phrases[i], i == phrase ? Yellow : White);
 			}
 			DrawText(gfx, x, Top + Height - 24.f, "Cross: say it   Select: type instead", Grey);
 			return;

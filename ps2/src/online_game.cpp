@@ -1,0 +1,580 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+//
+// `Sources/Client/Client_NetHandler.cpp`, and what `Client_Update.cpp` sends.
+
+#include "online_game.h"
+
+#include <algorithm>
+#include <cmath>
+#include <new>
+
+#include <Client/CTFGameMode.h>
+#include <Client/GameMap.h>
+#include <Client/GameMapWrapper.h>
+#include <Client/Grenade.h>
+#include <Client/Player.h>
+#include <Client/TCGameMode.h>
+#include <Client/Weapon.h>
+#include <Core/Exception.h>
+
+#include "map_loader.h"
+#include "platform.h"
+
+using spades::IntVector3;
+using spades::MakeVector3;
+using spades::Vector3;
+using spades::client::Grenade;
+using spades::client::NetClient;
+using spades::client::Player;
+using spades::client::TCGameMode;
+using spades::client::World;
+
+namespace ps2 {
+	namespace {
+		const char *const Phrases[] = {
+		  "Hello!",       "Good game!",    "Thank you!",       "Nice shot!",
+		  "Sorry!",       "Yes",           "No",               "Follow me!",
+		  "Help me!",     "Enemies here!", "Defend our base!", "I have the intel!",
+		  "Lag, sorry",   "I play this on a PS2",
+		};
+		constexpr int NumPhrases = sizeof(Phrases) / sizeof(Phrases[0]);
+		/** Servers cut off longer messages. */
+		constexpr std::size_t MaxChat = 90;
+
+		int IndexOf(WeaponType gun) {
+			return static_cast<int>(std::find(Settings::Guns, Settings::Guns + Settings::NumGuns, gun) -
+			                        Settings::Guns);
+		}
+	} // namespace
+
+	OnlineGame::OnlineGame(const spades::ServerAddress &address, const std::string &serverName,
+	                       Settings &settings, const Assets &assets, Audio &audio,
+	                       std::function<void()> redraw)
+	    : Game(Menu::Context::Online, settings, assets, audio), serverName(serverName),
+	      redraw(std::move(redraw)), chosenTeam(0), sentFront(MakeVector3(0, 0, 0)) {
+		onMapProgress = [this](float done) {
+			unpacked = done;
+			net->KeepAlive();
+			if (GetSeconds() - lastRedraw > 0.1) {
+				this->redraw();
+				lastRedraw = GetSeconds();
+			}
+		};
+		net.reset(new NetClient(this));
+		net->Connect(address);
+	}
+
+	OnlineGame::~OnlineGame() {
+		net.reset();
+		onMapProgress = nullptr;
+		audio.SetMuted(false);
+	}
+
+	void OnlineGame::End(const std::string &reason) {
+		if (!endReason.empty())
+			return;
+		endReason = reason.empty() ? "The connection has ended." : reason;
+		request = Request::Leave;
+		ReplaceWorld(nullptr);
+	}
+
+	bool OnlineGame::Receive() {
+		if (!endReason.empty())
+			return false;
+		try {
+			net->DoEvents(0);
+			if (net->GetStatus() == spades::client::NetClientStatusNotConnected)
+				End(net->GetStatusString());
+		} catch (const spades::Exception &e) {
+			End(e.GetShortMessage());
+		} catch (const std::bad_alloc &) {
+			End("There is not enough memory for this map.");
+		} catch (const std::exception &e) {
+			End(e.what());
+		}
+		return endReason.empty();
+	}
+
+#pragma mark - Before the match
+
+	void OnlineGame::UpdateWithoutWorld(float dt) {
+		time += dt;
+		unpacked = -1.f;
+		Receive();
+	}
+
+	void OnlineGame::DrawWithoutWorld(Gfx &gfx) {
+		using namespace colors;
+		gfx.Rect(0, 0, ViewW + 1, ViewH + 1, RGBA(12, 14, 18));
+		const float center = ViewW * 0.5f;
+		gfx.SetSqueeze(settings.IsWide() ? WideSqueeze : 1.f, center);
+		DrawTextCentered(gfx, center, 150.f, FitText(PlainText(serverName), 480.f).c_str(), White);
+
+		const bool receiving = net->GetStatus() == spades::client::NetClientStatusReceivingMap;
+		std::string status = PlainText(net->GetStatusString());
+		float done = 0.f;
+		if (unpacked >= 0.f) {
+			status = "Unpacking the map";
+			done = unpacked;
+		} else if (receiving) {
+			done = net->GetMapReceivingProgress();
+		} else if (net->GetStatus() == spades::client::NetClientStatusConnected) {
+			status = "Preparing the map";
+			done = 1.f;
+		}
+		DrawTextCentered(gfx, center, 184.f, FitText(status, 480.f).c_str(), Grey);
+		constexpr float BarWidth = 280.f;
+		gfx.Rect(center - BarWidth * 0.5f, 214.f, BarWidth, 8.f, RGBA(40, 44, 52));
+		if (receiving || done > 0.f) {
+			gfx.Rect(center - BarWidth * 0.5f, 214.f, BarWidth * std::min(done, 1.f), 8.f, White);
+		} else {
+			// something that moves, as long as nobody knows how long it takes
+			const float at = 0.5f - 0.5f * cosf(time * 2.f);
+			gfx.Rect(center - BarWidth * 0.5f + (BarWidth - 40.f) * at, 214.f, 40.f, 8.f, Grey);
+		}
+		DrawTextCentered(gfx, center, 244.f, "Circle: cancel", Grey);
+	}
+
+	stmp::optional<World &> OnlineGame::GetWorld() {
+		if (world)
+			return *world;
+		return {};
+	}
+
+	void OnlineGame::SetWorld(World *newWorld) {
+		std::unique_ptr<World> owned(newWorld);
+		ReplaceWorld(std::move(owned));
+		messages.Clear();
+		teamScreen.Close();
+		keyboard.Close();
+		scoresOpen = false;
+		joinWait = 0.f;
+		leftOver = worldAge = 0.f;
+		hudState.aimedAt.clear();
+		hudState.watched.clear();
+		audio.SetMuted(newWorld != nullptr);
+	}
+
+	void OnlineGame::JoinedGame() {
+		// the colours of the teams and the fog have just arrived
+		redraw();
+		PrepareWorld();
+		for (int i = 0; i < 2; i++)
+			messages.SetTeamColor(i, world->GetTeam(i).color);
+		hudState.hint = "Select: scores and chat   Start: menu";
+		freePosition = MakeVector3(256, 256, 4);
+		freeVelocity = MakeVector3(0, 0, 0);
+		yaw = 0.f;
+		pitch = 1.5f;
+		teamScreen.Open(chosenTeam, false);
+	}
+
+	void OnlineGame::Join() {
+		const int team = teamScreen.GetTeam();
+		chosenTeam = team;
+		const WeaponType gun = team == 2 ? RIFLE_WEAPON : Settings::Guns[settings.nextGun];
+		Player *const player = GetLocalPlayer();
+		if (!player) {
+			if (joinWait <= 0.f)
+				net->SendJoin(team == 2 ? 255 : team, gun, settings.name, lastKills);
+			joinWait = 5.f;
+			return;
+		}
+		if (player->GetTeamId() != team && !(team == 2 && player->IsSpectator()))
+			net->SendTeamChange(team == 2 ? 255 : team);
+		if (team != 2 && player->GetWeaponType() != gun)
+			net->SendWeaponChange(gun);
+		sentGun = settings.nextGun;
+		teamScreen.Close();
+	}
+
+	void OnlineGame::LocalPlayerCreated() {
+		Player &player = GetPlayer();
+		teamScreen.Close();
+		joinWait = 0.f;
+		chosenTeam = std::min(player.GetTeamId(), 2);
+		lastHealth = player.GetHealth();
+		PlayerAppeared();
+		if (player.IsSpectator()) {
+			// somewhere above the middle
+			int ground = 0;
+			while (ground < 62 && !world->GetMap()->IsSolid(256, 256, ground))
+				ground++;
+			freePosition = MakeVector3(256, 256, ground - 12.f);
+			pitch = 0.3f;
+		} else {
+			settings.gun = sentGun = IndexOf(player.GetWeaponType());
+		}
+		if (!greeted && settings.joinMessage)
+			net->SendChat(Settings::JoinMessage, true);
+		greeted = true;
+	}
+
+#pragma mark - During the match
+
+	bool OnlineGame::UpdateScreens(float dt, const MenuInput::Buttons &buttons) {
+		if (keyboard.IsOpen()) {
+			if (keyboard.Update(dt, buttons) == Keyboard::Result::Done &&
+			    !keyboard.GetText().empty())
+				net->SendChat(keyboard.GetText(), keyboard.GetOption() == 0);
+			return true;
+		}
+		if (teamScreen.IsOpen()) {
+			switch (teamScreen.Update(buttons, settings)) {
+				case TeamScreen::Result::Chosen: Join(); break;
+				case TeamScreen::Result::Cancelled: teamScreen.Close(); break;
+				default:
+					// there is nothing to go back to
+					if (!GetLocalPlayer() && (buttons.pressed & ButtonStart)) {
+						teamScreen.Close();
+						menu.SetOpen(true);
+					}
+			}
+			return true;
+		}
+		if (scoresOpen) {
+			if (buttons.pressed & (ButtonSquare | ButtonTriangle))
+				OpenChat((buttons.pressed & ButtonSquare) != 0);
+			else if (buttons.pressed & (ButtonSelect | ButtonCircle | ButtonStart | ButtonCross))
+				scoresOpen = false;
+			return true;
+		}
+		if (!GetLocalPlayer() && !menu.IsOpen())
+			teamScreen.Open(chosenTeam, false);
+		return teamScreen.IsOpen();
+	}
+
+	void OnlineGame::OpenChat(bool global) {
+		keyboard.Open("Say something", "", MaxChat, {"To everybody", "To your team"},
+		              global ? 0 : 1, Phrases, NumPhrases);
+	}
+
+	void OnlineGame::HandleMenu(Menu::Action action) {
+		switch (action) {
+			case Menu::Action::TeamAndGun:
+				teamScreen.Open(chosenTeam, GetLocalPlayer() != nullptr);
+				break;
+			case Menu::Action::ButtonList: hudState.showHelp = true; break;
+			case Menu::Action::Leave: request = Request::Leave; break;
+			case Menu::Action::EditName: request = Request::EditName; break;
+			case Menu::Action::Save: request = Request::SaveSettings; break;
+			default: break;
+		}
+	}
+
+	void OnlineGame::HandleWaiting(uint32_t pressed) {
+		if (IsPlaying() && (pressed & (ButtonLeft | ButtonRight))) {
+			settings.ChooseGun((pressed & ButtonRight) ? 1 : -1);
+			// they may go on to the one after it
+			gunWait = 0.6f;
+		}
+		if (pressed & (ButtonL1 | ButtonR1))
+			WatchNext((pressed & ButtonR1) ? 1 : -1);
+		if (pressed & ButtonTriangle)
+			WatchNobody();
+	}
+
+	void OnlineGame::InputChanged() {
+		Player &player = GetPlayer();
+		net->SendPlayerInput(player.GetInput());
+		net->SendWeaponInput(player.GetWeaponInput());
+		const Vector3 front = player.GetFront();
+		if (front.x != sentFront.x || front.y != sentFront.y || front.z != sentFront.z) {
+			sentFront = front;
+			net->SendOrientation(front);
+		}
+	}
+
+	void OnlineGame::StepWorld(float dt) {
+		if (!Receive() || !IsReady())
+			return;
+		time += dt;
+		worldAge += dt;
+		if (worldAge > 0.1f)
+			audio.SetMuted(false);
+		joinWait = std::max(joinWait - dt, 0.f);
+		gunWait = std::max(gunWait - dt, 0.f);
+		messages.Update(dt);
+		hudState.hitMarker = std::max(hudState.hitMarker - dt * 4.f, 0.f);
+
+		// The same steps as on the server, or players would not be where it thinks they
+		// are. The clock is not exact enough to say how often the TV has shown a picture.
+		constexpr float Step = 1.f / 60.f;
+		const float steps = dt / Step, whole = floorf(steps + 0.5f);
+		leftOver += whole >= 1.f && fabsf(steps - whole) < 0.1f ? whole * Step : dt;
+		for (; leftOver >= Step * 0.999f; leftOver -= Step)
+			world->Advance(Step);
+
+		Player *const player = GetLocalPlayer();
+		if (!player)
+			return;
+		lastKills = world->GetPlayerPersistent(player->GetId()).kills;
+		if (player->IsSpectator()) {
+			Player *const watched = GetWatchedPlayer();
+			hudState.watched = watched ? "Watching " + NameOf(*watched)
+			                           : std::string("L1 / R1: watch a player   Start: join a team");
+			return;
+		}
+		Player *const watched = GetWatchedPlayer();
+		hudState.watched = watched && watched != player ? "Watching " + NameOf(*watched) : "";
+		if (player->GetHealth() < lastHealth)
+			audio.PlayLocal(static_cast<SoundId>(static_cast<int>(SoundId::FleshLocal1) +
+			                                     spades::SampleRandomInt(0, 3)));
+		lastHealth = player->GetHealth();
+		FindAimedAt();
+
+		if (player->IsAlive()) {
+			sinceSentPosition += dt;
+			if (sinceSentPosition > 1.f) {
+				net->SendPosition();
+				sinceSentPosition = 0.f;
+			}
+		} else {
+			hudState.respawnTime = std::max(player->GetRespawnTime() - world->GetTime(), 0.f);
+			if (gunWait <= 0.f && settings.nextGun != sentGun) {
+				sentGun = settings.nextGun;
+				net->SendWeaponChange(Settings::Guns[sentGun]);
+			}
+		}
+	}
+
+	/** `Client::HotTrackedPlayer`: only of one's own team. */
+	void OnlineGame::FindAimedAt() {
+		if (++aimCounter % 4)
+			return;
+		hudState.aimedAt.clear();
+		if (!IsAlive())
+			return;
+		Player &player = GetPlayer();
+		const World::WeaponRayCastResult hit =
+		  world->WeaponRayCast(player.GetEye(), player.GetFront(), player.GetId());
+		if (!hit.hit || !hit.playerId)
+			return;
+		Player &other = world->GetPlayer(hit.playerId.value()).value();
+		if (other.GetTeamId() != player.GetTeamId())
+			return;
+		const int distance =
+		  static_cast<int>((other.GetEye() - player.GetEye()).GetLength() + .5f);
+		hudState.aimedAt = NameOf(other) + " [" + std::to_string(distance) +
+		                   (distance == 1 ? " block]" : " blocks]");
+	}
+
+	void OnlineGame::DrawScreens(Gfx &gfx) {
+		const bool wide = settings.IsWide();
+		if (scoresOpen) {
+			DrawScores(gfx, *world, messages, net->GetPing(), wide);
+		} else if (!mapScreen.IsOpen()) {
+			hudState.wide = wide;
+			messages.Draw(gfx, wide, Hud::BelowMinimap(hudState));
+		}
+		if (teamScreen.IsOpen())
+			teamScreen.Draw(gfx, *world, settings);
+		if (keyboard.IsOpen())
+			keyboard.Draw(gfx, wide);
+	}
+
+#pragma mark - What the local player does
+
+	void OnlineGame::PlayerThrewGrenade(Player &p, stmp::optional<const Grenade &> grenade) {
+		Game::PlayerThrewGrenade(p, grenade);
+		if (IsLocal(p) && grenade)
+			net->SendGrenade(*grenade);
+	}
+
+	void OnlineGame::LocalPlayerBlockAction(IntVector3 pos, BlockActionType type) {
+		net->SendBlockAction(pos, type);
+	}
+
+	void OnlineGame::LocalPlayerCreatedLineBlock(IntVector3 from, IntVector3 to) {
+		net->SendBlockLine(from, to);
+	}
+
+	void OnlineGame::BulletHitPlayer(Player &hurt, HitType type, Vector3 hitPos, Player &by,
+	                                 std::unique_ptr<spades::client::IBulletHitScanState> &state) {
+		/** Each pellet of a shotgun comes here, but they are heard once. */
+		struct Heard : spades::client::IBulletHitScanState {
+			bool hit = false, head = false;
+		};
+		if (IsLocal(hurt))
+			return; // heard once the server says so
+		effects->Blood(hitPos);
+		if (!state)
+			state.reset(new Heard());
+		Heard &heard = static_cast<Heard &>(*state);
+		if (!heard.hit) {
+			SoundParam loud;
+			loud.volume = 4.f;
+			if (type == HitTypeMelee)
+				audio.Play(SoundId::SpadeHitPlayer, hitPos);
+			else
+				PlayRandom(SoundId::Flesh1, 3, hitPos, loud);
+			heard.hit = true;
+		}
+		if (!IsLocal(by))
+			return;
+		net->SendHit(hurt.GetId(), type);
+		if (type == HitTypeHead && !heard.head) {
+			SoundParam soft;
+			soft.volume = 0.5f;
+			audio.PlayLocal(SoundId::HeadshotFeedback, 0.f, soft);
+			heard.head = true;
+		}
+		hudState.hitMarker = 1.f;
+		hudState.hitFriend = hurt.GetTeamId() == by.GetTeamId();
+	}
+
+#pragma mark - What the server says
+
+	std::string OnlineGame::NameOf(Player &p) { return PlainText(p.GetName()); }
+
+	std::string OnlineGame::TeamNameOf(int team) {
+		return team >= 2 ? std::string("Spectator") : PlainText(world->GetTeam(team).name);
+	}
+
+	void OnlineGame::PlayerCreatedBlock(Player &p) {
+		audio.Play(SoundId::Build, p.GetEye() + p.GetFront());
+	}
+
+	void OnlineGame::PlayerDestroyedBlockWithWeaponOrTool(IntVector3 b) {
+		if (!world->GetMap()->IsSolid(b.x, b.y, b.z))
+			return;
+		audio.Play(SoundId::BlockDestroy, MakeVector3(b) + .5f);
+		Fragments(b);
+	}
+
+	void OnlineGame::PlayerDiggedBlock(IntVector3 b) {
+		audio.Play(SoundId::BlockDestroy, MakeVector3(b) + .5f);
+		for (int z = -1; z <= 1; z++)
+			Fragments(IntVector3::Make(b.x, b.y, b.z + z));
+	}
+
+	void OnlineGame::GrenadeDestroyedBlock(IntVector3 b) {
+		for (int x = -1; x <= 1; x++)
+			for (int y = -1; y <= 1; y++)
+				for (int z = -1; z <= 1; z++)
+					if (spades::SampleRandomInt(0, 2) == 0)
+						Fragments(IntVector3::Make(b.x + x, b.y + y, b.z + z));
+	}
+
+	void OnlineGame::Announce(const std::string &chat, const std::string &center) {
+		messages.AddChat(chat);
+		if (!center.empty())
+			messages.AddCenter(center);
+	}
+
+	void OnlineGame::PlayerSentChatMessage(Player &p, bool global, const std::string &text) {
+		messages.AddChat((global ? "[Global] " : "") +
+		                 Messages::TeamColored(p.GetName(), p.GetTeamId()) + ": " + text);
+		if (!IsLocal(p))
+			audio.PlayLocal(SoundId::Chat);
+	}
+
+	void OnlineGame::ServerSentMessage(const std::string &text) {
+		const std::string kind = text.substr(0, 3), rest = text.size() > 3 ? text.substr(3) : "";
+		if (kind == "N% ")
+			ShowNotice(PlainText(rest), Hud::AlertType::Notice);
+		else if (kind == "!% ")
+			ShowNotice(PlainText(rest), Hud::AlertType::Error);
+		else if (kind == "%% ")
+			ShowNotice(PlainText(rest), Hud::AlertType::Warning);
+		else if (kind == "C% ")
+			messages.AddCenter(rest);
+		else
+			messages.AddChat(text);
+	}
+
+	void OnlineGame::AnnounceIntel(Player &p, const char *what) {
+		const int other = 1 - p.GetTeamId();
+		const std::string verb = std::string(" ") + what + " ";
+		Announce(Messages::TeamColored(p.GetName(), p.GetTeamId()) + verb +
+		           Messages::TeamColored(TeamNameOf(other), other) + "'s intel",
+		         NameOf(p) + verb + TeamNameOf(other) + "'s intel");
+	}
+
+	void OnlineGame::PlayerCapturedIntel(Player &p) {
+		AnnounceIntel(p, "captured");
+		if (Player *const local = GetLocalPlayer())
+			audio.PlayLocal(p.GetTeamId() == local->GetTeamId() ? SoundId::YourTeamCaptured
+			                                                    : SoundId::EnemyCaptured);
+	}
+
+	void OnlineGame::PlayerPickedIntel(Player &p) {
+		AnnounceIntel(p, "picked up");
+		audio.PlayLocal(SoundId::IntelPickedUp);
+	}
+
+	void OnlineGame::PlayerDropIntel(Player &p) { AnnounceIntel(p, "dropped"); }
+
+	void OnlineGame::TeamCapturedTerritory(int team, int territory) {
+		const int old =
+		  static_cast<TCGameMode &>(*world->GetMode()).GetTerritory(territory).ownerTeamId;
+		const std::string name = TeamNameOf(team);
+		if (old < 2)
+			Announce(Messages::TeamColored(name, team) + " captured " +
+			           Messages::TeamColored(TeamNameOf(old), old) + "'s territory",
+			         name + " captured " + TeamNameOf(old) + "'s territory");
+		else
+			Announce(Messages::TeamColored(name, team) + " captured a neutral territory",
+			         name + " captured a neutral territory");
+		if (Player *const local = GetLocalPlayer())
+			audio.PlayLocal(team == local->GetTeamId() ? SoundId::YourTeamCaptured
+			                                           : SoundId::EnemyCaptured);
+	}
+
+	void OnlineGame::TeamWon(int team) {
+		Announce(Messages::TeamColored(TeamNameOf(team), team) + " wins!",
+		         TeamNameOf(team) + " wins!");
+		if (Player *const local = GetLocalPlayer())
+			audio.PlayLocal(team == local->GetTeamId() ? SoundId::Win : SoundId::Lose);
+	}
+
+	void OnlineGame::PlayerJoinedTeam(Player &p) {
+		messages.AddChat(p.GetName() + " joined " +
+		                 Messages::TeamColored(TeamNameOf(p.GetTeamId()), p.GetTeamId()) + " team");
+	}
+
+	void OnlineGame::PlayerLeaving(Player &p) {
+		if (IsWatching(p)) {
+			WatchNext(1);
+			if (IsWatching(p))
+				WatchNobody();
+		}
+		messages.AddChat("Player " + Messages::TeamColored(p.GetName(), p.GetTeamId()) +
+		                 " has left");
+	}
+
+	void OnlineGame::PlayerKilledPlayer(Player &killer, Player &victim, KillType type) {
+		Game::PlayerKilledPlayer(killer, victim, type);
+		if (IsLocal(victim)) {
+			keyboard.Close();
+			hudState.aimedAt.clear();
+		}
+
+		std::string cause;
+		switch (type) {
+			case KillTypeWeapon: cause = Settings::GunNames[IndexOf(killer.GetWeaponType())]; break;
+			case KillTypeHeadshot: cause = "Headshot"; break;
+			case KillTypeMelee: cause = "Melee"; break;
+			case KillTypeGrenade: cause = "Grenade"; break;
+			case KillTypeFall: cause = "Fall"; break;
+			case KillTypeTeamChange: cause = "Team change"; break;
+			case KillTypeClassChange: cause = "Weapon change"; break;
+			default: cause = "?"; break;
+		}
+		const bool alone = &killer == &victim;
+		if (!alone && killer.GetTeamId() == victim.GetTeamId())
+			cause = Messages::Colored(cause, Messages::Red);
+		else if (IsLocal(killer) || IsLocal(victim))
+			cause = Messages::Colored(cause, Messages::Grey);
+		std::string line =
+		  Messages::TeamColored(killer.GetName(), killer.GetTeamId()) + " [" + cause + "]";
+		if (!alone)
+			line += " " + Messages::TeamColored(victim.GetName(), victim.GetTeamId());
+		messages.AddKill(line);
+
+		if (!alone && IsLocal(killer))
+			messages.AddCenter("You have killed " + NameOf(victim));
+		else if (!alone && IsLocal(victim))
+			messages.AddCenter("You were killed by " + NameOf(killer));
+	}
+} // namespace ps2
