@@ -119,12 +119,15 @@ namespace ps2 {
 		constexpr uint32_t Open = 0xff000000U; // no face here
 
 		std::vector<ModelFace> faces;
+		std::vector<uint32_t> layer;
+		faces.reserve(64);
+		layer.reserve(std::max(std::max(size[0] * size[1], size[1] * size[2]), size[2] * size[0]));
 		for (int direction = 0; direction < 6; direction++) {
 			faces.clear();
 			const int axis = direction >> 1, step = (direction & 1) ? 1 : -1;
 			const int uAxis = (axis + 1) % 3, vAxis = (axis + 2) % 3;
 			const int us = size[uAxis], vs = size[vAxis];
-			std::vector<uint32_t> layer(us * vs);
+			layer.resize(us * vs);
 
 			for (int a = 0; a < size[axis]; a++) {
 				for (int v = 0; v < vs; v++)

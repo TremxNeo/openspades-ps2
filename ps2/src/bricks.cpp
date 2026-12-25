@@ -453,7 +453,7 @@ namespace ps2 {
 	}
 
 	bool Bricks::Hit(Brick &b, float dt) {
-		constexpr float Bounce = .32f, Slide = .72f, Skin = .001f, Slow = 1.4f;
+		constexpr float Bounce = .32f, Slide = .72f, Skin = .001f, Slow = 1.4f, MostSpin = 14.f;
 		float place[3] = {b.x, b.y, b.z};
 		float speed[3] = {b.velocityX, b.velocityY, b.velocityZ};
 		const float r = b.radius;
@@ -485,6 +485,9 @@ namespace ps2 {
 				b.spin[0] = b.spin[0] * .4f + speed[1] / r * .6f;
 				b.spin[1] = b.spin[1] * .4f - speed[0] / r * .6f;
 				b.spin[2] *= .6f;
+				// `MoveBrick` can keep the axes 1 long only if they turn less than that
+				for (float &v : b.spin)
+					v = std::max(-MostSpin, std::min(v, MostSpin));
 			} else {
 				for (float &s : b.spin)
 					s *= -.6f;

@@ -179,6 +179,8 @@ Changed in `Sources/`, nearly always only when `OPENSPADES_PS2` is defined:
   cleanly if the map does not fit into the memory.
 - `Core/RandomAccessAdaptor.*`: frees the part of the unpacked map that has been
   read already.
+- `Client/World.cpp`: sorts blocks that fall into buildings with one table
+  (`Client/PS2BlockTable.h`), not with an allocation for every block.
 - `Core/Math.cpp`: the random generator has a fixed seed.
 - `Client/Player.cpp`: sets a flag that was read before it was ever set. This one is
   for the desktop version, too.

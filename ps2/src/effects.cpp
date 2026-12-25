@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <numeric>
 
 #include <Core/VoxelModel.h>
 
@@ -398,42 +399,55 @@ namespace ps2 {
 		const auto parts = [&](int length) { return (length + side / 2 + side - 1) / side; };
 		while (parts(size.x) > MostParts || parts(size.y) > MostParts || parts(size.z) > MostParts)
 			side++;
-		std::vector<std::vector<IntVector3>> chunks;
+		int across, down;
+		const auto getPart = [&](const IntVector3 &v) {
+			const int z = (v.z - lo.z) / side, shift = (z & 1) * (side / 2);
+			return (z * down + (v.y - lo.y + shift) / side) * across + (v.x - lo.x + shift) / side;
+		};
+		// where each part ends in `sorted`, and once that is filled, where it starts
+		std::vector<int> places;
 		for (;; side++) {
-			const int across = parts(size.x), down = parts(size.y);
-			chunks.assign(across * down * parts(size.z), {});
-			for (const IntVector3 &v : blocks) {
-				const int z = (v.z - lo.z) / side, shift = (z & 1) * (side / 2);
-				const int x = (v.x - lo.x + shift) / side, y = (v.y - lo.y + shift) / side;
-				chunks[(z * down + y) * across + x].push_back(v);
-			}
-			chunks.erase(std::remove_if(chunks.begin(), chunks.end(),
-			                            [](const std::vector<IntVector3> &c) { return c.empty(); }),
-			             chunks.end());
-			if (static_cast<int>(chunks.size()) <= std::max(room, 1) || side >= 96)
+			across = parts(size.x);
+			down = parts(size.y);
+			places.assign(across * down * parts(size.z) + 1, 0);
+			for (const IntVector3 &v : blocks)
+				places[getPart(v)]++;
+			const auto numEmpty = std::count(places.begin(), places.end(), 0);
+			if (static_cast<int>(places.size() - numEmpty) <= std::max(room, 1) || side >= 96)
 				break;
 		}
+		std::partial_sum(places.begin(), places.end(), places.begin());
+		std::vector<IntVector3> sorted(blocks.size());
+		for (const IntVector3 &v : blocks)
+			sorted[--places[getPart(v)]] = v;
 
 		const int every = static_cast<int>(blocks.size()) / Some(200) + 1;
-		for (const std::vector<IntVector3> &chunk : chunks) {
+		for (std::size_t part = 0; part + 1 < places.size(); part++) {
+			const IntVector3 *const chunk = sorted.data() + places[part];
+			const IntVector3 *const end = sorted.data() + places[part + 1];
+			const int count = static_cast<int>(end - chunk);
+			if (!count)
+				continue;
 			if (falling.size() >= MaxChunks || side >= 96) {
 				// too much to build a model of
-				for (std::size_t i = 0; i < chunk.size(); i += chunk.size() / 12 + 1)
+				for (int i = 0; i < count; i += count / 12 + 1)
 					BlockDestroyFragments(chunk[i],
 					                      map.GetColor(chunk[i].x, chunk[i].y, chunk[i].z));
 				continue;
 			}
 			IntVector3 low = chunk[0], high = chunk[0];
-			for (const IntVector3 &v : chunk) {
+			for (const IntVector3 *i = chunk; i != end; i++) {
+				const IntVector3 &v = *i;
 				low = IntVector3::Make(std::min(low.x, v.x), std::min(low.y, v.y), std::min(low.z, v.z));
 				high = IntVector3::Make(std::max(high.x, v.x), std::max(high.y, v.y), std::max(high.z, v.z));
 			}
 			const IntVector3 whole = high - low + IntVector3::Make(1, 1, 1);
 			std::unique_ptr<Chunk> c(new Chunk());
-			c->numBlocks = static_cast<int>(chunk.size());
+			c->numBlocks = count;
 			c->every = every;
 			c->voxels = Handle<VoxelModel>::New(whole.x, whole.y, whole.z);
-			for (const IntVector3 &v : chunk) {
+			for (const IntVector3 *i = chunk; i != end; i++) {
+				const IntVector3 &v = *i;
 				// black would mean "custom colour"
 				const uint32_t color = std::max<uint32_t>(map.GetColor(v.x, v.y, v.z) & 0xffffffU, 1U);
 				c->voxels->SetSolid(v.x - low.x, v.y - low.y, v.z - low.z, color);

@@ -5,23 +5,19 @@
 // and builds it for the whole map on load. Here nothing is kept: when blocks are
 // removed, we search outwards from their neighbours for a path to the ground.
 
+#include <algorithm>
 #include <cstdint>
-#include <unordered_set>
 #include <vector>
 
 #include <Client/GameMap.h>
 #include <Client/GameMapWrapper.h>
+#include <Client/PS2BlockTable.h>
 
 namespace spades {
 	namespace client {
 		namespace {
 			/** A structure bigger than this is taken to be standing on the ground. */
 			constexpr std::size_t SearchLimit = 20000;
-
-			inline uint32_t Pack(int x, int y, int z) {
-				return static_cast<uint32_t>(x) | (static_cast<uint32_t>(y) << 9) |
-				       (static_cast<uint32_t>(z) << 18);
-			}
 		} // namespace
 
 		GameMapWrapper::GameMapWrapper(GameMap &mp)
@@ -38,34 +34,44 @@ namespace spades {
 				map.Set(c.x, c.y, c.z, false, 0);
 
 			std::vector<CellPos> floating;
-			std::unordered_set<uint32_t> floatingSet, groundedSet;
+			// every block that has been seen, with the number of the search that found it
+			PS2BlockTable seen;
+			std::vector<bool> stands;
+			// one stack per height, so that a search heads downwards first: where each has its
+			// top in `open`, and each block there what is below it
+			struct Open {
+				CellPos block;
+				int below;
+			};
+			std::vector<Open> open;
+			int tops[64];
+			open.reserve(1024);
 
 			auto search = [&](int sx, int sy, int sz) {
-				if (sx < 0 || sy < 0 || sz < 0 || sx >= width || sy >= height || sz >= depth)
+				if (sx < 0 || sy < 0 || sz < 0 || sx >= width || sy >= height || sz >= depth ||
+				    !map.IsSolid(sx, sy, sz))
 					return;
-				const uint32_t start = Pack(sx, sy, sz);
-				if (!map.IsSolid(sx, sy, sz) || floatingSet.count(start) ||
-				    groundedSet.count(start))
+				const int number = static_cast<int>(stands.size());
+				if (seen.Add(PS2BlockTable::Pack(sx, sy, sz), number) >= 0)
 					return;
 
-				std::unordered_set<uint32_t> visited{start};
-				std::vector<CellPos> found;
-				// one stack per height, so that the search heads downwards first
-				std::vector<CellPos> open[64];
-				open[sz].push_back(CellPos(sx, sy, sz));
+				const std::size_t numBefore = floating.size();
+				open.assign(1, Open{CellPos(sx, sy, sz), -1});
+				std::fill(tops, tops + 64, -1);
+				tops[sz] = 0;
 				int deepest = sz;
 				bool grounded = false;
 
 				while (!grounded) {
-					while (deepest >= 0 && open[deepest].empty())
+					while (deepest >= 0 && tops[deepest] < 0)
 						deepest--;
 					if (deepest < 0)
 						break; // ran out of blocks without reaching the ground
-					const CellPos p = open[deepest].back();
-					open[deepest].pop_back();
-					found.push_back(p);
+					const CellPos p = open[tops[deepest]].block;
+					tops[deepest] = open[tops[deepest]].below;
+					floating.push_back(p);
 
-					if (p.z >= depth - 2 || found.size() > SearchLimit) {
+					if (p.z >= depth - 2 || floating.size() - numBefore > SearchLimit) {
 						grounded = true;
 						break;
 					}
@@ -79,25 +85,24 @@ namespace spades {
 							continue;
 						if (!map.IsSolid(n[0], n[1], n[2]))
 							continue;
-						const uint32_t key = Pack(n[0], n[1], n[2]);
-						if (groundedSet.count(key)) {
-							grounded = true;
-							break;
-						}
-						if (!visited.insert(key).second)
+						const int before = seen.Add(PS2BlockTable::Pack(n[0], n[1], n[2]), number);
+						if (before >= 0) {
+							if (before != number && stands[before]) {
+								grounded = true;
+								break;
+							}
 							continue;
-						open[n[2]].push_back(CellPos(n[0], n[1], n[2]));
+						}
+						open.push_back(Open{CellPos(n[0], n[1], n[2]), tops[n[2]]});
+						tops[n[2]] = static_cast<int>(open.size()) - 1;
 						if (n[2] > deepest)
 							deepest = n[2];
 					}
 				}
 
-				if (grounded) {
-					groundedSet.insert(visited.begin(), visited.end());
-				} else {
-					floatingSet.insert(visited.begin(), visited.end());
-					floating.insert(floating.end(), found.begin(), found.end());
-				}
+				stands.push_back(grounded);
+				if (grounded)
+					floating.resize(numBefore);
 			};
 
 			for (const CellPos &c : cells) {

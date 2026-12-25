@@ -615,6 +615,33 @@ namespace {
 		Check(wrong == 0 && shown > 300, "bricks are where the camera sees them");
 	}
 
+	/** The axes of a brick must stay 1 long, or it covers the sky. */
+	void CheckRolling() {
+		using spades::IntVector3;
+		auto map = spades::Handle<GameMap>::New();
+		for (int x = 0; x < 64; x++)
+			for (int y = 0; y < 64; y++)
+				for (int z = 40; z < 64; z++)
+					map->Set(x, y, z, true, 0xff808080, true);
+		SurfaceMap surface(*map, IntVector3(120, 150, 170));
+		std::unique_ptr<Bricks> bricks(new Bricks(*map, surface));
+		float longest = 0.f, shortest = 1.f;
+		for (int i = 0; i < 300; i++) {
+			if (i % 30 == 0) // thin ones, such as shells, roll the fastest
+				bricks->Add(MakeVector3(10.f, 30.f, 38.f), MakeVector3(3.f + i * .1f, i % 7 - 3.f, 9.f),
+				            MakeVector3(.03f, .09f, .03f), 0xffffff, 9.f);
+			bricks->Update(1.f / 30.f, nullptr, [](const Brick &, Bricks::Event) {});
+			for (int k = 0; k < bricks->GetCount(); k++)
+				for (const float *axis : {bricks->Get()[k].axisX, bricks->Get()[k].axisY}) {
+					const float length = MakeVector3(axis[0], axis[1], axis[2]).GetLength();
+					longest = std::max(longest, length);
+					shortest = std::min(shortest, length);
+				}
+		}
+		std::printf("     axes from %.2f to %.2f long\n", shortest, longest);
+		Check(shortest > .7f && longest < 1.2f, "a shell that rolls quickly keeps its size");
+	}
+
 	/** The light of an explosion next to a wall. */
 	void CheckFlashes() {
 		using spades::IntVector3;
@@ -955,6 +982,7 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	CheckDots();
 	CheckFragments();
 	CheckCollapse();
+	CheckRolling();
 	CheckFlashes();
 	CheckTurning();
 	CheckAimAssist();
