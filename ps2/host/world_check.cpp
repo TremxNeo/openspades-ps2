@@ -66,6 +66,42 @@ namespace {
 		return map;
 	}
 
+	std::vector<uint32_t> Draw(View &view, HostGfx &gfx) {
+		view.Look(104.f, 189.f, 12.f, 0.9f, 0.45f, 200);
+		gfx.Clear();
+		gfx.Scene(view.world->GetScene(), nullptr, 0);
+		std::vector<uint32_t> picture;
+		for (int y = 0; y < HostGfx::Height; y++)
+			for (int x = 0; x < HostGfx::Width; x++)
+				picture.push_back(gfx.At(x, y));
+		return picture;
+	}
+
+	/** Blocks that come and go have to change the large faces that they are part of. */
+	void CheckEdits(HostGfx &gfx, const std::string &out) {
+		View view(MakeMaze());
+		const auto before = Draw(view, gfx);
+		srand(5);
+		for (int i = 0; i < 1500; i++) {
+			const int x = 106 + rand() % 60, y = 195 + rand() % 70, z = 30 + rand() % 30;
+			const bool solid = !view.map->IsSolid(x, y, z);
+			view.map->Set(x, y, z, solid, 0x2060c0 | (100U << 24));
+		}
+		for (int i = 0; i < 200; i++)
+			view.surface->Update();
+		const auto edited = Draw(view, gfx);
+		gfx.Save(out + "/edits.ppm");
+		View fresh(view.map);
+		const auto expected = Draw(fresh, gfx);
+		int changed = 0, wrong = 0;
+		for (std::size_t i = 0; i < edited.size(); i++) {
+			changed += edited[i] != before[i];
+			wrong += edited[i] != expected[i];
+		}
+		std::printf("     edits change %d pixels, %d are wrong\n", changed, wrong);
+		Check(changed > 10000 && wrong == 0, "digging and building shows, near and far");
+	}
+
 	void CheckPace() {
 		Pace pace;
 		uint32_t own = 5000;
@@ -127,4 +163,5 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 		Check(gfx.missingFaces == before, "no large face is left out for being too close");
 	}
 	check::freeMemory = memory;
+	CheckEdits(gfx, out);
 }
