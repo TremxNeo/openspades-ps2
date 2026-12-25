@@ -32,6 +32,10 @@
 #include "IGameMapListener.h"
 #include <Core/RefCountedObject.h>
 
+#ifdef OPENSPADES_PS2
+#include "PS2ColorStore.h"
+#endif
+
 namespace spades {
 	class IStream;
 	namespace client {
@@ -81,7 +85,11 @@ namespace spades {
 				SPAssert(y < Height());
 				SPAssert(z >= 0);
 				SPAssert(z < Depth());
+#ifdef OPENSPADES_PS2
+				return colors.Get(x, y, z);
+#else
 				return colorMap[x][y][z];
+#endif
 			}
 
 			inline uint64_t GetSolidMapWrapped(int x, int y) const {
@@ -98,7 +106,11 @@ namespace spades {
 			}
 
 			inline uint32_t GetColorWrapped(int x, int y, int z) const {
+#ifdef OPENSPADES_PS2
+				return colors.Get(x & (Width() - 1), y & (Height() - 1), z & (Depth() - 1));
+#else
 				return colorMap[x & (Width() - 1)][y & (Height() - 1)][z & (Depth() - 1)];
+#endif
 			}
 
 			inline void Set(int x, int y, int z, bool solid, uint32_t color, bool unsafe = false) {
@@ -119,10 +131,17 @@ namespace spades {
 					solidMap[x][y] = value;
 				}
 				if (solid) {
+#ifdef OPENSPADES_PS2
+					if (color != colors.Get(x, y, z)) {
+						changed = true;
+					}
+					colors.Set(x, y, z, color);
+#else
 					if (color != colorMap[x][y][z]) {
 						changed = true;
 						colorMap[x][y][z] = color;
 					}
+#endif
 				}
 				if (!unsafe) {
 					if (changed) {
@@ -158,7 +177,11 @@ namespace spades {
 
 		private:
 			uint64_t solidMap[DefaultWidth][DefaultHeight];
+#ifdef OPENSPADES_PS2
+			PS2ColorStore colors;
+#else
 			uint32_t colorMap[DefaultWidth][DefaultHeight][DefaultDepth];
+#endif
 			std::list<IGameMapListener *> listeners;
 			std::mutex listenersMutex;
 

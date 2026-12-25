@@ -123,4 +123,5 @@ ipch/
 *.pdb
 *.sln
 *.vcxproj
-OpenSpades.rc
+OpenSpades.rcps2/build/
+!ps2/Makefile

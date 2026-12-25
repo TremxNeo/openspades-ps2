@@ -27,8 +27,13 @@
 
 namespace spades {
 	namespace {
+#ifdef OPENSPADES_PS2
+		// `std::random_device` has no entropy source on the PS2
+		std::mt19937_64 global_rng{0x4f70656e53706164ULL};
+#else
 		std::random_device r_device;
 		std::mt19937_64 global_rng{r_device()};
+#endif
 		std::mutex global_rng_mutex;
 	} // namespace
 

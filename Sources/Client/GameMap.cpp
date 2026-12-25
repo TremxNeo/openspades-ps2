@@ -40,11 +40,13 @@ namespace spades {
 			for (int x = 0; x < DefaultWidth; x++)
 				for (int y = 0; y < DefaultHeight; y++) {
 					solidMap[x][y] = 1; // ground only
+#ifndef OPENSPADES_PS2
 					for (int z = 0; z < DefaultDepth; z++) {
 						uint32_t col = 0x00284067;
 						col ^= 0x070707 & static_cast<uint32_t>(SampleRandom());
 						colorMap[x][y][z] = col + (100UL * 0x1000000UL);
 					}
+#endif
 				}
 		}
 		GameMap::~GameMap() { SPADES_MARK_FUNCTION(); }
