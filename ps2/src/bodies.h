@@ -33,7 +33,7 @@ namespace ps2 {
 		spades::Vector3 GetMuzzle(spades::client::Player &player) const;
 
 		/**
-		 * @param hidden is the player whose eyes these are, or -1.
+		 * @param hidden is the player whose eyes these are, or -1. Only their shadow is drawn.
 		 * @param distance is how far one can see.
 		 */
 		void Draw(ModelRenderer &renderer, const Camera &cam, spades::client::World &world,

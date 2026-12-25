@@ -237,6 +237,7 @@ namespace ps2 {
 			const ModelPlace &place = solids.places[batch.place];
 			wrongPairs += (batch.count & 3) || (reinterpret_cast<std::uintptr_t>(batch.faces) & 15);
 			modelFaces += batch.count;
+			shadowFaces += batch.alpha < 0x80 ? batch.count : 0;
 			spades::Vector3 axes[3] = {place.axes[0], place.axes[1], place.axes[2]};
 			if (batch.axis == 1)
 				std::swap(axes[0], axes[1]);

@@ -360,8 +360,11 @@ namespace ps2 {
 		ModelFace *const to = brief[numBrief].faces;
 		std::copy(faces.begin(), faces.end(), to);
 		if (batch.alpha < 0x80) {
-			// must not be drawn twice, so there is something without any size instead
-			std::fill(to + count, to + fours * 4, ModelFace());
+			// Must not be drawn twice, so there is something without any size instead. It is at
+			// a corner of the last face, because the GS can draw what is there.
+			ModelFace none = faces.back();
+			std::copy(none.first, none.first + 3, none.last);
+			std::fill(to + count, to + fours * 4, none);
 		} else {
 			std::fill(to + count, to + fours * 4, faces.back());
 		}

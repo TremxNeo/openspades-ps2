@@ -634,7 +634,9 @@ int main(int argc, char **argv) {
 
 	// --- the view -------------------------------------------------------------------
 	s.Stick(0.f, 1.f, 2.f);
+	s.gfx.shadowFaces = 0;
 	s.Save("look_down");
+	Check(s.gfx.shadowFaces > 0, "one sees one's own shadow");
 	s.Stick(0.f, -1.f, 4.f);
 	s.Save("look_up");
 	s.Respawn();

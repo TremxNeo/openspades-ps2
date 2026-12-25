@@ -263,10 +263,12 @@ namespace ps2 {
 		casts.clear();
 		for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
 			auto p = world.GetPlayer(static_cast<unsigned int>(i));
-			if (!p || p->IsSpectator() || p->GetId() == hidden)
+			if (!p || p->IsSpectator())
 				continue;
 			const Vector3 eye = p->GetEye();
-			const bool visible = IsInView(cam, eye, 3.5f, distance);
+			// One sees one's own shadow, which the PC version leaves out.
+			const bool isHidden = p->GetId() == hidden;
+			const bool visible = !isHidden && IsInView(cam, eye, 3.5f, distance);
 			// The dead lie where their eye is not.
 			const Vector3 top = p->IsAlive() ? eye : GetGrave(world, *p) - MakeVector3(0, 0, 1.f);
 			const bool hasShadow = IsInView(cam, top + MakeVector3(0, 2, 2), 4.5f,
@@ -275,7 +277,7 @@ namespace ps2 {
 				continue;
 			const Vector3 light = surface.LightAt(eye);
 			// Boxes will do where a player is not much higher than 20 pixels.
-			const bool far = !visible || cam.ToView(eye).z * cam.tanY > 28.f;
+			const bool far = cam.ToView(eye).z * cam.tanY > 28.f;
 			const float dx = top.x - cam.x, dy = top.y - cam.y;
 			const std::size_t firstPart = shown.size();
 			ForEachPart(world, *p, far ? models->far : models->near,
@@ -284,7 +286,7 @@ namespace ps2 {
 			            });
 			if (hasShadow)
 				casts.push_back({top, sqrtf(dx * dx + dy * dy), firstPart, shown.size()});
-			if (i < states.size() && states[i].flash > 0.f && p->IsAlive()) {
+			if (!isHidden && i < states.size() && states[i].flash > 0.f && p->IsAlive()) {
 				renderer.SetLight(MakeVector3(1.f, 1.f, 1.f));
 				renderer.AddDot(GetMuzzle(*p), 0.3f, RGBA(255, 210, 120));
 			}

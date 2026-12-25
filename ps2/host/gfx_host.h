@@ -42,7 +42,7 @@ namespace ps2 {
 		/** Models that are too close or too far beside the picture for VU1. */
 		int wrongModels = 0;
 		/** How many faces of the map were sent, and of models, for all samples together. */
-		long faces = 0, modelFaces = 0;
+		long faces = 0, modelFaces = 0, shadowFaces = 0;
 
 		uint32_t At(int x, int y) const { return color[y * Width + x]; }
 		bool Save(const std::string &path) const;

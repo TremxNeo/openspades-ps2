@@ -213,6 +213,7 @@ Written for the PS2, in `ps2/src/`:
 - `model.cpp`: turns KV6 models into triangles.
 - `shadow.cpp`: the shadows of players. It looks at a player from the sun, where every
   face of the map that the sun can reach is a square, and draws each part into those.
+  One's own is there as well, which the desktop version leaves out in first person.
 - `audio_ps2.cpp`: plays sounds on the SPU2 from its own thread.
 - `room.cpp`: feels for the walls around the player in random directions, as
   `ALDevice` does for its echo, and whether something is between the player and a
