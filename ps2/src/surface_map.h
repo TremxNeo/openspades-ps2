@@ -58,6 +58,20 @@ namespace ps2 {
 
 		const uint32_t *Cells() const { return cells; }
 		uint32_t At(int x, int y) const { return cells[IndexX(x) + IndexY(y)]; }
+		/**
+		 * z of the highest block of a column that has no gaps below it. Nobody can look
+		 * through what is from there on down. The index is `GroundX` + `GroundY`: a cache
+		 * line has 8x8 columns, and the lines are placed so that those along any way over the
+		 * map fit into the cache together.
+		 */
+		const uint8_t *Ground() const { return ground; }
+		static inline uint32_t GroundX(int x) {
+			return (static_cast<uint32_t>(x) & 7U) | ((static_cast<uint32_t>(x) & 0x1f8U) << 3);
+		}
+		static inline uint32_t GroundY(int y) {
+			const uint32_t line = static_cast<uint32_t>(y) & 0x1f8U;
+			return ((static_cast<uint32_t>(y) & 7U) << 3) + (line << 9) + (line << 5);
+		}
 		/** No block anywhere on the map is above this z. */
 		int HighestZ() const { return highestZ; }
 
@@ -74,9 +88,16 @@ namespace ps2 {
 		/** Goes over the whole map, which takes about a second. Tells no listener. */
 		void SetSunlight(bool on);
 		/** Whether the sun reaches a place. It does everywhere without `SetSunlight`. */
-		inline bool IsSunny(int x, int y, int z) const {
-			return sunEnd[((x & 511) << 9) + ((y - z) & 511)] >= z;
+		inline bool IsSunny(int x, int y, int z) const { return GetSunEnd(x, y - z) >= z; }
+		/**
+		 * z of the first block whose top is hit by the sun ray that comes through the tops at
+		 * `x` and y - z = `ray`. 64 without `SetSunlight`.
+		 */
+		inline int GetSunEnd(int x, int ray) const {
+			return sunEnd[((x & 511) << 9) + (ray & 511)];
 		}
+		/** What is left of the light on the ground without sun. */
+		spades::Vector3 GetShade() const { return shade; }
 		/** Light at any place, for each colour. */
 		spades::Vector3 LightAt(spades::Vector3 position) const;
 		/** Finishes the corner shading around changed blocks, some of it each time. */
@@ -109,6 +130,7 @@ namespace ps2 {
 		std::bitset<512 * 512> isChanged;
 
 		uint32_t cells[512 * 512] __attribute__((aligned(64)));
+		uint8_t ground[512 * 512 + 64 * 256] __attribute__((aligned(64)));
 
 		void ReadColumn(int x, int y);
 		void TraceSun(int x, int start, int z);

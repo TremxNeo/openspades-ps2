@@ -17,12 +17,14 @@ namespace ps2 {
 		static const float offsets[5][2] = {{0.f, 0.f}, {.03f, 0.f}, {-.03f, 0.f}, {0.f, .03f},
 		                                    {0.f, -.03f}};
 		const float distance = eye.z - highestZ + 1.f;
-		int open = 0;
-		for (const float(&offset)[2] : offsets)
-			if (distance <= 0.f ||
-			    effects.IsVisible(eye, eye + MakeVector3(offset[0], -1.f, -1.f + offset[1]) * distance))
-				open++;
-		const float change = open * 0.2f - visible;
+		// one after the other, because these are long ways
+		next = (next + 1) % 5;
+		const float(&offset)[2] = offsets[next];
+		open[next] = distance <= 0.f || effects.IsVisible(eye, eye + MakeVector3(offset[0], -1.f,
+		                                                                          -1.f + offset[1]) *
+		                                                               distance);
+		const float change =
+		  (open[0] + open[1] + open[2] + open[3] + open[4]) * 0.2f - visible;
 		visible += change * std::min(dt * 12.f, 1.f);
 	}
 

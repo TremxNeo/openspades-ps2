@@ -102,7 +102,11 @@ namespace ps2 {
 
 	/** Faces of one chunk that look the same way. */
 	struct BlockBatch {
-		/** Aligned to 16 bytes, and has to stay as it is until the next frame is complete. */
+		/**
+		 * Aligned to 16 bytes, and has to stay as it is until the next frame is complete.
+		 * DMA takes two faces at a time, so if the number is odd, one with only zeros has to
+		 * follow. VIF1 would read anything else as commands.
+		 */
 		const BlockFace *faces;
 		int count;
 		BlockSide side;
@@ -137,6 +141,59 @@ namespace ps2 {
 		int nearCount;
 	};
 
+	/** A rectangle of a voxel model, just as VU1 takes it. */
+	struct ModelFace {
+		/**
+		 * Opposite corners, in voxels. They are equal along the first or the last axis.
+		 * So for those that look along the model's y, x and y change places.
+		 */
+		uint8_t first[3];
+		/** 1 for the model's custom colour, on top of this one. */
+		uint8_t custom;
+		uint8_t last[3], zero1;
+		uint8_t r, g, b, zero2;
+	};
+	static_assert(sizeof(ModelFace) == 12, "VU1 needs it like that");
+
+	/** Where a model is. */
+	struct ModelPlace {
+		/** In camera space, for one voxel. */
+		spades::Vector3 axes[3], origin;
+		/** The depth of something is this divided by its distance. */
+		float depth;
+	};
+
+	/** Faces of a model that look the same way. The GS can draw all of them as they are. */
+	struct ModelBatch {
+		/**
+		 * Aligned to 16 bytes, and has to stay as it is until the next frame is complete,
+		 * except if `brief`.
+		 */
+		const ModelFace *faces;
+		/** DMA takes four at a time. */
+		int count;
+		bool brief;
+		/** Which axis they look along. */
+		uint8_t axis;
+		/** The number of its `ModelPlace`. */
+		uint16_t place;
+		/** The rectangles are drawn this much larger on every side, in voxels. */
+		float spread;
+		/** What to multiply colours with, the custom colour, and what to add to both. */
+		float light[3], custom[3], fog[3];
+		/** Less than 0x80 mixes it with what is behind. */
+		uint8_t alpha;
+	};
+
+	/** Things that are not part of the map: models, and then triangles, three vertices each. */
+	struct Solids {
+		const ModelPlace *places;
+		const ModelBatch *batches;
+		int batchCount;
+		const SolidVertex *vertices;
+		int vertexCount;
+	};
+
 	/**
 	 * True if VU1 leaves a face with this corner to the CPU: a corner in camera space,
 	 * times the scale of the picture. The GS can only address 4096 pixels.
@@ -149,6 +206,9 @@ namespace ps2 {
 
 	class Gfx {
 	public:
+		/** The most samples per pixel that `Scene` can take. */
+		enum { MaxSamples = 8 };
+
 		virtual ~Gfx() {}
 
 		/**
@@ -162,10 +222,10 @@ namespace ps2 {
 		}
 
 		/**
-		 * Starts the picture: the map, and `models` in it, which are triangles like for
-		 * `Triangles`. Whatever is not covered gets the colour of the fog.
+		 * Starts the picture: the map, and what is in it. Whatever is not covered gets the
+		 * colour of the fog.
 		 */
-		virtual void Scene(const BlockScene &scene, const SolidVertex *models, int count) = 0;
+		virtual void Scene(const BlockScene &scene, const Solids &solids) = 0;
 
 		/**
 		 * Makes a round part of the world brighter: by the alpha of its pixels, and
@@ -176,10 +236,10 @@ namespace ps2 {
 		                       float strength) = 0;
 
 		/**
-		 * Triangles, three vertices each, in front of everything so far. The depth
-		 * decides between those of one call.
+		 * In front of everything so far, for the camera of `Scene`. The depth decides
+		 * between those of one call.
 		 */
-		virtual void Triangles(const SolidVertex *vertices, int count) = 0;
+		virtual void Held(const Solids &solids) = 0;
 
 		virtual void Rect(float x, float y, float w, float h, uint32_t color) = 0;
 		/** Part of the picture sheet (see `assets.h`), multiplied by `color` (0x80 = 1). */
@@ -203,17 +263,29 @@ namespace ps2 {
 		 */
 		virtual void Picture(const uint32_t *pixels, int lines, const PictureVertex *vertices,
 		                     int count) = 0;
-		/** The minimap window, `MinimapSize` pixels square. */
-		virtual void Minimap(const uint16_t *pixels, bool changed, float x, float y) = 0;
+		/**
+		 * The minimap window, `MinimapSize` pixels square, shows `size` pixels of a picture
+		 * with the same size. That repeats itself, and starts at (`left`, `top`) of it. It must
+		 * stay until the next frame is complete.
+		 */
+		virtual void Minimap(const uint16_t *pixels, bool changed, float left, float top,
+		                     float size, float x, float y) = 0;
 
 	protected:
-		/** Where in a pixel to take samples, for 1 to 4 of them. */
-		enum { MaxSamples = 4 };
-		static constexpr float SampleOffsets[MaxSamples][MaxSamples][2] = {
-		  {{0.f, 0.f}},
-		  {{-.25f, -.25f}, {.25f, .25f}},
-		  {{-.3125f, .0625f}, {.0625f, -.3125f}, {.25f, .25f}},
-		  {{-.125f, -.375f}, {.375f, -.125f}, {-.375f, .125f}, {.125f, .375f}}};
+		/**
+		 * Where in a pixel to take samples, for 1 to 8 of them, in sixteenths of a pixel. No
+		 * two of them share a row or a column, so that steep and flat edges get as many shades
+		 * as there are samples.
+		 */
+		static constexpr int8_t SampleOffsets[MaxSamples][MaxSamples][2] = {
+		  {{0, 0}},
+		  {{-4, -4}, {4, 4}},
+		  {{-5, 1}, {1, -5}, {4, 4}},
+		  {{-2, -6}, {6, -2}, {-6, 2}, {2, 6}},
+		  {{-3, 0}, {3, -3}, {0, 6}, {6, 3}, {-6, -6}},
+		  {{-1, -1}, {-4, 4}, {4, -4}, {1, 7}, {7, 1}, {-7, -7}},
+		  {{0, 0}, {-5, 2}, {2, -5}, {5, 5}, {-2, 7}, {7, -2}, {-7, -7}},
+		  {{1, 1}, {-5, -1}, {-1, -5}, {-3, 5}, {5, -3}, {3, 7}, {7, 3}, {-7, -7}}};
 
 		/** Brightness of `Gfx/Spotlight.jpg`, from the centre to the edge. */
 		struct SpotlightRing {

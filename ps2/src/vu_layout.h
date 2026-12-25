@@ -32,13 +32,24 @@ namespace ps2 {
 			/** The first corner of a face from its block and the number of faces, and the last corner. */
 			Header = 276,
 			Input = 278,
-			MaxFaces = 48
+			MaxFaces = 48,
+			/**
+			 * For models: the matrix, the first corner and the number of faces, the last
+			 * corner, light, custom colour, fog, and the tag for the GS.
+			 */
+			ModelHeader = 276,
+			ModelHeaderSize = 10,
+			ModelInput = 286,
+			MaxModelFaces = 28
 		};
 	};
 	static_assert(VuLayout::Buffers + 2 * VuLayout::BufferSize == 1024 &&
 	                VuLayout::OutTag + 1 >= 5 * (VuLayout::MaxAtOnce - 1) &&
 	                VuLayout::OutTag + 1 + 5 * (VuLayout::MaxFaces + VuLayout::MaxAtOnce - 2) <=
 	                  VuLayout::Header &&
-	                VuLayout::Input + 2 * VuLayout::MaxFaces <= VuLayout::BufferSize,
+	                VuLayout::Input + 2 * VuLayout::MaxFaces <= VuLayout::BufferSize &&
+	                VuLayout::ModelInput == VuLayout::ModelHeader + VuLayout::ModelHeaderSize &&
+	                VuLayout::ModelInput + 3 * VuLayout::MaxModelFaces <= VuLayout::BufferSize &&
+	                VuLayout::MaxModelFaces <= VuLayout::MaxFaces && VuLayout::MaxModelFaces % 4 == 0,
 	              "does not fit into VU1's memory");
 } // namespace ps2

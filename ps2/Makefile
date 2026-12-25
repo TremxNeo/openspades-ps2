@@ -23,9 +23,10 @@ CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
         Client/TCGameMode Core/CP437 Core/DeflateStream \
         json/json_reader json/json_value json/json_writer
 ENET := callbacks compress host list packet peer protocol
-PORT := app assets atmosphere block_mesh bodies camera controls effects game hittest_stub hud keyboard \
-        lens_flare map_loader map_screen map_wrapper menu messages model network offline_game online_game online_screens \
-        pace platform_stubs server_list settings surface_map tint title_scene ui view_weapon world_view
+PORT := app assets atmosphere block_mesh bodies camera controls damage_numbers effects game \
+        hittest_stub horizon hud keyboard lens_flare map_loader map_screen map_wrapper menu messages \
+        model network offline_game online_game online_screens pace platform_stubs server_list settings \
+        shadow smoothing surface_map tint title_scene ui view_weapon world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
 CXXSTD := -std=gnu++17 -fsingle-precision-constant
@@ -39,7 +40,7 @@ else
 
 EE_BIN  := $(BUILD)/openspades.elf
 EE_OBJS := $(patsubst %,$(BUILD)/core/%.o,$(CORE)) \
-           $(patsubst %,$(BUILD)/port/%.o,$(PORT) atomics_ps2 audio_ps2 gfx_ps2 main_ps2 memory_card_ps2 network_ps2) \
+           $(patsubst %,$(BUILD)/port/%.o,$(PORT) atomics_ps2 audio_ps2 gfx_ps2 main_ps2 math_ps2 memory_card_ps2 network_ps2) \
            $(BUILD)/map_data.o $(BUILD)/asset_data.o $(BUILD)/audsrv_irx.o \
            $(BUILD)/freesd_irx.o $(BUILD)/vu_program.o \
            $(patsubst %,$(BUILD)/%_irx.o,ps2dev9 netman smap adapter_probe) \

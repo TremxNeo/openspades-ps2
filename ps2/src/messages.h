@@ -37,6 +37,7 @@ namespace ps2 {
 		void AddCenter(const std::string &text);
 
 		void Update(float dt);
+		bool IsChatShown() const { return !chat.empty() && chat.back().timeLeft > 0.f; }
 		/** `top` is where the list of kills begins, which is at the right border. */
 		void Draw(Gfx &gfx, bool wide, float top) const;
 		/** The last things that were said, even if they have faded, above `bottom`. */

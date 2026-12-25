@@ -330,11 +330,14 @@ namespace ps2 {
 	void Effects::Update(float dt) {
 		vibration = std::max(vibration - dt, 0.f);
 
+		fallen.clear();
 		for (std::size_t i = 0; i < falling.size();) {
-			if (UpdateFalling(*falling[i], dt))
+			if (UpdateFalling(*falling[i], dt)) {
 				i++;
-			else
+			} else {
+				fallen.push_back(std::move(falling[i]));
 				falling.erase(falling.begin() + i);
+			}
 		}
 
 		for (std::size_t i = 0; i < fragments.size();) {

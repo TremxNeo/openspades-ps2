@@ -60,6 +60,11 @@ namespace ps2 {
 			cell |= Complex;
 		cell |= ShownColor(map.GetColor(x, y, top));
 		cells[IndexX(x) + IndexY(y)] = cell;
+		int low = top;
+		if (cell & Complex)
+			for (low = 63; low > top && ((solid >> (low - 1)) & 1); low--) {
+			}
+		ground[GroundX(x) + GroundY(y)] = static_cast<uint8_t>(low);
 		if (top < highestZ)
 			highestZ = top;
 	}

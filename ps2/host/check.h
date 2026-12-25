@@ -48,3 +48,5 @@ void CheckAppOnline(const std::vector<unsigned char> &vxl, const ps2::Assets &as
                     ps2::HostGfx &gfx, const std::string &out);
 int CheckOnline(const char *address, const ps2::Assets &assets, ps2::HostGfx &gfx,
                 const std::string &out);
+int CheckExtensions(const char *address, const ps2::Assets &assets, ps2::HostGfx &gfx,
+                    const std::string &out);

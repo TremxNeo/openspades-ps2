@@ -24,7 +24,7 @@ namespace ps2 {
 		/** Has to come first, before anything but `Rect` is drawn. */
 		void SetSheet(const Assets &assets);
 
-		/** How many samples per pixel `Scene` takes, 1 to 4. Some video modes only have 1. */
+		/** How many samples per pixel `Scene` takes. Some video modes only have 1. */
 		void SetSamples(int n) { samples = n; }
 		int GetSamples() const { return sampleBase ? samples : 1; }
 
@@ -40,9 +40,9 @@ namespace ps2 {
 		/** Faces of the map in the last `Scene`, which draws them for each sample. */
 		int GetNumFaces() const { return numFaces; }
 
-		void Scene(const BlockScene &scene, const SolidVertex *models, int count) override;
+		void Scene(const BlockScene &scene, const Solids &solids) override;
 		void Spotlight(float x, float y, float radiusX, float radiusY, float strength) override;
-		void Triangles(const SolidVertex *vertices, int count) override;
+		void Held(const Solids &solids) override;
 		void Rect(float x, float y, float w, float h, uint32_t color) override;
 		void Image(float x, float y, float w, float h, float u, float v, float uw, float vh,
 		           uint32_t color) override;
@@ -52,7 +52,8 @@ namespace ps2 {
 		void Trail(float strength) override;
 		void Picture(const uint32_t *pixels, int lines, const PictureVertex *vertices,
 		             int count) override;
-		void Minimap(const uint16_t *pixels, bool changed, float x, float y) override;
+		void Minimap(const uint16_t *pixels, bool changed, float left, float top, float size, float x,
+		             float y) override;
 
 	private:
 		/** A picture in VRAM that can be drawn to and read from. */
@@ -88,6 +89,8 @@ namespace ps2 {
 		State state = State::None;
 		float waitTime = 0.f, drawTime = 0.f;
 		int numFaces = 0;
+		/** Pixels for something as large as its distance, for the camera of the last `Scene`. */
+		float sceneScaleX = 1.f, sceneScaleY = 1.f;
 		u32 drawStart = 0;
 		int drawBuffer = 0;
 		/** Lines of the TV picture for each line of the layout. */
@@ -113,6 +116,14 @@ namespace ps2 {
 		void Blocks(const BlockScene &scene, float top, float bottom);
 		/** A list of plain triangles. */
 		void List(const SolidVertex *vertices, int count);
+		/** Makes a list to call. It starts and ends with a DMA tag of its own. */
+		const void *AddSolids(const Solids &solids);
+		void Models(const Solids &solids);
+		/**
+		 * From camera space to VU1's numbers, which are still to be divided by the last one.
+		 * `depth` is for whatever does not depend on the distance.
+		 */
+		void Project(float right, float down, float ahead, float depth, float *out) const;
 		void PicturePart(const uint32_t *pixels, int firstLine, int lines,
 		                 const PictureVertex *vertices, int count);
 		Buffer GetFrame(int index) const {

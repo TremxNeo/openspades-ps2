@@ -30,6 +30,7 @@
 #include "pace.h"
 #include "platform.h"
 #include "settings.h"
+#include "smoothing.h"
 #include "ui.h"
 
 extern "C" {
@@ -182,58 +183,6 @@ namespace {
 		gfx.End();
 		return gfx.GetDrawTime() < 0.0005f;
 	}
-
-	/**
-	 * Decides how smooth edges can be, so that the game keeps up with the TV's 60
-	 * pictures a second where it can.
-	 */
-	class SmoothingControl {
-	public:
-		int GetSamples() const { return samples; }
-		float GetGameTime() const { return game; }
-		float GetDrawTime() const { return draw; }
-		/**
-		 * An emulator can draw anything in no time by the console's clock, however long it
-		 * really takes. `SetEmulated` says that this is one.
-		 */
-		void SetEmulated(bool on) { emulated = on; }
-		/**
-		 * Times of the last frame, without waiting for the TV, and what `Pace` says.
-		 * `numFaces` is for one sample.
-		 */
-		void Update(float gameTime, float drawTime, float elapsed, int numFaces, float pace) {
-			game += (gameTime - game) * 0.1f;
-			draw += (drawTime - draw) * 0.1f;
-			sinceChange += elapsed;
-			if (sinceChange < 1.f)
-				return;
-			// The offline map with most smoothing has 80000, and runs well on a phone.
-			constexpr int MostFaces = 64000;
-			const int most = emulated ? std::max(1, std::min(MostFaces / std::max(numFaces, 1), 4)) : 4;
-			// `Pace` needs some time to notice what has changed
-			const bool slow = pace > 1.f && sinceChange > 5.f;
-			// how long it takes with one sample more
-			const float more = draw * (samples + 1.2f) / (samples + 0.2f);
-			if ((draw > 0.0160f || slow || samples > most) && samples > 1)
-				Change(samples - 1);
-			else if (more < 0.0145f && samples < most && pace <= 1.f && sinceChange > wait)
-				Change(samples + 1);
-		}
-
-	private:
-		int samples = 2;
-		bool emulated = false;
-		float game = 0.f, draw = 0.012f, sinceChange = 0.f;
-		/** Until the next try with more. It grows if it does not work out. */
-		float wait = 2.f;
-
-		void Change(int n) {
-			if (n < samples)
-				wait = std::min(wait * 2.f, 60.f);
-			samples = n;
-			sinceChange = 0.f;
-		}
-	};
 } // namespace
 
 int main() {
@@ -254,8 +203,12 @@ int main() {
 		gfx->Rect(0, 0, ps2::ViewW, ps2::ViewH, ps2::RGBA(0, 0, 0));
 		gfx->End();
 
-		SmoothingControl smoothing;
-		smoothing.SetEmulated(IsDrawingFree(*gfx));
+		// for the usual view, and for the one through the sights
+		ps2::SmoothingControl controls[2] = {{2, 4}, {4, ps2::Gfx::MaxSamples}};
+		ps2::SmoothingControl *smoothing = &controls[0];
+		const bool emulated = IsDrawingFree(*gfx);
+		for (ps2::SmoothingControl &control : controls)
+			control.SetEmulated(emulated);
 
 		ShowLoading(*gfx, progressive, "Loading sounds...");
 		std::unique_ptr<ps2::Ps2Audio> audio(new ps2::Ps2Audio());
@@ -313,7 +266,7 @@ int main() {
 				app->RefreshPictures();
 			}
 			const int wanted = ps2::Settings::Samples[settings.smoothing];
-			gfx->SetSamples(wanted ? wanted : smoothing.GetSamples());
+			gfx->SetSamples(wanted ? wanted : smoothing->GetSamples());
 			app->Render(*gfx);
 			gfx->End();
 
@@ -322,14 +275,18 @@ int main() {
 			  static_cast<float>(static_cast<u32>(now - last)) / static_cast<float>(kBUSCLK);
 			last = now;
 			if (app->IsWorldShown())
-				smoothing.Update(elapsed - gfx->GetWaitTime(), gfx->GetDrawTime(), elapsed,
-				                 gfx->GetNumFaces(), pace.Get());
+				smoothing->Update(elapsed - gfx->GetWaitTime(), gfx->GetDrawTime(), elapsed,
+				                  gfx->GetNumFaces(), pace.Get());
+			if (smoothing != &controls[app->IsZoomed()]) {
+				smoothing = &controls[app->IsZoomed()];
+				smoothing->Resume();
+			}
 
 			frames++;
 			second += elapsed;
 			if (second >= 1.f) {
 				app->SetSpeed(static_cast<int>(frames / (second * pace.Get()) + 0.5f),
-				              smoothing.GetGameTime() * 1000.f, smoothing.GetDrawTime() * 1000.f,
+				              smoothing->GetGameTime() * 1000.f, smoothing->GetDrawTime() * 1000.f,
 				              gfx->GetSamples(), gfx->GetNumFaces());
 				frames = 0;
 				second = 0.f;

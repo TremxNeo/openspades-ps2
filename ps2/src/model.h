@@ -24,32 +24,46 @@ namespace ps2 {
 		/** No side of the model may be longer than 255 voxels. */
 		explicit Model(const spades::VoxelModel &voxels);
 
-		int GetNumFaces() const { return static_cast<int>(faces.size()); }
-
 		/** A box of the same size, with the main colour of each side. For far away. */
 		Model GetBox() const;
+
+		/** Its rough shape, for the matrix that places the model. The largest part comes first. */
+		struct Part {
+			spades::Vector3 low, size;
+		};
+		/** This takes a while, so only models from files have parts from the beginning. */
+		void FindParts(const spades::VoxelModel &voxels);
+		const std::vector<Part> &GetParts() const { return parts; }
 
 	private:
 		Model() {}
 		friend class ModelRenderer;
 
-		/** Opposite corners, in voxels. They are equal along the face's axis. */
-		struct Face {
-			uint8_t from[3], to[3];
-			/** GS order; 0 is drawn in the model's custom colour. */
-			uint32_t color;
+		/** What DMA can take. If there are fewer, the last one is in it more than once. */
+		struct alignas(16) Four {
+			ModelFace faces[4];
 		};
-		/** Sorted by direction: -x, +x, -y, +y, -z, +z. */
-		std::vector<Face> faces;
-		int firstFace[7];
+		std::vector<Four> fours;
+		/**
+		 * The first of the `fours` for each direction: -x, +x, -y, +y, -z, +z. In those they
+		 * are sorted by where they are on that axis.
+		 */
+		int first[7];
+
+		/** Which of a face's numbers says where it is on the axis that it looks along. */
+		static int Across(int axis) { return axis == 2 ? 2 : 0; }
+		/** Which axis of the model the numbers of a face are for. */
+		static int Axis(int axis, int i) { return axis == 1 && i < 2 ? 1 - i : i; }
+
+		/** Sorts `faces` in as the next direction. */
+		void AddDirection(int direction, const std::vector<ModelFace> &faces);
 		spades::Vector3 origin;
 		/** The smallest box around all faces. */
 		uint8_t low[3] = {255, 255, 255}, high[3] = {0, 0, 0};
-
-		void Measure();
+		std::vector<Part> parts;
 	};
 
-	/** Collects model faces as triangles for `Gfx::Triangles`. */
+	/** Collects models, and triangles, for `Gfx`. */
 	class ModelRenderer {
 	public:
 		ModelRenderer(const Camera &cam, const Atmosphere &atmosphere);
@@ -64,13 +78,30 @@ namespace ps2 {
 		/** `matrix` places the model in the world. */
 		void Add(const Model &model, const spades::Matrix4 &matrix,
 		         spades::Vector3 customColor = spades::MakeVector3(0, 0, 0));
+		/**
+		 * `count` faces that may be anywhere, and are only for this frame. Those that the GS
+		 * can draw as they are go to VU1, and the others are clipped here.
+		 */
+		void AddFaces(const ModelFace *faces, int count, const ModelPlace &place,
+		              const ModelBatch &batch);
+		/** Room to put such faces together. */
+		static std::vector<ModelFace> scratch[2];
 		/** A flat square facing the viewer. */
 		void AddDot(spades::Vector3 position, float size, uint32_t color);
 		/** A line of constant `width` in pixels. */
 		void AddLine(spades::Vector3 a, spades::Vector3 b, float width, uint32_t color);
 
-		const std::vector<SolidVertex> &GetTriangles() const { return triangles; }
-		void Clear() { triangles.clear(); }
+		/** Everything so far. */
+		Solids Get() const {
+			return {places.data(), batches.data(), static_cast<int>(batches.size()), triangles.data(),
+			        static_cast<int>(triangles.size())};
+		}
+		void Clear() {
+			triangles.clear();
+			batches.clear();
+			places.clear();
+			numBrief = 0;
+		}
 
 	private:
 		SolidVertex Project(spades::Vector3 v, uint32_t color) const {
@@ -84,6 +115,15 @@ namespace ps2 {
 		const Camera cam;
 		const Atmosphere &atmosphere;
 		spades::Vector3 light = spades::MakeVector3(1.f, 1.f, 1.f);
+		// these keep their memory
 		static std::vector<SolidVertex> triangles;
+		static std::vector<ModelBatch> batches;
+		static std::vector<ModelPlace> places;
+		enum { MaxBrief = 512 };
+		static Model::Four brief[MaxBrief];
+		static int numBrief;
+
+		/** Copies them. */
+		void AddBrief(const std::vector<ModelFace> &faces, const ModelPlace &place, ModelBatch batch);
 	};
 } // namespace ps2

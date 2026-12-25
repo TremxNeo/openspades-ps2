@@ -54,6 +54,7 @@ namespace spades {
 		};
 
 		enum NetExtensionType {
+			ExtensionTypeDamageMarkers = 32,
 			ExtensionType128Player = 192,
 			ExtensionTypeMessageTypes = 193,
 			ExtensionTypeKickReason = 194,
@@ -100,6 +101,11 @@ namespace spades {
 			/** Extensions implemented in this client (map of extension id → version) */
 			std::unordered_map<uint8_t, uint8_t> implementedExtensions{
 			  {ExtensionType128Player, 1},
+			  {ExtensionTypeMessageTypes, 1},
+			  {ExtensionTypeKickReason, 1},
+#ifdef OPENSPADES_PS2
+			  {ExtensionTypeDamageMarkers, 1},
+#endif
 			};
 
 			class BandwidthMonitor {
@@ -149,11 +155,19 @@ namespace spades {
 			void SendVersionEnhanced(const std::set<std::uint8_t> &propertyIds);
 			void SendSupportedExtensions();
 
+			/** What the server said why it ends the connection. */
+			std::string kickReason;
+
+			bool HasExtension(uint8_t id) const { return extensions.count(id) != 0; }
+
 		public:
 			NetClient(Client *);
 			~NetClient();
 
 			NetClientStatus GetStatus() { return status; }
+
+			/** Whether it says how much each hit of the local player has hurt. */
+			bool ServerReportsDamage() const { return HasExtension(ExtensionTypeDamageMarkers); }
 
 			std::string GetStatusString();
 

@@ -20,7 +20,7 @@ namespace ps2 {
 	class BlockMesh {
 	public:
 		/** Columns along a chunk, and chunks along the map. */
-		enum { Size = 16, PerSide = 512 / Size };
+		enum { Size = 16, PerSide = 512 / Size, BandSize = 4 };
 
 		/**
 		 * Closer than this, a face can be partly behind the eye or too far beside the picture
@@ -46,6 +46,11 @@ namespace ps2 {
 			/** Each side starts at a multiple of 16 bytes. */
 			uint32_t first[NumBlockSides];
 			uint16_t count[NumBlockSides] = {};
+			/**
+			 * The faces of a side are sorted by how high they start, in steps of `BandSize`
+			 * blocks. This is how many there are above each step.
+			 */
+			uint16_t above[NumBlockSides][64 / BandSize];
 			/** z of its highest block. */
 			uint8_t top;
 			bool outdated = false;
@@ -98,6 +103,9 @@ namespace ps2 {
 			int8_t x, y;
 		};
 		const std::vector<Offset> &GetOffsets() const { return offsets; }
+		/** No block of the map is above this z. */
+		int GetHighestZ() const { return surface.HighestZ(); }
+		const SurfaceMap &GetSurface() const { return surface; }
 
 	private:
 		enum {
@@ -126,6 +134,12 @@ namespace ps2 {
 		spades::Vector3 eye;
 		uint32_t frame = 0, numMade = 0;
 		uint32_t totalBytes = 0, retiredBytes = 0;
+		/**
+		 * True if there was nothing to do for any chunk around the one at (`settledX`,
+		 * `settledY`), and nothing has changed since then.
+		 */
+		bool settled = false;
+		int settledX = 0, settledY = 0, settledReach = 0;
 		/** How large all chunks together may be, and what is made without need. */
 		uint32_t mostBytes = 0, usualBytes = 0;
 

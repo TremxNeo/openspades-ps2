@@ -87,6 +87,8 @@ namespace ps2 {
 			return part(color & 0xffU, l[0]) | (part((color >> 8) & 0xffU, l[1]) << 8) |
 			       (part((color >> 16) & 0xffU, l[2]) << 16) | (static_cast<uint32_t>(l[3]) << 24);
 		}
+		/** What fog does to things that are not part of the map. Any distance will do. */
+		const Seen &GetFog(float t) const { return sides[Step(t)]; }
 		/** Mixes in the fog. Any distance will do. */
 		uint32_t Fog(uint32_t color, float t) const { return Apply(color, sides, t) | (color & 0xff000000U); }
 		/** The same as VU1 does for a face of the map. */
@@ -113,6 +115,9 @@ namespace ps2 {
 
 	private:
 		Lights light;
+		/** What `water` is for. */
+		Style waterStyle;
+		float waterDistance = 0.f, waterHeight = 0.f;
 
 		int Step(float t) const {
 			const float step = t * stepsPerBlock;

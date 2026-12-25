@@ -29,6 +29,8 @@ namespace spades {
 			virtual void GrenadeDestroyedBlock(IntVector3) = 0;
 			virtual void PlayerSentChatMessage(Player &, bool global, const std::string &) = 0;
 			virtual void ServerSentMessage(const std::string &) = 0;
+			/** By the local player, if `NetClient::ServerReportsDamage`. */
+			virtual void PlayerDamaged(Player &, int amount) = 0;
 			virtual void PlayerCapturedIntel(Player &) = 0;
 			virtual void PlayerPickedIntel(Player &) = 0;
 			virtual void PlayerDropIntel(Player &) = 0;

@@ -363,7 +363,7 @@ namespace spades {
 		GameMap::RayCastResult GameMap::CastRay2(spades::Vector3 v0, spades::Vector3 dir,
 		                                         int maxSteps) const {
 			SPADES_MARK_FUNCTION_DEBUG();
-			GameMap::RayCastResult result;
+			GameMap::RayCastResult result = {};
 
 			SPAssert(!std::isnan(v0.x));
 			SPAssert(!std::isnan(v0.y));

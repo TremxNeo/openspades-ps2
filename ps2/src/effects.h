@@ -79,6 +79,8 @@ namespace ps2 {
 		std::vector<Smoke> smoke;
 		std::vector<Trail> trails;
 		std::vector<std::unique_ptr<FallingBlock>> falling;
+		/** These may still be in the last picture, which the GS draws in the meantime. */
+		std::vector<std::unique_ptr<FallingBlock>> fallen;
 		std::size_t oldestFragment = 0;
 		float vibration = 0.f;
 		spades::Vector3 lastEye;

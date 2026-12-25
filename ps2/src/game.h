@@ -26,6 +26,7 @@
 #include "lens_flare.h"
 #include "map_screen.h"
 #include "menu.h"
+#include "platform.h"
 #include "settings.h"
 #include "surface_map.h"
 #include "ui.h"
@@ -53,6 +54,8 @@ namespace ps2 {
 
 		/** False while there is no map, or while the map screen hides the world. */
 		bool IsWorldShown() const { return hud && !mapScreen.IsOpen(); }
+		/** Whether the last picture was one through the sights of a gun. */
+		bool IsZoomed() const { return zoomed; }
 		/** Has to follow a change of the video mode. */
 		void RefreshPictures() {
 			if (hud)
@@ -73,6 +76,7 @@ namespace ps2 {
 			if (worldView) {
 				hudState.numMade = static_cast<int>(worldView->GetNumMade() - numMade);
 				numMade = worldView->GetNumMade();
+				hudState.freeMemory = static_cast<int>(GetFreeMemory() >> 10);
 			}
 		}
 
@@ -91,6 +95,8 @@ namespace ps2 {
 		std::unique_ptr<ViewWeapon> viewWeapon;
 		Bodies bodies;
 		Hud::State hudState;
+		/** What the last picture was drawn with. */
+		Camera shownFrom;
 		Request request = Request::None;
 
 		/** Shows a new picture, with `Render`, before the game goes on. */
@@ -210,6 +216,7 @@ namespace ps2 {
 		/** What `atmosphere` was made for. */
 		Atmosphere::Style style;
 		int shownDistance = 0;
+		bool zoomed = false;
 		spades::IntVector3 shownFog;
 		/** Until the light may follow the colour of the sky again. */
 		float fogWait = 0.f;

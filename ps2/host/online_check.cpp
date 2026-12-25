@@ -311,3 +311,61 @@ int CheckOnline(const char *address, const Assets &assets, HostGfx &gfx, const s
 	a.game.reset();
 	return failures;
 }
+
+/** For a server with work/test-tools/exttest.py, see there for what it sends. */
+int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
+                    const std::string &out) {
+	Person a, b;
+	const auto start = [&](Person &p, const char *name) {
+		p.settings.name = name;
+		p.game.reset(new OnlineGame(
+		  spades::ServerAddress(address, spades::ProtocolVersion::v075), "Test server", p.settings,
+		  assets, p.audio, [] {}));
+	};
+	const auto wait = [&](float seconds, const std::function<bool()> &done) {
+		for (int i = 0; i < static_cast<int>(seconds * 60.f) && !done(); i++) {
+			for (Person *p : {&a, &b})
+				if (p->game)
+					p->game->Update(1.f / 60.f, p->pad);
+			usleep(1000000 / 60);
+		}
+		return done();
+	};
+	const auto join = [&](Person &p) {
+		wait(15.f, [&] { return p.game->HasWorld(); });
+		wait(0.3f, [] { return false; });
+		p.pad.buttons = ButtonCross;
+		wait(0.05f, [] { return false; });
+		p.pad.buttons = 0;
+		return wait(5.f, [&] { return p.IsIn() && p.P().IsAlive(); });
+	};
+	start(b, "Somebody");
+	Check(join(b), "one player joins");
+	start(a, "Extensions");
+	Check(join(a), "and the one who gets everything");
+	if (!a.IsIn() || !b.IsIn())
+		return failures;
+
+	b.P().SetPosition(a.P().GetPosition() + MakeVector3(0.f, 6.f, 0.f));
+	const auto save = [&](const char *name) {
+		gfx.Clear();
+		a.game->Render(gfx);
+		gfx.Save(out + "/" + name + ".ppm");
+	};
+	wait(5.f, [&] { return a.P().GetFront().y > 0.99f; });
+	Check((a.P().GetFront() - MakeVector3(0.f, 1.f, 0.f)).GetLength() < 0.01f,
+	      "the server turns the player, but not to nowhere");
+	wait(0.3f, [] { return false; });
+	save("online_numbers");
+	Check(a.IsIn() && a.P().IsAlive(), "nothing that a careless server sends ends the game");
+	wait(1.f, [] { return false; });
+	save("online_warning");
+	wait(1.f, [] { return false; });
+	save("online_error");
+	wait(5.f, [&] { return !a.game->HasWorld(); });
+	std::printf("     %s\n", a.game->GetEndReason().c_str());
+	Check(a.game->GetEndReason().find("Too many kittens") != std::string::npos,
+	      "the server can say why it throws somebody out");
+	b.game.reset();
+	return failures;
+}

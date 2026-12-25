@@ -409,6 +409,10 @@ namespace spades {
 				GameMap::RayCastResult result;
 				Handle<GameMap> map = GetWorld().GetMap();
 				SPAssert(map);
+				// one can walk beyond the edges, but not build there
+				const auto isInMap = [&](IntVector3 v) {
+					return v.x >= 0 && v.y >= 0 && v.x < map->Width() && v.y < map->Height();
+				};
 
 				result = map->CastRay2(GetEye(), GetFront(), 12);
 				canPending = false;
@@ -435,7 +439,8 @@ namespace spades {
 				if (result.hit && (result.hitBlock + result.normal).z < 62 &&
 				    (!OverlapsWithOneBlock(result.hitBlock + result.normal)) &&
 				    BoxDistanceToBlock(result.hitBlock + result.normal) < 3.f &&
-				    (result.hitBlock + result.normal).z >= 0 && !pendingPlaceBlock) {
+				    (result.hitBlock + result.normal).z >= 0 &&
+				    isInMap(result.hitBlock + result.normal) && !pendingPlaceBlock) {
 
 					// Building is possible, and there's no delayed block placement.
 					blockCursorActive = true;
@@ -476,6 +481,8 @@ namespace spades {
 					// placement
 					// impossible is that block to be placed overlaps with the player's hitbox.
 					canPending = result.hit && (result.hitBlock + result.normal).z < 62 &&
+					             (result.hitBlock + result.normal).z >= 0 &&
+					             isInMap(result.hitBlock + result.normal) &&
 					             BoxDistanceToBlock(result.hitBlock + result.normal) < 3.f;
 
 					blockCursorActive = false;
@@ -512,9 +519,11 @@ namespace spades {
 			} else if (reloadingServerSide) {
 				// for some reason a server didn't return
 				// WeaponReload packet.
-				if (world.GetTime() + lastReloadingTime + .8f) {
+				if (world.GetTime() > lastReloadingTime + 5.f) {
 					reloadingServerSide = false;
-					weapon->ForceReloadDone();
+					// shells are counted one by one
+					if (!weapon->IsReloadSlow())
+						weapon->ForceReloadDone();
 				}
 			}
 
@@ -1328,6 +1337,8 @@ namespace spades {
 			SPADES_MARK_FUNCTION();
 			health = 0;
 			weapon->SetShooting(false);
+			weapon->AbortReload();
+			reloadingServerSide = false;
 
 			// if local player is killed while cooking grenade,
 			// drop the live grenade.

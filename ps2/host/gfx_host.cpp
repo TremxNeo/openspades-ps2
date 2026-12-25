@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 namespace ps2 {
 	namespace {
@@ -75,12 +77,13 @@ namespace ps2 {
 		p = out;
 	}
 
-	void HostGfx::Scene(const BlockScene &scene, const SolidVertex *models, int count) {
+	void HostGfx::Scene(const BlockScene &scene, const Solids &solids) {
+		lastCam = scene.cam;
 		// where in a pixel each sample is, as in `Ps2Gfx::Scene`
 		std::vector<uint32_t> sum;
 		for (int sample = 0; sample < samples; sample++) {
-			const float shiftX = SampleOffsets[samples - 1][sample][0],
-			            shiftY = SampleOffsets[samples - 1][sample][1];
+			const float shiftX = SampleOffsets[samples - 1][sample][0] / 16.f,
+			            shiftY = SampleOffsets[samples - 1][sample][1] / 16.f;
 			std::fill(depth.begin(), depth.end(), 0.f);
 			std::fill(color.begin(), color.end(),
 			          RGBA(scene.atmosphere->fogColor.x, scene.atmosphere->fogColor.y,
@@ -88,7 +91,8 @@ namespace ps2 {
 			for (int i = 0; i < scene.count; i++)
 				Batch(scene, scene.batches[i], shiftX, shiftY);
 			Solid(scene.nearFaces, scene.nearCount, shiftX, shiftY, true);
-			Solid(models, count, shiftX, shiftY, false);
+			Models(scene.cam, solids, shiftX, shiftY);
+			Solid(solids.vertices, solids.vertexCount, shiftX, shiftY, false);
 			if (sample == 0)
 				sum = color;
 			else
@@ -116,6 +120,12 @@ namespace ps2 {
 		const bool along = batch.side == BlockSide::North || batch.side == BlockSide::South;
 		const Camera &cam = scene.cam;
 		faces += batch.count;
+		if (batch.count & 1) {
+			static const char zeros[sizeof(BlockFace)] = {};
+			wrongPairs += std::memcmp(static_cast<const void *>(batch.faces + batch.count), zeros,
+			                          sizeof(zeros)) != 0;
+		}
+		wrongPairs += (reinterpret_cast<std::uintptr_t>(batch.faces) & 15) != 0;
 		const float scaleX = Width * 0.5f / cam.tanX, scaleY = Height * 0.5f / cam.tanY;
 		for (int i = 0; i < batch.count; i++) {
 			const BlockFace &face = batch.faces[i];
@@ -213,9 +223,54 @@ namespace ps2 {
 			}
 	}
 
-	void HostGfx::Triangles(const SolidVertex *vertices, int count) {
+	void HostGfx::Held(const Solids &solids) {
 		std::fill(depth.begin(), depth.end(), 0.f);
-		Solid(vertices, count, 0.f, 0.f, false);
+		Models(lastCam, solids, 0.f, 0.f);
+		Solid(solids.vertices, solids.vertexCount, 0.f, 0.f, false);
+	}
+
+	/** As `Model` in tools/make_vu_program.py. */
+	void HostGfx::Models(const Camera &cam, const Solids &solids, float shiftX, float shiftY) {
+		const float scaleX = Width * 0.5f / cam.tanX, scaleY = Height * 0.5f / cam.tanY;
+		for (int n = 0; n < solids.batchCount; n++) {
+			const ModelBatch &batch = solids.batches[n];
+			const ModelPlace &place = solids.places[batch.place];
+			wrongPairs += (batch.count & 3) || (reinterpret_cast<std::uintptr_t>(batch.faces) & 15);
+			modelFaces += batch.count;
+			spades::Vector3 axes[3] = {place.axes[0], place.axes[1], place.axes[2]};
+			if (batch.axis == 1)
+				std::swap(axes[0], axes[1]);
+			const float spreadX = batch.axis == 2 ? batch.spread : 0.f,
+			            spreadZ = batch.axis == 2 ? 0.f : batch.spread;
+			for (int i = 0; i < batch.count; i++) {
+				const ModelFace &face = batch.faces[i];
+				const float at[2][3] = {{face.first[0] - spreadX, face.first[1] - batch.spread,
+				                         face.first[2] - spreadZ},
+				                        {face.last[0] + spreadX, face.last[1] + batch.spread,
+				                         face.last[2] + spreadZ}};
+				SolidVertex corners[4];
+				const uint8_t rgb[3] = {face.r, face.g, face.b};
+				uint32_t shown = static_cast<uint32_t>(batch.alpha) << 24;
+				for (int k = 0; k < 3; k++) {
+					const float v = rgb[k] * batch.light[k] + face.custom * batch.custom[k] + batch.fog[k];
+					wrongModels += v < 0.f || v >= 256.f;
+					shown |= (static_cast<uint32_t>(v) & 255U) << (k * 8);
+				}
+				for (int k = 0; k < 4; k++) {
+					const int low = k & 1, high = k >> 1;
+					const spades::Vector3 v = place.origin + axes[0] * at[high][0] +
+					                          axes[1] * at[low][1] + axes[2] * at[high][2];
+					const float x = v.x * scaleX, y = v.y * scaleY;
+					wrongModels += v.z < place.depth || std::fabs(x) > GuardBand * v.z * 1.02f ||
+					               std::fabs(y) > GuardBand * v.z * 1.02f;
+					corners[k] = {Width * 0.5f + x / v.z, Height * 0.5f + y / v.z, place.depth / v.z,
+					              shown};
+				}
+				const SolidVertex two[6] = {corners[0], corners[1], corners[2],
+				                            corners[1], corners[2], corners[3]};
+				Solid(two, 6, shiftX, shiftY, false);
+			}
+		}
 	}
 
 	void HostGfx::Solid(const SolidVertex *vertices, int count, float shiftX, float shiftY,
@@ -328,12 +383,16 @@ namespace ps2 {
 			color[i] = Mix(color[i], previous[i], strength);
 	}
 
-	void HostGfx::Minimap(const uint16_t *pixels, bool, float x, float y) {
+	void HostGfx::Minimap(const uint16_t *pixels, bool, float firstU, float firstV, float size,
+	                      float x, float y) {
+		constexpr int Mask = MinimapSize - 1;
 		const int left = (int)std::lround(Squeezed(x));
 		const int width = (int)std::lround(MinimapSize * squeeze);
 		for (int j = 0; j < MinimapSize; j++)
 			for (int i = 0; i < width; i++) {
-				const uint32_t p = pixels[j * MinimapSize + i * MinimapSize / width];
+				const int u = (int)std::floor(firstU + (i + 0.5f) * size / width),
+				          v = (int)std::floor(firstV + (j + 0.5f) * size / MinimapSize);
+				const uint32_t p = pixels[(v & Mask) * MinimapSize + (u & Mask)];
 				Blend(left + i, (int)y + j,
 				      RGBA((p & 31) << 3, ((p >> 5) & 31) << 3, ((p >> 10) & 31) << 3), false);
 			}

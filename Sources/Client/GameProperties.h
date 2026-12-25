@@ -59,13 +59,13 @@ namespace spades {
 			bool clearCorpseOnRespawn = false;
 
 			/**
-			 * Raises the upper limit of the number of player slots to 128.
-			 *
-			 * Reserved for a future extension.
+			 * Raises the upper limit of the number of player slots, as `NetClient` tells the
+			 * server with `ExtensionType128Player`. Player 255 is the server.
 			 */
-			bool manyPlayers = false;
+			bool manyPlayers = true;
 
-			int GetMaxNumPlayerSlots() const { return manyPlayers ? 128 : 32; }
+			static constexpr int MaxPlayerSlots = 255;
+			int GetMaxNumPlayerSlots() const { return manyPlayers ? MaxPlayerSlots : 32; }
 		};
 	} // namespace client
 } // namespace spades

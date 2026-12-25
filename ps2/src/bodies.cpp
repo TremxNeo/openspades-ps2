@@ -16,6 +16,8 @@
 #include <Client/TCGameMode.h>
 #include <Client/Weapon.h>
 
+#include "shadow.h"
+
 using spades::IntVector3;
 using spades::MakeVector3;
 using spades::Matrix4;
@@ -161,14 +163,13 @@ namespace ps2 {
 		return (GetPose(p).arms * place).GetXYZ();
 	}
 
-	void Bodies::DrawPlayer(ModelRenderer &renderer, World &world, Player &p,
-	                        const Parts &parts) const {
-		const Vector3 color = ToColor(p.GetColor());
+	template <class Fn>
+	void Bodies::ForEachPart(World &world, Player &p, const Parts &parts, Fn draw) const {
+		const Vector3 color = ToColor(p.GetColor()), none = MakeVector3(0, 0, 0);
 		if (!p.IsAlive()) {
-			renderer.Add(parts.dead,
-			             Matrix4::Translate(GetGrave(world, p) - MakeVector3(0, 0, .28f)) *
-			               Matrix4::Scale(.1f),
-			             color);
+			draw(parts.dead,
+			     Matrix4::Translate(GetGrave(world, p) - MakeVector3(0, 0, .28f)) * Matrix4::Scale(.1f),
+			     color);
 			return;
 		}
 
@@ -176,25 +177,23 @@ namespace ps2 {
 		const Pose pose = GetPose(p);
 		const Matrix4 voxels = Voxels();
 		for (const Matrix4 &leg : pose.legs)
-			renderer.Add(crouch ? parts.legCrouch : parts.leg, leg * voxels, color);
-		renderer.Add(crouch ? parts.torsoCrouch : parts.torso, pose.torso * voxels, color);
-		renderer.Add(parts.arms, pose.arms * voxels, color);
-		renderer.Add(parts.head, pose.head * voxels, color);
+			draw(crouch ? parts.legCrouch : parts.leg, leg * voxels, color);
+		draw(crouch ? parts.torsoCrouch : parts.torso, pose.torso * voxels, color);
+		draw(parts.arms, pose.arms * voxels, color);
+		draw(parts.head, pose.head * voxels, color);
 
 		const Matrix4 hands = pose.arms * Matrix4::Translate(0.35f, -1.f, 0.f);
 		const Matrix4 turned = hands * Matrix4::Scale(-0.05f, -0.05f, 0.05f),
 		              straight = hands * Matrix4::Scale(0.05f);
 		switch (p.GetTool()) {
-			case Player::ToolSpade: renderer.Add(parts.spade, turned); break;
-			case Player::ToolBlock:
-				renderer.Add(parts.block, straight, ToColor(p.GetBlockColor()));
-				break;
-			case Player::ToolGrenade: renderer.Add(parts.grenade, straight); break;
+			case Player::ToolSpade: draw(parts.spade, turned, none); break;
+			case Player::ToolBlock: draw(parts.block, straight, ToColor(p.GetBlockColor())); break;
+			case Player::ToolGrenade: draw(parts.grenade, straight, none); break;
 			case Player::ToolWeapon:
-				renderer.Add(p.GetWeaponType() == SMG_WEAPON       ? parts.smg
-				             : p.GetWeaponType() == SHOTGUN_WEAPON ? parts.shotgun
-				                                                   : parts.rifle,
-				             turned);
+				draw(p.GetWeaponType() == SMG_WEAPON       ? parts.smg
+				     : p.GetWeaponType() == SHOTGUN_WEAPON ? parts.shotgun
+				                                           : parts.rifle,
+				     turned, none);
 				break;
 		}
 
@@ -204,9 +203,8 @@ namespace ps2 {
 			const CTFGameMode::Team &team =
 			  static_cast<CTFGameMode &>(*mode).GetTeam(p.GetTeamId());
 			if (team.hasIntel && team.carrier == static_cast<unsigned int>(p.GetId()))
-				renderer.Add(parts.intel,
-				             pose.torso * Matrix4::Translate(0.f, 0.6f, 0.5f) * voxels,
-				             ToColor(world.GetTeam(1 - p.GetTeamId()).color));
+				draw(parts.intel, pose.torso * Matrix4::Translate(0.f, 0.6f, 0.5f) * voxels,
+				     ToColor(world.GetTeam(1 - p.GetTeamId()).color));
 		}
 	}
 
@@ -242,21 +240,66 @@ namespace ps2 {
 	}
 
 	void Bodies::Draw(ModelRenderer &renderer, const Camera &cam, World &world,
-	                  const SurfaceMap &surface, int hidden, float distance) const {
+	                  const SurfaceMap &surface, const Atmosphere &atmosphere, int hidden,
+	                  float distance) const {
 		DrawObjects(renderer, cam, world, surface, distance);
+
+		// One kind of work after the other for all of them: each fits into the CPU's cache
+		// for code, but not all together.
+		struct Shown {
+			const Model *model;
+			Matrix4 matrix;
+			Vector3 color, light;
+			bool visible;
+		};
+		struct Cast {
+			Vector3 top;
+			float distance;
+			std::size_t first, end;
+		};
+		static std::vector<Shown> shown;
+		static std::vector<Cast> casts;
+		shown.clear();
+		casts.clear();
 		for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
 			auto p = world.GetPlayer(static_cast<unsigned int>(i));
-			if (!p || p->IsSpectator() || p->GetId() == hidden ||
-			    !IsInView(cam, p->GetEye(), 3.5f, distance))
+			if (!p || p->IsSpectator() || p->GetId() == hidden)
 				continue;
-			renderer.SetLight(surface.LightAt(p->GetEye()));
+			const Vector3 eye = p->GetEye();
+			const bool visible = IsInView(cam, eye, 3.5f, distance);
+			// The dead lie where their eye is not.
+			const Vector3 top = p->IsAlive() ? eye : GetGrave(world, *p) - MakeVector3(0, 0, 1.f);
+			const bool hasShadow = IsInView(cam, top + MakeVector3(0, 2, 2), 4.5f,
+			                                std::min(distance, +Shadow::MaxDistance));
+			if (!visible && !hasShadow)
+				continue;
+			const Vector3 light = surface.LightAt(eye);
 			// Boxes will do where a player is not much higher than 20 pixels.
-			const bool far = cam.ToView(p->GetEye()).z * cam.tanY > 28.f;
-			DrawPlayer(renderer, world, *p, far ? models->far : models->near);
+			const bool far = !visible || cam.ToView(eye).z * cam.tanY > 28.f;
+			const float dx = top.x - cam.x, dy = top.y - cam.y;
+			const std::size_t firstPart = shown.size();
+			ForEachPart(world, *p, far ? models->far : models->near,
+			            [&](const Model &model, const Matrix4 &matrix, const Vector3 &color) {
+				            shown.push_back({&model, matrix, color, light, visible});
+			            });
+			if (hasShadow)
+				casts.push_back({top, sqrtf(dx * dx + dy * dy), firstPart, shown.size()});
 			if (i < states.size() && states[i].flash > 0.f && p->IsAlive()) {
 				renderer.SetLight(MakeVector3(1.f, 1.f, 1.f));
 				renderer.AddDot(GetMuzzle(*p), 0.3f, RGBA(255, 210, 120));
 			}
+		}
+		for (const Shown &s : shown) {
+			if (!s.visible)
+				continue;
+			renderer.SetLight(s.light);
+			renderer.Add(*s.model, s.matrix, s.color);
+		}
+		for (const Cast &cast : casts) {
+			Shadow shadow(surface, cast.top, cast.distance);
+			for (std::size_t i = cast.first; i < cast.end; i++)
+				shadow.Add(*shown[i].model, shown[i].matrix);
+			shadow.Draw(renderer, cam, atmosphere);
 		}
 	}
 } // namespace ps2

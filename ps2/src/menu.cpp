@@ -24,6 +24,7 @@ namespace ps2 {
 			LookUpDown,
 			Crouch,
 			Speed,
+			Damage,
 
 			VideoMode,
 			Shape,
@@ -51,7 +52,7 @@ namespace ps2 {
 		constexpr Page OfflinePage = {"GAME", {Close, Gun, Respawn, Buttons, Gap, LeaveOffline}};
 		constexpr Page OnlinePage = {"GAME", {Close, TeamAndGun, Buttons, Gap, LeaveServer}};
 		constexpr Page ControlsPage = {
-		  "CONTROLS", {LookSpeed, AimSpeed, LookUpDown, Crouch, Speed, Gap, Save}};
+		  "CONTROLS", {LookSpeed, AimSpeed, LookUpDown, Crouch, Speed, Damage, Gap, Save}};
 		constexpr Page GraphicsPage = {"GRAPHICS",
 		                               {VideoMode, Shape, Smoothing, Distance, Field, Gap,
 		                                Sunlight, Fog, Water, Glow, Flare, Blur, Gap, Save}};
@@ -89,6 +90,7 @@ namespace ps2 {
 				case LookUpDown: return "Look up / down";
 				case Crouch: return "Crouch";
 				case Speed: return "FPS counter";
+				case Damage: return "Damage numbers";
 				case VideoMode: return "Video mode";
 				case Shape: return "Screen shape";
 				case Smoothing: return "Smooth edges";
@@ -121,6 +123,7 @@ namespace ps2 {
 				case LookUpDown: return s.invertLook ? "Inverted" : "Normal";
 				case Crouch: return s.holdToCrouch ? "Hold Circle" : "Press Circle";
 				case Speed: return onOff(s.showSpeed);
+				case Damage: return onOff(s.damageNumbers);
 				case VideoMode: return videoModes[static_cast<int>(s.video)];
 				case Shape: return s.IsWide() ? "16:9 wide" : "4:3";
 				case Smoothing: return Settings::SmoothingNames[s.smoothing];
@@ -210,6 +213,7 @@ namespace ps2 {
 			case LookUpDown: flip(settings.invertLook); break;
 			case Crouch: flip(settings.holdToCrouch); break;
 			case Speed: flip(settings.showSpeed); break;
+			case Damage: flip(settings.damageNumbers); break;
 			case VideoMode:
 				if (step) {
 					previousVideo = settings.video;

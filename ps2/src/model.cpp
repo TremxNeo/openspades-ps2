@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <map>
 
 #include <Core/MemoryStream.h>
@@ -22,6 +23,11 @@ namespace ps2 {
 	}
 
 	std::vector<SolidVertex> ModelRenderer::triangles;
+	std::vector<ModelBatch> ModelRenderer::batches;
+	std::vector<ModelPlace> ModelRenderer::places;
+	std::vector<ModelFace> ModelRenderer::scratch[2];
+	Model::Four ModelRenderer::brief[MaxBrief];
+	int ModelRenderer::numBrief = 0;
 
 	namespace {
 		Handle<VoxelModel> LoadModel(Assets::Blob kv6) {
@@ -30,7 +36,79 @@ namespace ps2 {
 		}
 	} // namespace
 
-	Model::Model(Assets::Blob kv6) : Model(*LoadModel(kv6)) {}
+	Model::Model(Assets::Blob kv6) {
+		const Handle<VoxelModel> voxels = LoadModel(kv6);
+		*this = Model(*voxels);
+		FindParts(*voxels);
+	}
+
+	void Model::FindParts(const VoxelModel &voxels) {
+		const int size[3] = {voxels.GetWidth(), voxels.GetHeight(), voxels.GetDepth()};
+		std::vector<bool> known(size[0] * size[1] * size[2]);
+		const auto isKnown = [&](int x, int y, int z) {
+			return known[(z * size[1] + y) * size[0] + x];
+		};
+		// the largest box that fits, then the one that adds the most to that, and so on
+		constexpr std::size_t MaxParts = 12;
+		int all = 0;
+		while (parts.size() < MaxParts) {
+			int most = 0, bestLow[3], bestHigh[3];
+			for (int x = 0; x < size[0]; x++)
+				for (int y = 0; y < size[1]; y++)
+					for (int z = 0; z < size[2]; z++) {
+						// it starts at an edge
+						if (!voxels.IsSolid(x, y, z) || isKnown(x, y, z) ||
+						    voxels.IsSolid(x - 1, y, z) + voxels.IsSolid(x, y - 1, z) +
+						        voxels.IsSolid(x, y, z - 1) > 1)
+							continue;
+						for (int order = 0; order < 3; order++) {
+							const int start[3] = {x, y, z};
+							int end[3] = {x + 1, y + 1, z + 1};
+							for (int i = 0; i < 3; i++) {
+								const int axis = (order + i) % 3;
+								const auto grows = [&] {
+									if (end[axis] >= size[axis])
+										return false;
+									int from[3] = {x, y, z}, to[3] = {end[0], end[1], end[2]};
+									from[axis] = end[axis];
+									to[axis] = end[axis] + 1;
+									for (int a = from[0]; a < to[0]; a++)
+										for (int b = from[1]; b < to[1]; b++)
+											for (int c = from[2]; c < to[2]; c++)
+												if (!voxels.IsSolid(a, b, c))
+													return false;
+									return true;
+								};
+								while (grows())
+									end[axis]++;
+							}
+							if ((end[0] - x) * (end[1] - y) * (end[2] - z) <= most)
+								continue;
+							int sum = 0;
+							for (int a = x; a < end[0]; a++)
+								for (int b = y; b < end[1]; b++)
+									for (int c = z; c < end[2]; c++)
+										sum += !isKnown(a, b, c);
+							if (sum <= most)
+								continue;
+							most = sum;
+							std::copy(start, start + 3, bestLow);
+							std::copy(end, end + 3, bestHigh);
+						}
+					}
+			all += most;
+			// nobody misses the rest
+			if (!most || most * 40 < all)
+				break;
+			for (int a = bestLow[0]; a < bestHigh[0]; a++)
+				for (int b = bestLow[1]; b < bestHigh[1]; b++)
+					for (int c = bestLow[2]; c < bestHigh[2]; c++)
+						known[(c * size[1] + b) * size[0] + a] = true;
+			parts.push_back({origin + MakeVector3(bestLow[0], bestLow[1], bestLow[2]),
+			                 MakeVector3(bestHigh[0] - bestLow[0], bestHigh[1] - bestLow[1],
+			                             bestHigh[2] - bestLow[2])});
+		}
+	}
 
 	Model::Model(const VoxelModel &voxels) {
 		const VoxelModel *model = &voxels;
@@ -40,8 +118,9 @@ namespace ps2 {
 		const int size[3] = {model->GetWidth(), model->GetHeight(), model->GetDepth()};
 		constexpr uint32_t Open = 0xff000000U; // no face here
 
+		std::vector<ModelFace> faces;
 		for (int direction = 0; direction < 6; direction++) {
-			firstFace[direction] = static_cast<int>(faces.size());
+			faces.clear();
 			const int axis = direction >> 1, step = (direction & 1) ? 1 : -1;
 			const int uAxis = (axis + 1) % 3, vAxis = (axis + 2) % 3;
 			const int us = size[uAxis], vs = size[vAxis];
@@ -84,165 +163,268 @@ namespace ps2 {
 							for (int i = 0; i < w; i++)
 								layer[(v + j) * us + u + i] = Open;
 
-						Face face;
-						face.color = color;
-						face.from[axis] = face.to[axis] =
-						  static_cast<uint8_t>(a + (step > 0 ? 1 : 0));
-						face.from[uAxis] = static_cast<uint8_t>(u);
-						face.to[uAxis] = static_cast<uint8_t>(u + w);
-						face.from[vAxis] = static_cast<uint8_t>(v);
-						face.to[vAxis] = static_cast<uint8_t>(v + h);
+						int from[3], to[3];
+						from[axis] = to[axis] = a + (step > 0 ? 1 : 0);
+						from[uAxis] = u;
+						to[uAxis] = u + w;
+						from[vAxis] = v;
+						to[vAxis] = v + h;
+						ModelFace face = {};
+						for (int i = 0; i < 3; i++) {
+							face.first[i] = static_cast<uint8_t>(from[Axis(axis, i)]);
+							face.last[i] = static_cast<uint8_t>(to[Axis(axis, i)]);
+						}
+						face.r = static_cast<uint8_t>(color);
+						face.g = static_cast<uint8_t>(color >> 8);
+						face.b = static_cast<uint8_t>(color >> 16);
+						face.custom = color == 0;
 						faces.push_back(face);
 					}
 			}
+			AddDirection(direction, faces);
 		}
-		firstFace[6] = static_cast<int>(faces.size());
-		faces.shrink_to_fit();
-		Measure();
+		fours.shrink_to_fit();
 	}
 
-	void Model::Measure() {
-		for (const Face &face : faces)
+	void Model::AddDirection(int direction, const std::vector<ModelFace> &faces) {
+		const int axis = direction >> 1;
+		first[direction] = static_cast<int>(fours.size());
+		for (std::size_t i = 0; i < faces.size(); i += 4) {
+			Four four;
+			for (std::size_t k = 0; k < 4; k++)
+				four.faces[k] = faces[std::min(i + k, faces.size() - 1)];
+			fours.push_back(four);
+		}
+		first[direction + 1] = static_cast<int>(fours.size());
+		for (const ModelFace &face : faces)
 			for (int i = 0; i < 3; i++) {
-				low[i] = std::min(low[i], face.from[i]);
-				high[i] = std::max(high[i], face.to[i]);
+				uint8_t &l = low[Axis(axis, i)], &h = high[Axis(axis, i)];
+				l = std::min(l, face.first[i]);
+				h = std::max(h, face.last[i]);
 			}
 	}
 
 	Model Model::GetBox() const {
 		Model box;
 		box.origin = origin;
+		box.parts = parts;
 		for (int direction = 0; direction < 6; direction++) {
 			const int axis = direction >> 1;
-			box.firstFace[direction] = direction;
-			Face side;
-			std::copy(low, low + 3, side.from);
-			std::copy(high, high + 3, side.to);
-			if (direction & 1)
-				side.from[axis] = high[axis];
-			else
-				side.to[axis] = low[axis];
+			ModelFace side = {};
 
 			// the colour with the largest area
 			std::map<uint32_t, int> areas;
-			side.color = 0;
-			for (int i = firstFace[direction]; i < firstFace[direction + 1]; i++) {
-				const Face &face = faces[i];
-				areas[face.color] += (face.to[(axis + 1) % 3] - face.from[(axis + 1) % 3]) *
-				                     (face.to[(axis + 2) % 3] - face.from[(axis + 2) % 3]);
-				if (areas[face.color] > areas[side.color])
-					side.color = face.color;
+			int largest = 0;
+			for (int i = first[direction] * 4; i < first[direction + 1] * 4; i++) {
+				const ModelFace &face = fours[i / 4].faces[i % 4];
+				int area = 1;
+				for (int k = 0; k < 3; k++)
+					if (face.last[k] != face.first[k])
+						area *= face.last[k] - face.first[k];
+				int &sum = areas[face.r | (face.g << 8) | (face.b << 16) | (face.custom << 24)];
+				sum += area;
+				if (sum > largest) {
+					largest = sum;
+					side = face;
+				}
 			}
-			box.faces.push_back(side);
+			for (int i = 0; i < 3; i++) {
+				side.first[i] = low[Axis(axis, i)];
+				side.last[i] = high[Axis(axis, i)];
+			}
+			const int across = Across(axis);
+			if (direction & 1)
+				side.first[across] = side.last[across];
+			else
+				side.last[across] = side.first[across];
+			box.AddDirection(direction, {side});
 		}
-		box.firstFace[6] = 6;
-		box.Measure();
 		return box;
 	}
 
 	ModelRenderer::ModelRenderer(const Camera &cam, const Atmosphere &atmosphere)
 	    : scaleX(ViewW * 0.5f / cam.tanX), scaleY(ViewH * 0.5f / cam.tanY), cam(cam),
 	      atmosphere(atmosphere) {
-		triangles.clear();
+		Clear();
 	}
 
 	void ModelRenderer::Add(const Model &model, const Matrix4 &matrix, Vector3 customColor) {
 		// model axes and origin in camera space
-		Vector3 axes[3], worldAxes[3];
-		const Vector3 eye = MakeVector3(cam.x, cam.y, cam.z);
+		ModelPlace place;
+		Vector3 worldAxes[3];
+		place.origin = cam.ToView(matrix.GetOrigin());
+		place.depth = depthScale;
+		// half of the box around it, and its middle
+		Vector3 half[3], middle = place.origin;
 		for (int i = 0; i < 3; i++) {
 			worldAxes[i] = matrix.GetAxis(i);
-			axes[i] = cam.ToView(eye + worldAxes[i]);
+			const Vector3 axis = place.axes[i] = cam.Turn(worldAxes[i]);
+			const float low = model.low[i], high = model.high[i];
+			const float from = i == 0 ? model.origin.x : i == 1 ? model.origin.y : model.origin.z;
+			place.origin += axis * from;
+			half[i] = axis * ((high - low) * 0.5f);
+			middle += axis * (from + (high + low) * 0.5f);
 		}
-		const Vector3 origin =
-		  cam.ToView(matrix.GetOrigin()) + axes[0] * model.origin.x + axes[1] * model.origin.y +
-		  axes[2] * model.origin.z;
 
-		// Most models are either wholly in view, and need no clipping, or not at all.
-		const ViewClipper clipper(cam, NearClip);
-		Corner corners[8];
-		for (int i = 0; i < 8; i++) {
-			const Vector3 v = origin + axes[0] * ((i & 1) ? model.high[0] : model.low[0]) +
-			                  axes[1] * ((i & 2) ? model.high[1] : model.low[1]) +
-			                  axes[2] * ((i & 4) ? model.high[2] : model.low[2]);
-			corners[i] = {v.x, v.y, v.z, 0.f, 0.f};
-		}
-		const ViewClipper::Side side = clipper.Check(corners, 8);
-		if (side == ViewClipper::Side::Outside)
+		// Most models are either wholly in view or not at all.
+		const auto reach = [&](float right, float down, float ahead) {
+			const auto at = [&](const Vector3 &v) {
+				return fabsf(v.x * right + v.y * down + v.z * ahead);
+			};
+			return at(half[0]) + at(half[1]) + at(half[2]);
+		};
+		// how far the box goes past the edges, for twice the picture, and for as much as the
+		// GS can address
+		const float beside[2] = {fabsf(middle.x), fabsf(middle.y)};
+		const float side[2] = {middle.x < 0.f ? -1.f : 1.f, middle.y < 0.f ? -1.f : 1.f};
+		const float depth = reach(0.f, 0.f, 1.f), closest = middle.z - depth;
+		if (middle.z + depth < NearClip ||
+		    beside[0] - reach(side[0], 0.f, -cam.tanX) > middle.z * cam.tanX ||
+		    beside[1] - reach(0.f, side[1], -cam.tanY) > middle.z * cam.tanY)
 			return;
-		const bool inside = side == ViewClipper::Side::Inside;
+		const float edgeX = cam.tanX * (GuardBand / (ViewW * 0.5f)),
+		            edgeY = cam.tanY * (GuardBand / (ViewH * 0.5f));
+		// more than the largest depth does not fit into the GS's numbers either
+		const bool simple = closest > std::max(+NearClip, depthScale) &&
+		                    beside[0] + reach(1.f, 0.f, 0.f) < closest * edgeX &&
+		                    beside[1] + reach(0.f, 1.f, 0.f) < closest * edgeY;
 
-		const uint32_t custom = RGBA(static_cast<uint32_t>(customColor.x * 255.f),
-		                             static_cast<uint32_t>(customColor.y * 255.f),
-		                             static_cast<uint32_t>(customColor.z * 255.f));
-		const Vector3 away = matrix.GetOrigin() - eye;
-		const float distance = sqrtf(away.x * away.x + away.y * away.y);
+		const Vector3 away = matrix.GetOrigin() - MakeVector3(cam.x, cam.y, cam.z);
+		const Atmosphere::Seen &seen =
+		  atmosphere.GetFog(sqrtf(away.x * away.x + away.y * away.y));
+		const float *const part = &seen.r;
+		const float fog[3] = {static_cast<float>(atmosphere.fogColor.x),
+		                      static_cast<float>(atmosphere.fogColor.y),
+		                      static_cast<float>(atmosphere.fogColor.z)};
+		const float lights[3] = {light.x, light.y, light.z},
+		            customs[3] = {customColor.x, customColor.y, customColor.z};
+		// brightness as in SWModelRenderer: light from above and one side
+		const Vector3 sun = MakeVector3(0.f, -0.707f, -0.707f);
+
+		ModelBatch batch;
+		batch.brief = false;
+		batch.place = static_cast<uint16_t>(places.size());
+		// a hair larger, to cover the cracks between merged faces of different sizes
+		batch.spread = 0.02f;
+		batch.alpha = 0x80;
+		for (int i = 0; i < 3; i++)
+			batch.fog[i] = fog[i] * (1.f - part[i]);
 
 		for (int direction = 0; direction < 6; direction++) {
 			const int axis = direction >> 1;
-			const int uAxis = (axis + 1) % 3, vAxis = (axis + 2) % 3;
-			const float sign = (direction & 1) ? 1.f : -1.f;
-			// brightness as in SWModelRenderer: light from above and one side
-			const Vector3 sun = MakeVector3(0.f, -0.707f, -0.707f);
-			const Vector3 &normal = worldAxes[axis];
-			const float bright =
-			  192.f + 62.f * sign * Vector3::Dot(normal, sun) / normal.GetLength();
-			const uint32_t red = static_cast<uint32_t>(bright * light.x),
-			               green = static_cast<uint32_t>(bright * light.y),
-			               blue = static_cast<uint32_t>(bright * light.z);
-			auto shade = [&](uint32_t color) {
-				if (color == 0)
-					color = custom;
-				return atmosphere.Fog(RGBA((color & 0xff) * red >> 8, ((color >> 8) & 0xff) * green >> 8,
-				                           ((color >> 16) & 0xff) * blue >> 8),
-				                      distance);
-			};
-			uint32_t lastColor = 0, lastShade = shade(0);
-
 			// A face is seen from its front if the eye is on that side of its plane.
-			const Vector3 facing = axes[axis] * sign;
-
-			const Model::Face *face = model.faces.data() + model.firstFace[direction];
-			const Model::Face *const end = model.faces.data() + model.firstFace[direction + 1];
-			for (; face != end; face++) {
-				Vector3 a = origin + axes[0] * face->from[0] + axes[1] * face->from[1] +
-				            axes[2] * face->from[2];
-				if (Vector3::Dot(a, facing) >= 0.f)
+			const Vector3 &normal = place.axes[axis];
+			const float square = Vector3::Dot(normal, normal);
+			const float eye = -Vector3::Dot(place.origin, normal) / square;
+			const int across = Model::Across(axis);
+			const Model::Four *first = model.fours.data() + model.first[direction],
+			                  *end = model.fours.data() + model.first[direction + 1];
+			if (first == end)
+				continue;
+			if (direction & 1) {
+				if (first->faces[0].first[across] >= eye)
 					continue;
-				// a hair larger, to cover the cracks between merged faces of different sizes
-				constexpr float Overlap = 0.02f;
-				a -= (axes[uAxis] + axes[vAxis]) * Overlap;
-				const Vector3 u = axes[uAxis] * (face->to[uAxis] - face->from[uAxis] + 2.f * Overlap);
-				const Vector3 v = axes[vAxis] * (face->to[vAxis] - face->from[vAxis] + 2.f * Overlap);
-				const Vector3 b = a + u, c = b + v, d = a + v;
-				if (face->color != lastColor) {
-					lastColor = face->color;
-					lastShade = shade(lastColor);
-				}
-				if (inside) {
-					const SolidVertex first = Project(a, lastShade), third = Project(c, lastShade);
-					const SolidVertex quad[6] = {first, Project(b, lastShade), third,
-					                             first, third, Project(d, lastShade)};
-					triangles.insert(triangles.end(), quad, quad + 6);
+				while (end[-1].faces[0].first[across] >= eye)
+					end--;
+			} else {
+				if (end[-1].faces[3].first[across] <= eye)
 					continue;
-				}
+				while (first->faces[3].first[across] <= eye)
+					first++;
+			}
 
-				Corner polygon[MaxClipped] = {{a.x, a.y, a.z, 0.f, 0.f},
-				                              {b.x, b.y, b.z, 0.f, 0.f},
-				                              {c.x, c.y, c.z, 0.f, 0.f},
-				                              {d.x, d.y, d.z, 0.f, 0.f}};
-				const int n = clipper.Clip(polygon, 4);
-				SolidVertex projected[MaxClipped];
-				for (int i = 0; i < n; i++)
-					projected[i] = Project(
-					  MakeVector3(polygon[i].right, polygon[i].down, polygon[i].ahead), lastShade);
-				for (int i = 2; i < n; i++) {
-					triangles.push_back(projected[0]);
-					triangles.push_back(projected[i - 1]);
-					triangles.push_back(projected[i]);
-				}
+			const float bright =
+			  (192.f + ((direction & 1) ? 62.f : -62.f) * Vector3::Dot(worldAxes[axis], sun) /
+			             sqrtf(square)) / 256.f;
+			for (int i = 0; i < 3; i++) {
+				batch.light[i] = bright * lights[i] * part[i];
+				batch.custom[i] = customs[i] * 255.f * batch.light[i];
+			}
+			batch.axis = static_cast<uint8_t>(axis);
+			batch.faces = first->faces;
+			batch.count = static_cast<int>(end - first) * 4;
+			if (simple)
+				batches.push_back(batch);
+			else
+				AddFaces(batch.faces, batch.count, place, batch);
+		}
+		if (simple)
+			places.push_back(place);
+	}
+
+	void ModelRenderer::AddBrief(const std::vector<ModelFace> &faces, const ModelPlace &place,
+	                             ModelBatch batch) {
+		const int count = static_cast<int>(faces.size()), fours = (count + 3) / 4;
+		if (!count || numBrief + fours > MaxBrief)
+			return;
+		ModelFace *const to = brief[numBrief].faces;
+		std::copy(faces.begin(), faces.end(), to);
+		if (batch.alpha < 0x80) {
+			// must not be drawn twice, so there is something without any size instead
+			std::fill(to + count, to + fours * 4, ModelFace());
+		} else {
+			std::fill(to + count, to + fours * 4, faces.back());
+		}
+		numBrief += fours;
+		batch.faces = to;
+		batch.count = fours * 4;
+		batch.brief = true;
+		batch.place = static_cast<uint16_t>(places.size());
+		places.push_back(place);
+		batches.push_back(batch);
+	}
+
+	void ModelRenderer::AddFaces(const ModelFace *face, int count, const ModelPlace &place,
+	                             const ModelBatch &batch) {
+		static std::vector<ModelFace> simple;
+		simple.clear();
+		const ViewClipper clipper(cam, NearClip);
+		// `Model::Axis`
+		const Vector3 &alongX = place.axes[batch.axis == 1 ? 1 : 0],
+		              &alongY = place.axes[batch.axis == 1 ? 0 : 1], &alongZ = place.axes[2];
+		const bool flat = batch.axis == 2;
+		const float closest = std::max(+NearClip, depthScale) * 1.02f;
+		const float edgeX = cam.tanX * (GuardBand / (ViewW * 0.5f)),
+		            edgeY = cam.tanY * (GuardBand / (ViewH * 0.5f));
+		for (const ModelFace *const first = face, *const end = face + count; face != end; face++) {
+			if (face != first && end - face < 4 && !std::memcmp(face, face - 1, sizeof(*face)))
+				continue; // only there for DMA
+			const float s = batch.spread;
+			const float x0 = face->first[0] - (flat ? s : 0.f), x1 = face->last[0] + (flat ? s : 0.f);
+			const float y0 = face->first[1] - s, y1 = face->last[1] + s;
+			const float z0 = face->first[2] - (flat ? 0.f : s), z1 = face->last[2] + (flat ? 0.f : s);
+			const Vector3 a = place.origin + alongX * x0 + alongY * y0 + alongZ * z0;
+			const Vector3 u = alongY * (y1 - y0), v = alongX * (x1 - x0) + alongZ * (z1 - z0);
+			// Most faces of such a model are in front of the eye all the same.
+			const float ahead = a.z + fminf(u.z, 0.f) + fminf(v.z, 0.f);
+			if (ahead > closest && fabsf(a.x) + fabsf(u.x) + fabsf(v.x) < ahead * edgeX &&
+			    fabsf(a.y) + fabsf(u.y) + fabsf(v.y) < ahead * edgeY) {
+				simple.push_back(*face);
+				continue;
+			}
+			const Vector3 b = a + u, c = b + v, d = a + v;
+			const auto shade = [&](int i, uint8_t color) {
+				return static_cast<uint32_t>(color * batch.light[i] +
+				                             (face->custom ? batch.custom[i] : 0.f) + batch.fog[i]);
+			};
+			const uint32_t color = RGBA(shade(0, face->r), shade(1, face->g), shade(2, face->b), batch.alpha);
+
+			Corner polygon[MaxClipped] = {{a.x, a.y, a.z, 0.f, 0.f},
+			                              {b.x, b.y, b.z, 0.f, 0.f},
+			                              {c.x, c.y, c.z, 0.f, 0.f},
+			                              {d.x, d.y, d.z, 0.f, 0.f}};
+			const int n = clipper.Clip(polygon, 4);
+			SolidVertex projected[MaxClipped];
+			for (int i = 0; i < n; i++)
+				projected[i] =
+				  Project(MakeVector3(polygon[i].right, polygon[i].down, polygon[i].ahead), color);
+			for (int i = 2; i < n; i++) {
+				triangles.push_back(projected[0]);
+				triangles.push_back(projected[i - 1]);
+				triangles.push_back(projected[i]);
 			}
 		}
+		AddBrief(simple, place, batch);
 	}
 
 	void ModelRenderer::AddDot(Vector3 position, float size, uint32_t color) {

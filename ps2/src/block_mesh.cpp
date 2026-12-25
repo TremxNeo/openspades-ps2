@@ -31,6 +31,7 @@ namespace ps2 {
 		});
 		surface.SetListener([this](int x, int y) {
 			chunks[y / Size * PerSide + x / Size].outdated = true;
+			settled = false;
 		});
 	}
 
@@ -59,6 +60,7 @@ namespace ps2 {
 		lights = air->GetLights();
 		for (Chunk &chunk : chunks)
 			chunk.outdated = true;
+		settled = false;
 	}
 
 	float BlockMesh::GetDistance(int cx, int cy) const {
@@ -230,8 +232,22 @@ namespace ps2 {
 		if (!chunk.faces)
 			throw std::bad_alloc();
 		std::memset(static_cast<void *>(chunk.faces), 0, chunk.bytes);
-		for (int i = 0; i < NumBlockSides; i++)
-			std::copy(lists[i].begin(), lists[i].end(), chunk.faces + chunk.first[i]);
+		for (int i = 0; i < NumBlockSides; i++) {
+			constexpr int NumBands = 64 / BandSize;
+			uint16_t(&above)[NumBands] = chunk.above[i];
+			uint16_t next[NumBands] = {};
+			for (const BlockFace &face : lists[i])
+				next[face.z / BandSize]++;
+			uint16_t sum = 0;
+			for (int band = 0; band < NumBands; band++) {
+				above[band] = sum;
+				sum += next[band];
+				next[band] = above[band];
+			}
+			BlockFace *const out = chunk.faces + chunk.first[i];
+			for (const BlockFace &face : lists[i])
+				out[next[face.z / BandSize]++] = face;
+		}
 		chunk.outdated = false;
 		totalBytes += chunk.bytes;
 	}
@@ -251,8 +267,10 @@ namespace ps2 {
 				furthest = &chunk;
 			}
 		}
-		if (furthest)
+		if (furthest) {
 			Retire(*furthest);
+			settled = false;
+		}
 		return furthest != nullptr;
 	}
 
@@ -283,26 +301,44 @@ namespace ps2 {
 		const int reach = static_cast<int>(radius) / Size + 2;
 		// Not more than one after this much time, or the game would not run smoothly.
 		constexpr double MostTime = 0.003;
-		const double start = GetSeconds();
+		double start = 0.;
 		int toMake = 2, toUpdate = 4;
+		// If nothing has changed, only those need a look where the eye can have come closer
+		// than `DetailDistance`.
+		constexpr int NearReach = static_cast<int>(DetailDistance + 12.f) / Size + 2;
+		const bool onlyNear = settled && ex == settledX && ey == settledY && reach == settledReach;
+		bool complete = true;
 		for (const Offset &o : offsets) {
 			const int away = o.x * o.x + o.y * o.y;
-			if (away > reach * reach || (!toMake && !toUpdate))
+			if (away > reach * reach || (onlyNear && away > NearReach * NearReach))
 				break;
+			if (!toMake && !toUpdate) {
+				complete = false;
+				break;
+			}
 			const int cx = (ex + o.x) & (PerSide - 1), cy = (ey + o.y) & (PerSide - 1);
 			const Chunk &chunk = chunks[cy * PerSide + cx];
 			if (chunk.faces) {
-				const float distance = GetDistance(cx, cy);
+				const auto along = [](int c, float e) {
+					return std::max(fabsf(static_cast<float>(c * Size) + Size * 0.5f - e) - Size * 0.5f,
+					                0.f);
+				};
+				const float x = along(ex + o.x, eye.x), y = along(ey + o.y, eye.y);
+				const float distance = sqrtf(x * x + y * y);
 				const bool needed = !HasDetail(chunk, distance, DetailSlack);
 				if (!needed) {
 					const bool wanted = chunk.outdated ||
 					                    !HasDetail(chunk, distance - 2.f, DetailSlack - 2) ||
 					                    (chunk.detail != NoDetail && distance > DetailDistance + 12.f);
-					if (!wanted || !toUpdate)
+					if (!wanted)
+						continue;
+					complete = false;
+					if (!toUpdate)
 						continue;
 				}
 				toUpdate = std::max(toUpdate - 1, 0);
 			} else {
+				complete = false;
 				if (!toMake)
 					continue;
 				// this one matters more than one that is further away
@@ -312,10 +348,16 @@ namespace ps2 {
 				}
 				toMake--;
 			}
+			if (start == 0.)
+				start = GetSeconds();
 			Make(cx, cy);
 			if (GetSeconds() - start > MostTime)
 				toMake = toUpdate = 0;
 		}
+		settled = complete;
+		settledX = ex;
+		settledY = ey;
+		settledReach = reach;
 		for (int i = 0; i < 4 && totalBytes > usualBytes; i++)
 			if (!Forget(totalBytes > mostBytes ? -1 : reach * reach))
 				break;

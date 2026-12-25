@@ -404,7 +404,7 @@ namespace ps2 {
 		bodies.Update(dt, *world);
 		effects->Update(dt);
 		surface->Update();
-		hud->Update(dt);
+		hud->Update(dt, settings.smallMap);
 		fogWait = std::max(fogWait - dt, 0.f);
 		fireVibration = std::max(fireVibration - dt * 10.f, 0.f);
 		muzzleFlash = std::max(muzzleFlash - dt, 0.f);
@@ -748,7 +748,9 @@ namespace ps2 {
 	}
 	void Game::PrepareAtmosphere(const Camera &cam) {
 		const IntVector3 fogColor = world->GetFogColor();
-		const int distance = Settings::Distances[settings.distance];
+		// There is less in a view through the sights, and one looks at what is far away.
+		const int distance =
+		  Settings::Distances[zoomed ? Settings::NumDistances - 1 : settings.distance];
 		Atmosphere::Style wanted;
 		wanted.sunlight = settings.sunlight;
 		wanted.fog = settings.naturalFog;
@@ -780,19 +782,20 @@ namespace ps2 {
 		}
 		mapScreen.Rest();
 
-		const Camera cam = GetCamera();
+		const Camera cam = shownFrom = GetCamera();
+		zoomed = local && viewWeapon->GetAimDownState() > 0.5f;
 		PrepareAtmosphere(cam);
 		worldView->Prepare(cam, shownDistance, style.water ? world->GetTime() : -1.f);
 
 		ModelRenderer renderer(cam, atmosphere);
-		bodies.Draw(renderer, cam, *world, *surface, local ? local->GetId() : -1, shownDistance);
+		bodies.Draw(renderer, cam, *world, *surface, atmosphere, local ? local->GetId() : -1,
+		            shownDistance);
 		effects->DrawSolid(renderer, cam);
 		effects->DrawTrails(renderer);
 		AddGrenades(renderer, cam);
 		if (local)
 			AddBlockCursor(renderer);
-		gfx.Scene(worldView->GetScene(), renderer.GetTriangles().data(),
-		          static_cast<int>(renderer.GetTriangles().size()));
+		gfx.Scene(worldView->GetScene(), renderer.Get());
 		renderer.Clear();
 		if (flashlight && local)
 			DrawFlashlight(gfx, cam);
@@ -803,8 +806,7 @@ namespace ps2 {
 			renderer.SetDepth(ModelRenderer::HeldDepth);
 			viewWeapon->Draw(renderer, *local, world->GetTime());
 			DrawMuzzleFlash(gfx, cam);
-			gfx.Triangles(renderer.GetTriangles().data(),
-			              static_cast<int>(renderer.GetTriangles().size()));
+			gfx.Held(renderer.Get());
 			renderer.Clear();
 		}
 
@@ -817,7 +819,6 @@ namespace ps2 {
 
 		hudState.aimDownState = viewWeapon->GetAimDownState();
 		hudState.showSpeed = settings.showSpeed;
-		hudState.smallMap = settings.smallMap;
 		hudState.wide = settings.IsWide();
 		hudState.nextGun = Settings::GunNames[settings.nextGun];
 		hud->Draw(gfx, *world, IsPlaying() ? GetLocalPlayer() : nullptr, GetViewpoint(), hudState);

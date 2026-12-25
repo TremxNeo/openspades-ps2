@@ -97,7 +97,7 @@ namespace spades {
 				PacketTypeVersionGet = 33,      // S2C
 				PacketTypeVersionSend = 34,     // C2S
 				PacketTypeExtensionInfo = 60,
-
+				PacketTypeDamageMarker = 96, // S2C
 			};
 
 			enum class VersionInfoPropertyId : std::uint8_t {
@@ -362,7 +362,9 @@ namespace spades {
 			enet_initialize();
 			SPLog("ENet initialized");
 
-			host = enet_host_create(NULL, 1, 1, 100000, 100000);
+			// ENet lets only 4 KB be on their way for each 64 KB/s of these. The map starts slowly
+			// on a server that is far away if that is little.
+			host = enet_host_create(NULL, 1, 1, 512 * 1024, 512 * 1024);
 			SPLog("ENet host created");
 			if (!host) {
 				SPRaise("Failed to create ENet host");
@@ -379,9 +381,9 @@ namespace spades {
 			lastPlayerInput = 0;
 			lastWeaponInput = 0;
 
-			savedPlayerPos.resize(128);
-			savedPlayerFront.resize(128);
-			savedPlayerTeam.resize(128);
+			savedPlayerPos.resize(GameProperties::MaxPlayerSlots);
+			savedPlayerFront.resize(GameProperties::MaxPlayerSlots);
+			savedPlayerTeam.resize(GameProperties::MaxPlayerSlots);
 
 			std::fill(savedPlayerTeam.begin(), savedPlayerTeam.end(), -1);
 
@@ -697,6 +699,8 @@ namespace spades {
 		}
 
 		std::string NetClient::DisconnectReasonString(uint32_t num) {
+			if (!kickReason.empty())
+				return kickReason;
 			switch (num) {
 				case 1: return _Tr("NetClient", "You are banned from this server.");
 				case 2:
@@ -706,7 +710,9 @@ namespace spades {
 					return _Tr("NetClient", "You were kicked from this server.");
 				case 3: return _Tr("NetClient", "Incompatible client protocol version.");
 				case 4: return _Tr("NetClient", "Server full");
+				case 5: return _Tr("NetClient", "Server shutdown");
 				case 10: return _Tr("NetClient", "You were kicked from this server.");
+				case 20: return _Tr("NetClient", "Invalid name");
 				default: return _Tr("NetClient", "Unknown Reason");
 			}
 		}
@@ -717,6 +723,20 @@ namespace spades {
 			switch (reader.GetType()) {
 				case PacketTypeHandShakeInit: SendHandShakeValid(reader.ReadInt()); return true;
 				case PacketTypeExtensionInfo: HandleExtensionPacket(reader); return true;
+				case PacketTypeChatMessage: {
+					// With `ExtensionTypeKickReason`, the last thing before a server closes the
+					// connection is a system message from player 255. That can be at any time.
+					const std::vector<char> &data = reader.GetData();
+					if (HasExtension(ExtensionTypeKickReason) && data.size() > 3 &&
+					    static_cast<uint8_t>(data[1]) == 255 && data[2] == 2) {
+						reader.ReadByte();
+						reader.ReadByte();
+						kickReason = reader.ReadRemainingString();
+						return true;
+					}
+					// there is nobody yet to hear anything else
+					return status == NetClientStatusConnecting;
+				}
 				case PacketTypeVersionGet: {
 					if (reader.GetNumRemainingBytes() > 0) {
 						// Enhanced variant
@@ -739,14 +759,15 @@ namespace spades {
 			int ext_count = reader.ReadByte();
 			for (int i = 0; i < ext_count; i++) {
 				int ext_id = reader.ReadByte();
-				// int ext_version = reader.ReadByte();
+				// Not needed, but it has to be read, or it would be taken for the next id.
+				int ext_version = reader.ReadByte();
 
 				auto got = implementedExtensions.find(ext_id);
 
 				if (got == implementedExtensions.end()) {
-					SPLog("Client does not support extension %d", ext_id);
+					SPLog("Client does not support extension %d v%d", ext_id, ext_version);
 				} else {
-					SPLog("Client supports extension %d", ext_id);
+					SPLog("Client supports extension %d v%d", ext_id, ext_version);
 					extensions.emplace(got->first, got->second);
 				}
 			}
@@ -757,6 +778,21 @@ namespace spades {
 			SPADES_MARK_FUNCTION();
 
 			switch (reader.GetType()) {
+#ifdef OPENSPADES_PS2
+				case PacketTypeDamageMarker: {
+					// The length says how wide the amount is. Less than zero is a heal.
+					const std::size_t length = reader.GetData().size();
+					if (!ServerReportsDamage() || (length != 3 && length != 4 && length != 6))
+						break;
+					const int pId = reader.ReadByte();
+					const int amount = length == 3
+					                     ? static_cast<int>(reader.ReadByte())
+					                     : length == 4 ? static_cast<std::int16_t>(reader.ReadShort())
+					                                   : static_cast<std::int32_t>(reader.ReadInt());
+					if (stmp::optional<Player &> p = GetPlayerOrNull(pId))
+						client->PlayerDamaged(*p, amount);
+				} break;
+#endif
 				case PacketTypePositionData: {
 					Player &p = GetLocalPlayer();
 					Vector3 pos;
@@ -776,7 +812,10 @@ namespace spades {
 					pos.x = reader.ReadFloat();
 					pos.y = reader.ReadFloat();
 					pos.z = reader.ReadFloat();
-					p.SetOrientation(pos);
+					// some servers send one without a direction, or a long one
+					if (!(pos.GetPoweredLength() > 0.01f))
+						break;
+					p.SetOrientation(pos.Normalize());
 				} break;
 				case PacketTypeWorldUpdate: {
 					// reader.DumpDebug();
@@ -1120,7 +1159,8 @@ namespace spades {
 					cells = GetWorld()->CubeLine(pos1, pos2, 50);
 
 					for (size_t i = 0; i < cells.size(); i++) {
-						if (!GetWorld()->GetMap()->IsSolid(cells[i].x, cells[i].y, cells[i].z)) {
+						if (!GetWorld()->GetMap()->IsSolidWrapped(cells[i].x, cells[i].y,
+						                                          cells[i].z)) {
 							GetWorld()->CreateBlock(cells[i], col);
 						}
 					}
@@ -1171,8 +1211,9 @@ namespace spades {
 							mt1.hasIntel = (intelFlags & 1) != 0;
 							mt2.hasIntel = (intelFlags & 2) != 0;
 
+							// `carrier` is the one of this team who has the intel of the other
 							if (mt2.hasIntel) {
-								mt1.carrier = reader.ReadByte();
+								mt2.carrier = reader.ReadByte();
 								reader.ReadData(11);
 							} else {
 								mt1.flagPos.x = reader.ReadFloat();
@@ -1181,7 +1222,7 @@ namespace spades {
 							}
 
 							if (mt1.hasIntel) {
-								mt2.carrier = reader.ReadByte();
+								mt1.carrier = reader.ReadByte();
 								reader.ReadData(11);
 							} else {
 								mt2.flagPos.x = reader.ReadFloat();
@@ -1257,7 +1298,12 @@ namespace spades {
 					stmp::optional<Player &> p = GetPlayerOrNull(pId);
 					int type = reader.ReadByte();
 					std::string txt = reader.ReadRemainingString();
-					if (p) {
+					if (type >= 3 && type <= 6) {
+						// `ExtensionTypeMessageTypes`: big, info, warning, and error. Without it,
+						// servers write these before the text.
+						static const char *const prefixes[] = {"C% ", "N% ", "%% ", "!% "};
+						client->ServerSentMessage(prefixes[type - 3] + txt);
+					} else if (p) {
 						switch (type) {
 							case 0: // all
 								client->PlayerSentChatMessage(*p, true, txt);
@@ -1473,21 +1519,11 @@ namespace spades {
 					if (team < 0 || team > 2)
 						SPRaise("Received invalid team: %d", team);
 					p.SetTeam(team);
-				}
-				case PacketTypeChangeWeapon: {
-					reader.ReadByte();
-					WeaponType wType;
-					int weapon = reader.ReadByte();
-					switch (weapon) {
-						case 0: wType = RIFLE_WEAPON; break;
-						case 1: wType = SMG_WEAPON; break;
-						case 2: wType = SHOTGUN_WEAPON; break;
-						default: SPRaise("Received invalid weapon: %d", weapon);
-					}
-					// maybe this command is intended to change local player's
-					// weapon...
-					// p->SetWeaponType(wType);
 				} break;
+				case PacketTypeChangeWeapon:
+					// Servers send this with any number. The next life comes with Create Player,
+					// which has the right one.
+					break;
 				default:
 					printf("WARNING: dropped packet %d\n", (int)reader.GetType());
 					reader.DumpDebug();

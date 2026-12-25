@@ -9,6 +9,7 @@
 #include "block_mesh.h"
 #include "camera.h"
 #include "gfx.h"
+#include "horizon.h"
 #include "surface_map.h"
 
 namespace ps2 {
@@ -38,7 +39,8 @@ namespace ps2 {
 		BlockMesh mesh;
 		const Atmosphere *atmosphere = nullptr;
 		BlockScene scene;
-		std::vector<BlockBatch> batches;
+		Horizon horizon;
+		std::vector<BlockBatch> batches, tops, water;
 		std::vector<SolidVertex> nearFaces;
 
 		void AddNearFaces(const Camera &cam);

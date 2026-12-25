@@ -144,10 +144,13 @@ namespace ps2 {
 		for (int team = 0; team < 2; team++) {
 			const float x = Left + team * Half + 14.f, right = Left + (team + 1) * Half - 14.f;
 			gfx.Rect(x - 6.f, Top + 8.f, Half - 16.f, 24.f, TeamColor(world, team, 40));
-			DrawText(gfx, x, Top + 11.f, TeamName(world, team).c_str(), TeamColor(world, team));
+			std::vector<Row> &list = rows[team];
+			std::string name = TeamName(world, team);
+			if (list.size() > MostRows)
+				name += " (" + std::to_string(list.size()) + ")";
+			DrawText(gfx, x, Top + 11.f, name.c_str(), TeamColor(world, team));
 			DrawTextRight(gfx, right, Top + 11.f, TeamScore(world, team).c_str(), White);
 
-			std::vector<Row> &list = rows[team];
 			std::stable_sort(list.begin(), list.end(),
 			                 [](const Row &a, const Row &b) { return a.score > b.score; });
 			// one's own line always shows
@@ -160,7 +163,7 @@ namespace ps2 {
 				const uint32_t color = list[i].id == own ? Yellow : p->IsAlive() ? White : Grey;
 				const std::string number = "#" + std::to_string(list[i].id);
 				DrawText(gfx, x, y, number.c_str(), Grey);
-				DrawText(gfx, x + 36.f, y, FitText(PlainText(p->GetName()), 170.f).c_str(), color);
+				DrawText(gfx, x + 40.f, y, FitText(PlainText(p->GetName()), 166.f).c_str(), color);
 				DrawTextRight(gfx, right, y, std::to_string(list[i].score).c_str(), color);
 				y += SmallRowHeight;
 			}

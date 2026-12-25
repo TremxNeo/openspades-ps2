@@ -460,9 +460,100 @@ namespace ps2 {
 		}
 	}
 
-	void Ps2Gfx::Scene(const BlockScene &scene, const SolidVertex *models, int count) {
-		if (!HasRoom(4096))
+	void Ps2Gfx::Project(float right, float down, float ahead, float depth, float *out) const {
+		// The GS counts pixels from 0 to 4095, and VU1 sets everything up so that the
+		// picture is somewhere in the middle. See also `Position`.
+		out[0] = right * sceneScaleX + ahead * (2048.f + ViewW * 0.5f - 0.5f);
+		out[1] = down * sceneScaleY + ahead * (2048.f + gs->Height * 0.5f - 0.5f);
+		out[2] = depth;
+		out[3] = ahead;
+	}
+
+	void Ps2Gfx::Models(const Solids &solids) {
+		constexpr int Size = VuLayout::ModelHeaderSize;
+		// matrix, corners, light, custom colour, fog, tag
+		float header[Size][4] __attribute__((aligned(16))) = {};
+		int place = -1, axis = -1;
+		float matrix[4][4];
+		u32 pending = VifNop;
+		for (const ModelBatch *batch = solids.batches, *end = batch + solids.batchCount; batch != end;
+		     batch++) {
+			if (batch->place != place) {
+				place = batch->place;
+				axis = -1;
+				const ModelPlace &p = solids.places[place];
+				for (int i = 0; i < 3; i++)
+					Project(p.axes[i].x, p.axes[i].y, p.axes[i].z, 0.f, matrix[i]);
+				Project(p.origin.x, p.origin.y, p.origin.z, ZMax * p.depth, matrix[3]);
+			}
+			if (batch->axis != axis) {
+				axis = batch->axis;
+				std::memcpy(header[0], matrix[axis == 1 ? 1 : 0], 16);
+				std::memcpy(header[1], matrix[axis == 1 ? 0 : 1], 16);
+				std::memcpy(header[2], matrix[2], 32);
+			}
+			header[5][0] = axis == 2 ? batch->spread : 0.f;
+			header[5][1] = batch->spread;
+			header[5][2] = axis == 2 ? 0.f : batch->spread;
+			for (int i = 0; i < 3; i++) {
+				header[4][i] = -header[5][i];
+				header[6][i] = batch->light[i];
+				header[7][i] = batch->custom[i];
+				header[8][i] = batch->fog[i];
+			}
+			header[8][3] = batch->alpha;
+			const u64 tag[2] = {
+			  GifTag(0, FormatPacked, 5) | (1ULL << 46) |
+			    (Prim(PrimTriangleStrip, false, batch->alpha < 0x80, false) << 47),
+			  RegRgbaq | (RegXyzf2 << 4) | (RegXyzf2 << 8) | (RegXyzf2 << 12) | (RegXyzf2 << 16)};
+			std::memcpy(header[9], tag, 16);
+
+			for (int first = 0; first < batch->count; first += VuLayout::MaxModelFaces) {
+				if (!HasRoom(256))
+					break;
+				const int count = std::min<int>(batch->count - first, VuLayout::MaxModelFaces);
+				std::memcpy(&header[4][3], &count, 4);
+				Tag(DmaContinue, Size, nullptr, pending,
+				    VifUnpack(VuLayout::ModelHeader, Size) | InBuffer);
+				std::memcpy(cursor, header, sizeof(header));
+				cursor += sizeof(header) / 8;
+				const int quadwords = count * 3 / 4;
+				const u32 unpack = VifUnpackBytes(VuLayout::ModelInput, count * 3) | InBuffer;
+				if (batch->brief) {
+					Tag(DmaContinue, quadwords, nullptr, VifNop, unpack);
+					std::memcpy(cursor, batch->faces + first, quadwords * 16);
+					cursor += quadwords * 2;
+				} else {
+					Tag(DmaReference, quadwords, batch->faces + first, VifNop, unpack);
+				}
+				pending = VifCall(VuModel);
+			}
+		}
+		Tag(DmaContinue, 0, nullptr, pending, VifFlush);
+	}
+
+	const void *Ps2Gfx::AddSolids(const Solids &solids) {
+		CloseDma();
+		const void *const list = cursor;
+		if (solids.batchCount > 0)
+			Models(solids);
+		OpenDma();
+		if (solids.vertexCount > 0) {
+			const u64 blended[][2] = {{Prim(PrimTriangle, false, true, false), GS_PRIM}};
+			SetRegisters(blended, 1);
+			List(solids.vertices, solids.vertexCount);
+		}
+		CloseDma();
+		Tag(DmaReturn, 0, nullptr, VifNop, VifNop);
+		return list;
+	}
+
+	void Ps2Gfx::Scene(const BlockScene &scene, const Solids &solids) {
+		// what comes after the lists, with the most samples and bands
+		constexpr int WordsToDraw = 4096;
+		if (!HasRoom(4096 + WordsToDraw))
 			return;
+		limit -= WordsToDraw;
 		numFaces = 0;
 		for (int i = 0; i < scene.count; i++)
 			numFaces += scene.batches[i].count;
@@ -470,22 +561,13 @@ namespace ps2 {
 		// --- what VU1 needs to know -------------------------------------------------------
 		CloseDma();
 		const Camera &cam = scene.cam;
-		// The GS counts pixels from 0 to 4095, and VU1 sets everything up so that the
-		// picture is somewhere in the middle. See also `Position`.
-		const float centerX = 2048.f + ViewW * 0.5f - 0.5f,
-		            centerY = 2048.f + gs->Height * 0.5f - 0.5f;
-		const float scaleX = ViewW * 0.5f / cam.tanX, scaleDown = gs->Height * 0.5f / cam.tanY;
-		// Camera::ToView and ViewToScreen, but before the division by the distance
-		const auto project = [&](float right, float down, float ahead, float depth, float *out) {
-			out[0] = right * scaleX + ahead * centerX;
-			out[1] = down * scaleDown + ahead * centerY;
-			out[2] = depth;
-			out[3] = ahead;
-		};
+		sceneScaleX = ViewW * 0.5f / cam.tanX;
+		sceneScaleY = gs->Height * 0.5f / cam.tanY;
 		float memory[VuLayout::Table][4] __attribute__((aligned(16))) = {};
-		project(-cam.sinYaw, -cam.cosYaw * cam.sinPitch, cam.cosYaw * cam.cosPitch, 0.f, memory[0]);
-		project(cam.cosYaw, -cam.sinYaw * cam.sinPitch, cam.sinYaw * cam.cosPitch, 0.f, memory[1]);
-		project(0.f, cam.cosPitch, cam.sinPitch, 0.f, memory[2]);
+		// `Camera::Turn`
+		Project(-cam.sinYaw, -cam.cosYaw * cam.sinPitch, cam.cosYaw * cam.cosPitch, 0.f, memory[0]);
+		Project(cam.cosYaw, -cam.sinYaw * cam.sinPitch, cam.sinYaw * cam.cosPitch, 0.f, memory[1]);
+		Project(0.f, cam.cosPitch, cam.sinPitch, 0.f, memory[2]);
 		for (int i = 0; i < 4; i++) {
 			// the faces are already where they are from the eye, but not their height
 			memory[3][i] = -memory[2][i] * cam.z;
@@ -501,8 +583,8 @@ namespace ps2 {
 		constants[1][0] = scene.atmosphere->stepsPerBlock * 0.5f;
 		constants[1][1] = Atmosphere::Steps;
 		// these are `NeedsClipping`
-		constants[2][0] = centerX;
-		constants[2][1] = centerY;
+		constants[2][0] = 2048.f + ViewW * 0.5f - 0.5f;
+		constants[2][1] = 2048.f + gs->Height * 0.5f - 0.5f;
 		constants[2][2] = constants[2][3] = constants[3][2] = GuardBand;
 		const u64 tag[2] = {
 		  GifTag(0, FormatPacked, 5) | (1ULL << 46) | (Prim(PrimTriangleStrip, false, false, false) << 47),
@@ -532,20 +614,14 @@ namespace ps2 {
 			CloseDma();
 			Tag(DmaReturn, 0, nullptr, VifNop, VifNop);
 		}
-		const void *const modelList = cursor;
 		OpenDma();
-		if (count > 0) {
-			const u64 blended[][2] = {{Prim(PrimTriangle, false, true, false), GS_PRIM}};
-			SetRegisters(blended, 1);
-			List(models, count);
-		}
-		CloseDma();
-		Tag(DmaReturn, 0, nullptr, VifNop, VifNop);
+		const void *const solidList = AddSolids(solids);
 		std::swap(cursor, jump);
 		Tag(DmaNext, 0, jump, VifNop, VifNop);
 		cursor = jump;
 
 		// --- now draw ---------------------------------------------------------------------------
+		limit += WordsToDraw;
 		const int numSamples = GetSamples();
 		const Buffer frame = GetFrame(drawBuffer);
 		Buffer extra = frame;
@@ -554,7 +630,7 @@ namespace ps2 {
 		for (int sample = 0; sample < numSamples; sample++) {
 			const Buffer &target = sample ? extra : frame;
 			const u64 screen = GS_SETREG_FRAME(target.page, target.stride, GS_PSM_CT32, 0);
-			const float *const offset = SampleOffsets[numSamples - 1][sample];
+			const int8_t *const offset = SampleOffsets[numSamples - 1][sample];
 			for (int i = 0; i < bands; i++) {
 				const int y = i * bandHeight, last = std::min(y + bandHeight, gs->Height) - 1;
 				// as in `StartBand`
@@ -569,9 +645,7 @@ namespace ps2 {
 				  {RGBA(fog.x, fog.y, fog.z, 0), GS_RGBAQ},
 				  {At(0.f, 0.f), GS_XYZ2},
 				  {At(ViewW + 1.f, ViewH + 1.f), GS_XYZ2},
-				  {GS_SETREG_XYOFFSET(2048 * 16 - static_cast<int>(offset[0] * 16.f),
-				                      2048 * 16 - static_cast<int>(offset[1] * 16.f)),
-				   GS_XYOFFSET_1},
+				  {GS_SETREG_XYOFFSET(2048 * 16 - offset[0], 2048 * 16 - offset[1]), GS_XYOFFSET_1},
 				  {DepthNearerFirst, GS_TEST_1},
 				};
 				SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
@@ -584,7 +658,7 @@ namespace ps2 {
 				                         {Blend, GS_ALPHA_1}};
 				SetRegisters(masked, 2);
 				CloseDma();
-				Tag(DmaCall, 0, modelList, VifNop, VifNop);
+				Tag(DmaCall, 0, solidList, VifNop, VifNop);
 				OpenDma();
 			}
 			const u64 straight[][2] = {
@@ -708,30 +782,25 @@ namespace ps2 {
 		gifTag = nullptr;
 	}
 
-	void Ps2Gfx::Triangles(const SolidVertex *vertices, int count) {
-		if (count <= 0 || !HasRoom(2048))
+	void Ps2Gfx::Held(const Solids &solids) {
+		if ((!solids.batchCount && !solids.vertexCount) || !HasRoom(4096))
 			return;
+		// the list comes first, and is used for each band
+		CloseDma();
+		u64 *jump = cursor;
+		cursor += 2;
+		OpenDma();
+		const void *const list = AddSolids(solids);
+		std::swap(cursor, jump);
+		Tag(DmaNext, 0, jump, VifNop, VifNop);
+		cursor = jump;
+		OpenDma();
 
-		float top = ViewH, bottom = 0.f;
-		for (int i = 0; i < count; i++) {
-			top = std::min(top, vertices[i].y);
-			bottom = std::max(bottom, vertices[i].y);
-		}
-
-		// The first band has the vertices in its commands, and the others refer to them.
-		const u64 *list = nullptr;
-		int listSize = 0;
 		for (int y = 0; y < gs->Height; y += bandHeight) {
-			if (bottom * scaleY < y - 1 || top * scaleY > y + bandHeight + 1)
-				continue;
 			StartBand(y);
-			if (list) {
-				Reference(list, listSize);
-				continue;
-			}
-			list = cursor;
-			List(vertices, count);
-			listSize = (cursor - list) / 2;
+			CloseDma();
+			Tag(DmaCall, 0, list, VifNop, VifNop);
+			OpenDma();
 		}
 
 		const u64 whole[][2] = {
@@ -944,25 +1013,30 @@ namespace ps2 {
 		ReturnToFrame();
 	}
 
-	void Ps2Gfx::Minimap(const uint16_t *pixels, bool changed, float x, float y) {
+	void Ps2Gfx::Minimap(const uint16_t *pixels, bool changed, float left, float top, float size,
+	                     float x, float y) {
 		constexpr int quadwords = MinimapSize * MinimapSize / 8;
-		if (!HasRoom(quadwords * 2 + 64))
+		if (!HasRoom(128))
 			return;
 		if (changed)
 			UploadImage(pixels, minimapBase, MinimapSize / 64, GS_PSM_CT16, MinimapSize,
-			            MinimapSize, quadwords, true);
+			            MinimapSize, quadwords, false);
+		constexpr float Whole = MinimapSize;
+		const float u = left - floorf(left / Whole) * Whole, v = top - floorf(top / Whole) * Whole;
 		const u64 setup[][2] = {
 		  {DepthAlways, GS_TEST_1},
 		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
 		  {GS_SETREG_TEX0(minimapBase, MinimapSize / 64, GS_PSM_CT16, 7, 7, 0, 1, 0, 0, 0, 0, 0),
 		   GS_TEX0_1},
-		  {scaleY == 1.f && squeeze == 1.f ? Nearest : Bilinear, GS_TEX1_1},
+		  {GS_SETREG_CLAMP(0, 0, 0, 0, 0, 0), GS_CLAMP_1}, // repeat it
+		  {scaleY == 1.f && squeeze == 1.f && size == Whole ? Nearest : Bilinear, GS_TEX1_1},
 		  {Prim(PrimSprite, true, false, true), GS_PRIM},
 		  {0x80808080U, GS_RGBAQ},
-		  {Texel(0.f, 0.f), GS_UV},
+		  {Texel(u, v), GS_UV},
 		  {At(Squeezed(x), y), GS_XYZ2},
-		  {Texel(MinimapSize, MinimapSize), GS_UV},
+		  {Texel(u + size, v + size), GS_UV},
 		  {At(Squeezed(x + MinimapSize), y + MinimapSize), GS_XYZ2},
+		  {GS_SETREG_CLAMP(1, 1, 0, 0, 0, 0), GS_CLAMP_1},
 		};
 		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
 		state = State::Other;

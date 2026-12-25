@@ -42,6 +42,7 @@ namespace ps2 {
 
 		/** Whether a picture takes as long as usual, for choosing its quality. */
 		bool IsWorldShown() const { return game && game->IsWorldShown(); }
+		bool IsZoomed() const { return game && game->IsZoomed(); }
 		/** Has to follow a change of the video mode. */
 		void RefreshPictures() {
 			if (game)

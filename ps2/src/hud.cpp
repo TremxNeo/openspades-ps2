@@ -82,9 +82,21 @@ namespace ps2 {
 		hurtTime = -10.f;
 	}
 
-	void Hud::Update(float dt) {
+	void Hud::Update(float dt, Settings::SmallMap smallMap) {
 		time += dt;
-		minimapAge += dt;
+		// as fast as `MapView::Update`
+		const float step = dt * 10.f;
+		const auto approach = [&](float &value, float target) {
+			value = value < target ? std::min(value + step, target) : std::max(value - step, target);
+		};
+		if (smallMap != Settings::SmallMap::Off) {
+			const float scale = smallMap == Settings::SmallMap::Near ? 1.f : 2.f;
+			if (minimapShown > 0.f)
+				approach(minimapScale, scale);
+			else
+				minimapScale = scale;
+		}
+		approach(minimapShown, smallMap == Settings::SmallMap::Off ? 0.f : 1.f);
 		for (std::size_t i = 0; i < hurtItems.size();) {
 			hurtItems[i].fade -= dt;
 			if (hurtItems[i].fade < 0.f)
@@ -130,9 +142,7 @@ namespace ps2 {
 		return IntVector3::Make(c[0], c[1], c[2]);
 	}
 
-	float Hud::BelowMinimap(const State &state) {
-		return MarginY + (state.smallMap == Settings::SmallMap::Off ? 0.f : MinimapSize + 6.f);
-	}
+	float Hud::BelowMinimap() const { return MarginY + (MinimapSize + 6.f) * minimapShown; }
 
 	void Hud::Draw(Gfx &gfx, World &world, Player *player, const MapViewpoint &viewpoint,
 	               const State &state) {
@@ -146,9 +156,9 @@ namespace ps2 {
 			DrawAlive(gfx, *player, state);
 		else if (player)
 			DrawDead(gfx, state);
-		if (state.smallMap != Settings::SmallMap::Off) {
+		if (minimapShown > 0.f) {
 			alignRight();
-			DrawMinimap(gfx, world, viewpoint, state.smallMap == Settings::SmallMap::Near ? 1 : 2);
+			DrawMinimap(gfx, world, viewpoint);
 		}
 
 		alignLeft();
@@ -171,7 +181,7 @@ namespace ps2 {
 		alignCenter();
 		if (!state.watched.empty())
 			DrawTextCentered(gfx, ViewW * 0.5f, MarginY, state.watched.c_str(), White);
-		DrawAlert(gfx);
+		DrawAlert(gfx, state);
 		if (!state.padConnected)
 			DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.3f, "Plug a controller into port 1",
 			                 Tint(1.f, 1.f, .3f));
@@ -348,45 +358,81 @@ namespace ps2 {
 			cell(selected, 16.f);
 	}
 
-	void Hud::DrawMinimap(Gfx &gfx, World &world, const MapViewpoint &viewpoint,
-	                      int step) {
-		const float left = Right - MinimapSize, top = MarginY;
+	bool Hud::ReadMinimap(int x0, int y0, int width, int height, int step) {
+		const uint32_t *const cells = surface.Cells();
+		uint32_t difference = 0;
+		for (int y = y0; y < y0 + height * step; y += step) {
+			const uint32_t *const row = cells + SurfaceMap::IndexY(y);
+			uint16_t *const out = minimap + ((y / step) & (MinimapSize - 1)) * MinimapSize;
+			const bool lineY = (y & 63) == 0;
+			for (int x = x0; x < x0 + width * step; x += step) {
+				uint32_t c = row[SurfaceMap::IndexX(x)];
+				// the grid that map squares are named after
+				if ((lineY && (x & (2 * step))) || ((x & 63) == 0 && (y & (2 * step))))
+					c = (c >> 2) & 0x3f3f3f;
+				c = ((c >> 3) & 0x1f) | ((c >> 6) & 0x3e0) | ((c >> 9) & 0x7c00) | 0x8000;
+				uint16_t &texel = out[(x / step) & (MinimapSize - 1)];
+				difference |= texel ^ c;
+				texel = static_cast<uint16_t>(c);
+			}
+		}
+		return difference != 0;
+	}
+
+	bool Hud::UpdateMinimap(int x0, int y0, int step) {
+		// Every place of the map always has the same texel, so moving only needs the rows
+		// and columns that are new.
+		const int moveX = (x0 - minimapX) / step, moveY = (y0 - minimapY) / step;
+		bool changed;
+		if (step != minimapStep || abs(moveX) >= MinimapSize || abs(moveY) >= MinimapSize) {
+			ReadMinimap(x0, y0, MinimapSize, MinimapSize, step);
+			changed = true;
+		} else {
+			const int fromX = moveX > 0 ? x0 + (MinimapSize - moveX) * step : x0,
+			          fromY = moveY > 0 ? y0 + (MinimapSize - moveY) * step : y0;
+			changed = moveX || moveY;
+			if (moveX)
+				ReadMinimap(fromX, y0, abs(moveX), MinimapSize, step);
+			if (moveY)
+				ReadMinimap(x0, fromY, MinimapSize, abs(moveY), step);
+			// dug or built blocks show half a second later
+			constexpr int RowsAtOnce = 4;
+			minimapRow = (minimapRow + RowsAtOnce) & (MinimapSize - 1);
+			changed |= ReadMinimap(x0, y0 + minimapRow * step, MinimapSize, RowsAtOnce, step);
+		}
+		minimapX = x0;
+		minimapY = y0;
+		minimapStep = step;
+		return changed;
+	}
+
+	void Hud::DrawMinimap(Gfx &gfx, World &world, const MapViewpoint &viewpoint) {
+		const float left = Right - MinimapSize,
+		            top = MarginY - (1.f - minimapShown) * (MarginY + MinimapSize + 2.f);
 		const Vector3 position = viewpoint.position;
-		const int size = MinimapSize * step;
+		// Between both sizes, it is a part of the picture for the larger one.
+		const int step = minimapScale > 1.f ? 2 : 1, size = MinimapSize * step;
 		// whole steps only, or the picture would flicker while it moves
 		auto start = [&](float p) {
 			const int first = static_cast<int>(floorf(p)) - size / 2;
 			return std::max(0, std::min(first, 512 - size)) / step * step;
 		};
 		const int x0 = start(position.x), y0 = start(position.y);
-
-		// moving shows at once; dug or built blocks a moment later
-		const bool changed =
-		  x0 != minimapX || y0 != minimapY || step != minimapStep || minimapAge > 0.5f;
-		if (changed) {
-			minimapX = x0;
-			minimapY = y0;
-			minimapStep = step;
-			minimapAge = 0.f;
-			const uint32_t *const cells = surface.Cells();
-			uint16_t *out = minimap;
-			for (int y = y0; y < y0 + size; y += step) {
-				const uint32_t *const row = cells + SurfaceMap::IndexY(y);
-				const bool lineY = (y & 63) == 0;
-				for (int x = x0; x < x0 + size; x += step) {
-					uint32_t c = row[SurfaceMap::IndexX(x)];
-					// the grid that map squares are named after
-					if ((lineY && (x & (2 * step))) || ((x & 63) == 0 && (y & (2 * step))))
-						c = (c >> 2) & 0x3f3f3f;
-					*out++ = static_cast<uint16_t>(((c >> 3) & 0x1f) | ((c >> 6) & 0x3e0) |
-					                               ((c >> 9) & 0x7c00) | 0x8000);
-				}
-			}
+		float shownX = static_cast<float>(x0), shownY = static_cast<float>(y0);
+		const float shownSize = MinimapSize * minimapScale;
+		if (minimapScale < step) {
+			const auto part = [&](float p) {
+				return std::max(0.f, std::min(p - shownSize * 0.5f, 512.f - shownSize));
+			};
+			shownX = part(position.x);
+			shownY = part(position.y);
 		}
+
+		const bool changed = UpdateMinimap(x0, y0, step);
 		gfx.Rect(left - 1.f, top - 1.f, MinimapSize + 2.f, MinimapSize + 2.f, RGBA(0, 0, 0, 96));
-		gfx.Minimap(minimap, changed, left, top);
-		const float scale = 1.f / step;
-		DrawMapIcons(gfx, world, viewpoint, x0, y0, left, top, scale, scale, MinimapSize,
+		gfx.Minimap(minimap, changed, shownX / step, shownY / step, shownSize / step, left, top);
+		const float scale = 1.f / minimapScale;
+		DrawMapIcons(gfx, world, viewpoint, shownX, shownY, left, top, scale, scale, MinimapSize,
 		             MinimapSize);
 	}
 
@@ -450,7 +496,7 @@ namespace ps2 {
 		}
 	}
 
-	void Hud::DrawAlert(Gfx &gfx) {
+	void Hud::DrawAlert(Gfx &gfx, const State &state) {
 		const float fade = std::min(1.f - (time - alertDisappearTime), 1.f);
 		if (fade <= 0.f)
 			return;
@@ -461,7 +507,8 @@ namespace ps2 {
 		const bool icon = alertType != AlertType::Notice;
 		const float w = floorf(textWidth + margin * 2.f + (icon ? 22.f : 0.f));
 		const float h = TextHeight + margin * 2.f - 2.f;
-		const float x = floorf((ViewW - w) * 0.5f), y = floorf((ViewH - h) * 0.7f + 40.f);
+		const float x = floorf((ViewW - w) * 0.5f),
+		            y = state.chatShown ? 150.f : floorf((ViewH - h) * 0.7f + 40.f);
 
 		if (icon) {
 			const uint32_t color = RGBA(255, alertType == AlertType::Warning ? 255 : 0, 0,
@@ -500,7 +547,7 @@ namespace ps2 {
 		  {"Select", "Close this list"},
 		};
 		constexpr int count = sizeof(lines) / sizeof(lines[0]);
-		const float w = 410.f, h = (count + 2) * LineHeight + 28.f;
+		const float w = 410.f, h = (count + 3) * LineHeight + 28.f;
 		const float x = (ViewW - w) * 0.5f, y = (ViewH - h) * 0.5f;
 		gfx.Rect(x, y, w, h, RGBA(0, 0, 0, 90));
 		for (int i = 0; i < count; i++) {
@@ -516,5 +563,7 @@ namespace ps2 {
 		std::snprintf(text, sizeof(text), "Map: %d faces, %d parts made per second", state.numFaces,
 		              state.numMade);
 		DrawText(gfx, x + 16.f, y + 14.f + (count + 1) * LineHeight, text, Tint(.7f, .7f, .7f));
+		std::snprintf(text, sizeof(text), "Memory: %d KB left", state.freeMemory);
+		DrawText(gfx, x + 16.f, y + 14.f + (count + 2) * LineHeight, text, Tint(.7f, .7f, .7f));
 	}
 } // namespace ps2

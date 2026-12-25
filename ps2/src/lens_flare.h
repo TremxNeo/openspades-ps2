@@ -19,5 +19,8 @@ namespace ps2 {
 	private:
 		/** How much of the sun is not hidden, 0 to 1. */
 		float visible = 0.f;
+		/** Which lines of sight to it are open, and the last one that was looked at. */
+		bool open[5] = {};
+		int next = 0;
 	};
 } // namespace ps2

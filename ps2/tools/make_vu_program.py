@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
-"""Writes the VU1 program that draws the blocks of the map.
+"""Writes the VU1 program that draws the blocks of the map, and models.
 
 A batch is up to `MaxFaces` block faces with the same direction, from the same
 part of the map. The program turns each into two flat triangles and hands them to
@@ -18,10 +18,11 @@ import re
 
 # has to match src/vu_layout.h
 LAYOUT = dict(Matrix=0, Fog=4, Misc=5, Tag=6, ClipA=7, ClipB=8, ClipC=9,
-              Table=40, Kinds=200, OutTag=20, Header=276, Input=278, MaxAtOnce=5)
+              Table=40, Kinds=200, OutTag=20, Header=276, Input=278, MaxAtOnce=5,
+              ModelHeader=276, ModelInput=286)
 
 UPPER = {'itof0', 'ftoi0', 'ftoi4', 'add', 'sub', 'mul', 'mulq', 'mulaw', 'mula', 'adda', 'maddaz',
-         'maddax', 'madday', 'maddy', 'maddaw', 'msubw', 'mulx', 'mulz', 'mulw', 'miniy', 'clipw'}
+         'maddax', 'madday', 'maddy', 'maddaw', 'maddw', 'msubw', 'mulx', 'mulz', 'mulw', 'miniy', 'clipw'}
 
 
 class Op:
@@ -235,9 +236,22 @@ def start(p, L):
         ])
 
 
-def finish(p, L):
+def start_model(p, L):
+    """The same for models: everything is in the buffer."""
+    H = L['ModelHeader']
+    p.block(
+        ['xtop vi02'] +
+        ['lq.xyzw vf%02d, %d(vi02)' % (r, H + i)
+         for i, r in enumerate((1, 2, 3, 4, 5, 8, 10, 11, 9))] + [
+            'ilw.w vi06, %d(vi02)w' % (H + 4),
+            'iaddiu vi03, vi02, %d' % L['ModelInput'],
+            'iaddiu vi04, vi02, %d' % (L['OutTag'] + 1),
+        ])
+
+
+def finish(p, L, tag=None):
     """Sends what is behind the tag. vi08 is its first word."""
-    p.add('lq.xyzw vf13, %d(vi00)' % L['Tag'],
+    p.add('lq.xyzw vf13, %s' % (tag or '%d(vi00)' % L['Tag']),
           'sq.xyzw vf13, %d(vi02)' % L['OutTag'],
           'isw.x vi08, %d(vi02)x' % L['OutTag'],
           'iaddiu vi02, vi02, %d' % L['OutTag'],
@@ -294,34 +308,51 @@ def project(reg, slot):
             'ftoi4.xyzw %s, %s' % (reg, reg), 'sq.%s %s, %d(vi04)' % (fields, reg, slot)]
 
 
-def fast(p, L, name, texts):
+def model_face(L):
+    """
+    vf21 and vf22 = opposite corners. The colour is that of the face times the light, plus
+    the custom colour if the face has it, plus fog.
+    """
+    return ['lq.xyzw vf15, 0(vi03)', 'lq.xyzw vf16, 1(vi03)', 'lq.xyzw vf17, 2(vi03)',
+            'itof0.xyzw vf18, vf15', 'itof0.xyzw vf19, vf16', 'itof0.xyzw vf20, vf17',
+            'add.xyz vf21, vf18, vf05', 'add.xyz vf22, vf19, vf08',
+            'mula.xyzw ACC, vf20, vf10', 'maddaw.xyzw ACC, vf11, vf18w',
+            'maddw.xyzw vf12, vf09, vf00w', 'ftoi0.xyzw vf12, vf12', 'sq.xyzw vf12, 0(vi04)']
+
+
+def fast(p, L, name, texts, begin=start, step=2, tag=None):
     p.label(name)
-    start(p, L)
+    begin(p, L)
     # The number of turns is only known after scheduling, but it does not change the
     # length of this part.
     at = len(p.lines)
     p.lines += [None] * 8
-    extra = p.pipeline(name + 'Loop', texts, {'vi03': 2, 'vi04': 5}, 'vi04', 'vi05')
+    extra = p.pipeline(name + 'Loop', texts, {'vi03': step, 'vi04': 5}, 'vi04', 'vi05')
     after, p.lines = p.lines[at + 8:], p.lines[:at]
     p.add('iaddiu vi07, vi06, %d' % extra, 'iadd vi05, vi07, vi07', 'iadd vi05, vi05, vi05',
           'iadd vi05, vi05, vi07', 'iadd vi05, vi05, vi04',
           'iaddiu vi08, vi06, 0x7fff', 'iaddiu vi08, vi08, 1', 'nop')
     p.lines += after
-    finish(p, L)
+    finish(p, L, tag)
 
 
 def make(L):
     p = Program()
 
-    for name, corners in CORNERS.items():
-        body = read_face(L)
-        for i, corner in enumerate(corners):
+    def picture(name):
+        body = []
+        for i, corner in enumerate(CORNERS[name]):
             ops = transform('vf%d' % (23 + i), *corner)
             # the second of each pair only needs the last step
             body += ops[3:] if name == 'Wide' and i % 2 else ops
         for i in range(4):
             body += project('vf%d' % (23 + i), i + 1)
-        fast(p, L, name, body + shade_face(L))
+        return body
+
+    for name in CORNERS:
+        fast(p, L, name, read_face(L) + picture(name) + shade_face(L))
+    fast(p, L, 'Model', model_face(L) + picture('Wide'), start_model, 3,
+         '%d(vi02)' % (L['ModelHeader'] + 9))
     for name, corners in CORNERS.items():
         near(p, L, 'Near' + name, corners)
     return p
@@ -386,7 +417,7 @@ def main():
         f.write('// Made by tools/make_vu_program.py\n#pragma once\n\nnamespace ps2 {\n'
                 '\t/** Where the parts of the VU1 program start, in instructions. */\n'
                 '\tenum VuEntry {\n')
-        for name in ('Wide', 'Along', 'NearWide', 'NearAlong'):
+        for name in ('Wide', 'Along', 'NearWide', 'NearAlong', 'Model'):
             f.write('\t\tVu%s = %d,\n' % (name, p.labels[name]))
         f.write('\t};\n} // namespace ps2\n')
 

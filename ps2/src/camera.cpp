@@ -29,10 +29,13 @@ namespace ps2 {
 	}
 
 	Vector3 Camera::ToView(Vector3 p) const {
-		const float dx = p.x - x, dy = p.y - y, dz = p.z - z;
-		const float ahead = dx * cosYaw + dy * sinYaw;
-		return spades::MakeVector3(-dx * sinYaw + dy * cosYaw, dz * cosPitch - ahead * sinPitch,
-		                           ahead * cosPitch + dz * sinPitch);
+		return Turn(spades::MakeVector3(p.x - x, p.y - y, p.z - z));
+	}
+
+	Vector3 Camera::Turn(Vector3 d) const {
+		const float ahead = d.x * cosYaw + d.y * sinYaw;
+		return spades::MakeVector3(-d.x * sinYaw + d.y * cosYaw, d.z * cosPitch - ahead * sinPitch,
+		                           ahead * cosPitch + d.z * sinPitch);
 	}
 
 	void Camera::ViewToScreen(Vector3 v, float &sx, float &sy) const {

@@ -30,6 +30,8 @@ namespace ps2 {
 
 		/** World point to camera space: x = right, y = down, z = forward. */
 		spades::Vector3 ToView(spades::Vector3 p) const;
+		/** The same for a direction. */
+		spades::Vector3 Turn(spades::Vector3 d) const;
 		/** Camera space to picture. `v.z` must be positive. */
 		void ViewToScreen(spades::Vector3 v, float &sx, float &sy) const;
 	};

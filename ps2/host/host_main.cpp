@@ -103,7 +103,7 @@ namespace {
 } // namespace
 
 int main(int argc, char **argv) {
-	if (argc != 4 && argc != 5) {
+	if (argc < 4 || argc > 6) {
 		std::fprintf(stderr, "usage: host <map.vxl> <assets.bin> <out-dir> [address of a private "
 		                     "test server]\n");
 		return 2;
@@ -122,6 +122,8 @@ int main(int argc, char **argv) {
 			pixels[i] = palette[sheet.data[i]];
 		s.gfx.SetSheet(pixels, SheetSize, SheetSize);
 	}
+	if (argc == 6)
+		return CheckExtensions(argv[4], assets, s.gfx, s.out) ? 1 : 0;
 	if (argc == 5) {
 		CheckAppOnline(vxl, assets, s.gfx, s.out);
 		CheckOnline(argv[4], assets, s.gfx, s.out);
@@ -216,7 +218,10 @@ int main(int argc, char **argv) {
 	        !s.P().IsAwaitingReloadCompletion(),
 	      "square reloads the rifle");
 	s.Hold(ButtonL2, 0.6f);
+	s.gfx.samples = HostGfx::MaxSamples;
 	s.Save("rifle_aim");
+	s.gfx.samples = 1;
+	Check(s.game->IsZoomed(), "a view through the sights is one");
 
 	const spades::Vector3 place = s.P().GetPosition();
 	s.settings.ChooseGun(1);
@@ -533,8 +538,15 @@ int main(int argc, char **argv) {
 		s.Save("small_map_far");
 		s.Tap(ButtonLeft);
 		Check(settings.smallMap == Settings::SmallMap::Off, "d-pad left changes the small map too");
-		s.Tap(ButtonLeft);
+		s.Hold(ButtonLeft, 0.05f);
 		Check(settings.smallMap == Settings::SmallMap::Near, "and goes round");
+		s.Save("small_map_comes");
+		s.Idle(0.2f);
+		s.Save("small_map_near");
+		s.Hold(ButtonLeft, 0.05f);
+		s.Save("small_map_grows");
+		settings.smallMap = Settings::SmallMap::Near;
+		s.Idle(0.2f);
 		s.audio.log.clear();
 		const auto brightness = [&] {
 			s.Save("flashlight");
@@ -656,6 +668,8 @@ int main(int argc, char **argv) {
 	}
 	Check(drawn, "a minute of random input draws full pictures");
 	Check(s.gfx.missingFaces == 0, "no block is left out for being too close");
+	Check(s.gfx.wrongPairs == 0 && s.gfx.modelFaces > 0, "DMA gets four faces of a model at a time");
+	Check(s.gfx.wrongModels == 0, "VU1 only gets models that the GS can draw as they are");
 
 	// --- a map that leaves hardly any memory -----------------------------------------
 	check::freeMemory = 0;

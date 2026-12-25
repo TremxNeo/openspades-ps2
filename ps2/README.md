@@ -67,6 +67,11 @@ Servers that ask which program this is get the answer OpenSpades, "PlayStation 2
 port". Maps, players, blocks and shots follow the server's rules, as on the
 desktop.
 
+Of the protocol extensions that newer servers offer, this version has Player Limit
+(up to 255 players; without it, some servers only let you watch). The active desktop
+version, [ZeroSpades](https://github.com/siecvi/zerospades), is the reference for
+which extensions there are.
+
 ## Controls
 
 | Button | Action |
@@ -143,6 +148,11 @@ Changed in `Sources/`, nearly always only when `OPENSPADES_PS2` is defined:
 - `Core/Math.cpp`: the random generator has a fixed seed.
 - `Client/Player.cpp`: sets a flag that was read before it was ever set. This one is
   for the desktop version, too.
+- `Client/NetClient.cpp`, `Client/GameProperties.h`, `Client/World.h`, for the desktop
+  version, too: the server's list of extensions is read with its version numbers.
+  Leaving them out took versions for extensions, so a server that offers several
+  never heard that this version supports Player Limit. Players above number 32 are no
+  longer ignored, and there can be 255.
 
 Carried over by hand, because the originals are scripts or need the desktop
 client: how held items move, aim, recoil and reload (`view_weapon.cpp`, from

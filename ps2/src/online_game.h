@@ -8,6 +8,7 @@
 #include <Client/NetClient.h>
 #include <Core/ServerAddress.h>
 
+#include "damage_numbers.h"
 #include "game.h"
 #include "keyboard.h"
 #include "messages.h"
@@ -64,6 +65,7 @@ namespace ps2 {
 		void PlayerSentChatMessage(spades::client::Player &, bool global,
 		                           const std::string &) override;
 		void ServerSentMessage(const std::string &) override;
+		void PlayerDamaged(spades::client::Player &, int amount) override;
 		void PlayerCapturedIntel(spades::client::Player &) override;
 		void PlayerPickedIntel(spades::client::Player &) override;
 		void PlayerDropIntel(spades::client::Player &) override;
@@ -82,6 +84,7 @@ namespace ps2 {
 		float time = 0.f;
 
 		Messages messages;
+		DamageNumbers damageNumbers;
 		TeamScreen teamScreen;
 		Keyboard keyboard;
 		bool scoresOpen = false;

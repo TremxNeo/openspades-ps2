@@ -64,7 +64,7 @@ namespace spades {
 			ApplyBlockActions();
 
 			for (const auto &player : players)
-				if (player)
+				if (player && !player->IsSpectator())
 					player->Update(dt);
 
 			while (!blockRegenerationQueue.empty()) {
@@ -265,6 +265,10 @@ namespace spades {
 		}
 
 		void World::CreateBlock(spades::IntVector3 pos, spades::IntVector3 color) {
+			if (pos.x < 0 || pos.y < 0 || pos.z < 0 || pos.x >= map->Width() ||
+			    pos.y >= map->Height() || pos.z >= map->Depth())
+				return;
+
 			auto it = destroyedBlocks.find(CellPos(pos.x, pos.y, pos.z));
 			if (it != destroyedBlocks.end())
 				destroyedBlocks.erase(it);

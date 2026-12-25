@@ -43,6 +43,8 @@ namespace ps2 {
 		/** Drawn by the GS on its own, after the rest. */
 		bool glow = true, lensFlare = true, motionBlur = false;
 		bool showSpeed = true;
+		/** Online, how much one's hits have hurt others. */
+		bool damageNumbers = true;
 
 		enum class SmallMap { Near, Far, Off };
 		SmallMap smallMap = SmallMap::Near;

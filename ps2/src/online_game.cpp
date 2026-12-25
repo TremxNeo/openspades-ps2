@@ -147,6 +147,7 @@ namespace ps2 {
 		std::unique_ptr<World> owned(newWorld);
 		ReplaceWorld(std::move(owned));
 		messages.Clear();
+		damageNumbers.Clear();
 		teamScreen.Close();
 		keyboard.Close();
 		scoresOpen = false;
@@ -297,6 +298,8 @@ namespace ps2 {
 		joinWait = std::max(joinWait - dt, 0.f);
 		gunWait = std::max(gunWait - dt, 0.f);
 		messages.Update(dt);
+		hudState.chatShown = messages.IsChatShown();
+		damageNumbers.Update(dt);
 		hudState.hitMarker = std::max(hudState.hitMarker - dt * 4.f, 0.f);
 
 		// The same steps as on the server, or players would not be where it thinks they
@@ -366,8 +369,9 @@ namespace ps2 {
 		if (scoresOpen) {
 			DrawScores(gfx, *world, messages, net->GetPing(), wide);
 		} else if (!mapScreen.IsOpen()) {
-			hudState.wide = wide;
-			messages.Draw(gfx, wide, Hud::BelowMinimap(hudState));
+			if (settings.damageNumbers && IsPlaying())
+				damageNumbers.Draw(gfx, shownFrom, wide);
+			messages.Draw(gfx, wide, hud->BelowMinimap());
 		}
 		if (teamScreen.IsOpen())
 			teamScreen.Draw(gfx, *world, settings);
@@ -415,6 +419,8 @@ namespace ps2 {
 		if (!IsLocal(by))
 			return;
 		net->SendHit(hurt.GetId(), type);
+		if (type != HitTypeMelee && !net->ServerReportsDamage())
+			damageNumbers.Add(hurt.GetId(), by.GetWeapon().GetDamage(type, 0.f), hitPos);
 		if (type == HitTypeHead && !heard.head) {
 			SoundParam soft;
 			soft.volume = 0.5f;
@@ -483,6 +489,11 @@ namespace ps2 {
 			messages.AddCenter(rest);
 		else
 			messages.AddChat(text);
+	}
+
+	void OnlineGame::PlayerDamaged(Player &p, int amount) {
+		if (!IsLocal(p))
+			damageNumbers.Add(p.GetId(), amount, p.GetEye());
 	}
 
 	void OnlineGame::AnnounceIntel(Player &p, const char *what) {

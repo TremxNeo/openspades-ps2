@@ -100,6 +100,13 @@ namespace ps2 {
 
 	void Atmosphere::SetWater(Style style, float fogDistance, float height) {
 		height = std::max(height, 0.5f);
+		// nobody can see less than that
+		if (style == waterStyle && fogDistance == waterDistance &&
+		    fabsf(height - waterHeight) < waterHeight * 0.02f)
+			return;
+		waterStyle = style;
+		waterDistance = fogDistance;
+		waterHeight = height;
 		for (int step = 0; step < TableSize; step++) {
 			const float t = (step + 0.5f) / Steps;
 			Vector3 seen = MakeVector3(1.f, 1.f, 1.f) - FogDensity(t, style.fog);

@@ -12,6 +12,8 @@ namespace ps2 {
 		/** The GS gets up to this many lines for the 448 of the layout. */
 		constexpr float MostLines = 720.f / ViewH;
 		constexpr float NearClip = 0.02f;
+		/** How far a face can go down from the block where it starts. */
+		constexpr int LargestUp = FaceSize::MostUp - 1;
 
 		/** Two waves, 0 to 15 together. */
 		void MakeWaves(uint8_t (&waves)[BlockScene::NumWaves], float time) {
@@ -35,6 +37,8 @@ namespace ps2 {
 	void WorldView::Prepare(const Camera &cam, float fogDistance, float waveTime) {
 		mesh.Update(spades::MakeVector3(cam.x, cam.y, cam.z), fogDistance);
 		batches.clear();
+		tops.clear();
+		water.clear();
 		scene.cam = cam;
 		scene.atmosphere = atmosphere;
 		if (waveTime >= 0.f)
@@ -44,7 +48,7 @@ namespace ps2 {
 
 		// from blocks to pixels, before the division by the distance
 		const float scaleX = ViewW * 0.5f / cam.tanX, scaleY = ViewH * 0.5f / cam.tanY;
-		const float size = BlockMesh::Size;
+		constexpr float Size = BlockMesh::Size;
 		const spades::Vector3 alongX = {-cam.sinYaw * scaleX, -cam.cosYaw * cam.sinPitch * scaleY,
 		                                cam.cosYaw * cam.cosPitch},
 		                      alongY = {cam.cosYaw * scaleX, -cam.sinYaw * cam.sinPitch * scaleY,
@@ -53,52 +57,99 @@ namespace ps2 {
 		// a little more than the picture, because samples are not taken at the same place
 		constexpr float HalfW = ViewW * 0.5f + 2.f, HalfH = ViewH * 0.5f + 2.f;
 
+		// Each of these is negative on the other side of an edge of the picture. For a chunk,
+		// only its corner that is furthest inside matters, which is always the same one.
+		struct Plane {
+			float x, y, z, most;
+		};
+		const auto makePlane = [&](float right, float down, float ahead, float offset) {
+			Plane p;
+			p.x = alongX.x * right + alongX.y * down + alongX.z * ahead;
+			p.y = alongY.x * right + alongY.y * down + alongY.z * ahead;
+			p.z = alongZ.x * right + alongZ.y * down + alongZ.z * ahead;
+			p.most = offset + std::max(p.x, 0.f) * Size + std::max(p.y, 0.f) * Size;
+			return p;
+		};
+		enum { Left, Right, Behind, Upper, Lower, NumPlanes };
+		const Plane planes[NumPlanes] = {
+		  makePlane(1.f, 0.f, HalfW, 0.f), makePlane(-1.f, 0.f, HalfW, 0.f),
+		  makePlane(0.f, 0.f, 1.f, -NearClip), makePlane(0.f, 1.f, HalfH, 0.f),
+		  makePlane(0.f, -1.f, HalfH, 0.f)};
+		// The same for what `NeedsClipping` says, where the corner that is furthest outside
+		// matters.
+		constexpr float Margin = 1.05f, Limit = GuardBand / Margin;
+		const Plane guards[] = {
+		  makePlane(1.f, 0.f, Limit, 0.f), makePlane(-1.f, 0.f, Limit, 0.f),
+		  makePlane(0.f, 0.f, 1.f, -0.5f * Margin), makePlane(0.f, MostLines, Limit, 0.f),
+		  makePlane(0.f, -MostLines, Limit, 0.f)};
+
+		horizon.Follow(mesh.GetSurface(), cam);
+		const float highestZ = static_cast<float>(mesh.GetHighestZ());
+
 		const int ex = static_cast<int>(floorf(cam.x)) >> 4, ey = static_cast<int>(floorf(cam.y)) >> 4;
+		const float originX = static_cast<float>(ex * BlockMesh::Size) - cam.x,
+		            originY = static_cast<float>(ey * BlockMesh::Size) - cam.y;
 		for (const BlockMesh::Offset &o : mesh.GetOffsets()) {
-			const int cx = ex + o.x, cy = ey + o.y;
-			const float x0 = static_cast<float>(cx * BlockMesh::Size) - cam.x,
-			            y0 = static_cast<float>(cy * BlockMesh::Size) - cam.y;
-			const float x1 = x0 + size, y1 = y0 + size;
+			const float x0 = originX + static_cast<float>(o.x * BlockMesh::Size),
+			            y0 = originY + static_cast<float>(o.y * BlockMesh::Size);
+			const float x1 = x0 + Size, y1 = y0 + Size;
 			const float dx = x0 > 0.f ? x0 : x1 < 0.f ? x1 : 0.f;
 			const float dy = y0 > 0.f ? y0 : y1 < 0.f ? y1 : 0.f;
 			if (dx * dx + dy * dy > fogDistance * fogDistance)
 				continue;
 
-			// Is it beside the picture? First by its whole height, because then nothing
-			// has to be known about it.
-			const BlockMesh::Chunk *chunk = nullptr;
-			float top = 1.e+9f, bottom = -1.e+9f;
-			bool near = false, visible = false;
-			for (int turn = 0; turn < 2; turn++) {
-				const float z0 = (turn ? chunk->top : 0) - cam.z, z1 = 64.f - cam.z;
-				unsigned beside = 0xff;
-				near = false;
-				for (int i = 0; i < 8; i++) {
-					const spades::Vector3 p = alongX * ((i & 1) ? x1 : x0) +
-					                          alongY * ((i & 2) ? y1 : y0) +
-					                          alongZ * ((i & 4) ? z1 : z0);
-					const float w = p.z * HalfW, h = p.z * HalfH;
-					beside &= (p.z < NearClip ? 1U : 0U) | (p.x < -w ? 2U : 0U) |
-					          (p.x > w ? 4U : 0U) | (p.y < -h ? 8U : 0U) | (p.y > h ? 16U : 0U);
-					if (NeedsClipping(p.x, p.y * MostLines, p.z, 1.05f)) {
-						near = true;
-					} else if (turn) {
-						const float row = p.y / p.z;
+			// Which part of it can be in view? This says so for every edge of the picture.
+			float z0 = highestZ, z1 = 64.f;
+			const auto cut = [&](const Plane &p) {
+				const float at = p.x * x0 + p.y * y0 + p.most, up = at + p.z * (z0 - cam.z),
+				            down = at + p.z * (z1 - cam.z);
+				if (up < 0.f && down < 0.f)
+					return false;
+				if (up < 0.f)
+					z0 = cam.z - at / p.z;
+				else if (down < 0.f)
+					z1 = cam.z - at / p.z;
+				return true;
+			};
+			if (!cut(planes[Left]) || !cut(planes[Right]) || !cut(planes[Behind]) ||
+			    !cut(planes[Upper]) || !cut(planes[Lower]))
+				continue;
+			z1 = std::min(z1, horizon.GetHidden(x0, y0, Size));
+			if (z0 >= z1)
+				continue;
+			const BlockMesh::Chunk &chunk = mesh.Get(ex + o.x, ey + o.y);
+			z0 = std::max(z0, static_cast<float>(chunk.top));
+			if (z0 >= z1)
+				continue;
+
+			// A face belongs to where it starts, and can reach down from there.
+			const int from = std::max(static_cast<int>(z0) - LargestUp, 0) / BlockMesh::BandSize,
+			          to = (static_cast<int>(ceilf(z1)) + BlockMesh::BandSize - 1) / BlockMesh::BandSize;
+			constexpr int NumBands = 64 / BlockMesh::BandSize;
+			const float highest = static_cast<float>(from * BlockMesh::BandSize) - cam.z,
+			            lowest = static_cast<float>(
+			                       std::min(to * BlockMesh::BandSize + LargestUp, 64)) - cam.z;
+
+			bool near = false;
+			for (const Plane &p : guards) {
+				const float least = p.x * x0 + p.y * y0 + p.most - (fabsf(p.x) + fabsf(p.y)) * Size +
+				                    std::min(p.z * highest, p.z * lowest);
+				near |= least < 0.f;
+			}
+			float top = -ViewH, bottom = ViewH;
+			if (!near) {
+				// the rows of the picture that it is in
+				top = 1.e+9f;
+				bottom = -1.e+9f;
+				for (int i = 0; i < 4; i++) {
+					const float x = (i & 1) ? x1 : x0, y = (i & 2) ? y1 : y0;
+					const float down = alongX.y * x + alongY.y * y, ahead = alongX.z * x + alongY.z * y;
+					for (const float z : {highest, lowest}) {
+						const float row = (down + alongZ.y * z) / (ahead + alongZ.z * z);
 						top = std::min(top, row);
 						bottom = std::max(bottom, row);
 					}
 				}
-				visible = !beside;
-				if (!visible)
-					break;
-				if (!turn)
-					chunk = &mesh.Get(cx, cy);
-			}
-			if (!visible)
-				continue;
-			if (near) {
-				top = -ViewH;
-				bottom = ViewH;
 			}
 
 			// Half of the GS's smallest step, at the far end of the chunk. More would make thin
@@ -107,27 +158,30 @@ namespace ps2 {
 			const float spread =
 			  near ? 0.0005f : sqrtf(farX * farX + farY * farY) * 0.03f / scaleX;
 
-			auto add = [&](BlockSide side, bool faced) {
+			const auto add = [&](std::vector<BlockBatch> &list, BlockSide side, bool faced) {
 				const int i = static_cast<int>(side);
-				if (faced && chunk->count[i])
-					batches.push_back({chunk->faces + chunk->first[i], chunk->count[i], side, near, x0,
-					                   y0, spread, top + ViewH * 0.5f, bottom + ViewH * 0.5f});
+				if (!faced || !chunk.count[i])
+					return;
+				// only whole pairs of faces, see `BlockBatch`
+				const int first = chunk.above[i][from] & ~1,
+				          end = to < NumBands
+				                  ? std::min<int>((chunk.above[i][to] + 1) & ~1, chunk.count[i])
+				                  : chunk.count[i];
+				if (first < end)
+					list.push_back({chunk.faces + chunk.first[i] + first, end - first, side, near, x0,
+					                y0, spread, top + ViewH * 0.5f, bottom + ViewH * 0.5f});
 			};
-			add(BlockSide::West, x1 - 1.f > 0.f);
-			add(BlockSide::East, x0 + 1.f < 0.f);
-			add(BlockSide::North, y1 - 1.f > 0.f);
-			add(BlockSide::South, y0 + 1.f < 0.f);
-			add(BlockSide::Bottom, chunk->top + 1.f < cam.z);
-			add(BlockSide::Top, true);
-			add(BlockSide::Water, true);
+			add(batches, BlockSide::West, x1 - 1.f > 0.f);
+			add(batches, BlockSide::East, x0 + 1.f < 0.f);
+			add(batches, BlockSide::North, y1 - 1.f > 0.f);
+			add(batches, BlockSide::South, y0 + 1.f < 0.f);
+			add(batches, BlockSide::Bottom, chunk.top + 1.f < cam.z);
+			// VU1 needs another table for each of these
+			add(tops, BlockSide::Top, true);
+			add(water, BlockSide::Water, true);
 		}
-		// VU1 needs another table for each of these
-		std::stable_sort(batches.begin(), batches.end(), [](const BlockBatch &a, const BlockBatch &b) {
-			auto kind = [](BlockSide s) {
-				return s == BlockSide::Water ? 2 : s == BlockSide::Top ? 1 : 0;
-			};
-			return kind(a.side) < kind(b.side);
-		});
+		batches.insert(batches.end(), tops.begin(), tops.end());
+		batches.insert(batches.end(), water.begin(), water.end());
 		scene.batches = batches.data();
 		scene.count = static_cast<int>(batches.size());
 

@@ -37,7 +37,8 @@ namespace ps2 {
 		 * @param distance is how far one can see.
 		 */
 		void Draw(ModelRenderer &renderer, const Camera &cam, spades::client::World &world,
-		          const SurfaceMap &surface, int hidden, float distance) const;
+		          const SurfaceMap &surface, const Atmosphere &atmosphere, int hidden,
+		          float distance) const;
 
 	private:
 		struct Parts;
@@ -54,8 +55,10 @@ namespace ps2 {
 		std::vector<State> states;
 
 		static Pose GetPose(spades::client::Player &player);
-		void DrawPlayer(ModelRenderer &renderer, spades::client::World &world,
-		                spades::client::Player &player, const Parts &parts) const;
+		/** Calls `draw` with each model, its matrix, and its custom colour. */
+		template <class Fn>
+		void ForEachPart(spades::client::World &world, spades::client::Player &player,
+		                 const Parts &parts, Fn draw) const;
 		void DrawObjects(ModelRenderer &renderer, const Camera &cam, spades::client::World &world,
 		                 const SurfaceMap &surface, float distance) const;
 	};

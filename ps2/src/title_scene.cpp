@@ -38,7 +38,7 @@ namespace ps2 {
 		                                tanf(15.f * static_cast<float>(M_PI) / 180.f),
 		                                settings.IsWide() ? 16.f / 9.f : 4.f / 3.f);
 		view->Prepare(cam, FogDistance, time);
-		gfx.Scene(view->GetScene(), nullptr, 0);
+		gfx.Scene(view->GetScene(), Solids());
 		// out of the dark
 		const float dark = std::max(1.f - time * 0.5f, 0.f);
 		gfx.SetSqueeze(1.f, 0.f);

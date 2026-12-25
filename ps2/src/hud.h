@@ -49,12 +49,15 @@ namespace ps2 {
 			int samples = 1;
 			/** Also for that page: faces of the map, and parts made ready in a second. */
 			int numFaces = 0, numMade = 0;
+			/** Main memory that is left, in KiB. */
+			int freeMemory = 0;
 			bool padConnected = true;
 			bool showSpeed = true;
 			/** The picture is shown on a 16:9 screen. */
 			bool wide = false;
-			Settings::SmallMap smallMap = Settings::SmallMap::Near;
 			bool showHelp = false;
+			/** There is chat where alerts are otherwise. */
+			bool chatShown = false;
 			/** What is said at the start. */
 			const char *hint = "";
 		};
@@ -63,8 +66,8 @@ namespace ps2 {
 
 		void Clear();
 		/** Sends pictures to the graphics chip again, after it lost them. */
-		void RefreshPictures() { minimapX = -1000; }
-		void Update(float dt);
+		void RefreshPictures() { minimapX = Nowhere; }
+		void Update(float dt, Settings::SmallMap smallMap);
 
 		void ShowAlert(const std::string &text, AlertType type, float seconds = 1.5f);
 		/** `direction` points at whatever hurt the player. */
@@ -75,7 +78,7 @@ namespace ps2 {
 		          const MapViewpoint &viewpoint, const State &state);
 
 		/** What the kills are listed below, at the right. */
-		static float BelowMinimap(const State &state);
+		float BelowMinimap() const;
 
 		/** The desktop palette: 8 hues with 8 shades each. */
 		static spades::IntVector3 PaletteColor(int index);
@@ -95,21 +98,26 @@ namespace ps2 {
 		std::vector<HurtItem> hurtItems;
 
 		uint16_t minimap[MinimapSize * MinimapSize] __attribute__((aligned(64)));
-		int minimapX = -1000, minimapY = -1000, minimapStep = 1;
-		float minimapAge = 0.f;
+		enum { Nowhere = -10000 };
+		/** Where its top left corner is, and the next row to look at again. */
+		int minimapX = Nowhere, minimapY = Nowhere, minimapStep = 1, minimapRow = 0;
+		/** How many blocks a pixel is wide, and how much of the window has come in from above. */
+		float minimapScale = 1.f, minimapShown = 1.f;
+
+		/** Reads part of the map. Returns whether anything looks different now. */
+		bool ReadMinimap(int x0, int y0, int width, int height, int step);
+		bool UpdateMinimap(int x0, int y0, int step);
 
 		void DrawHurtFlash(Gfx &gfx, spades::client::Player &player);
 		void DrawHurtRing(Gfx &gfx, spades::client::Player &player);
 		/** Returns what else there is to say about it, or null. */
 		const char *DrawAmmo(Gfx &gfx, spades::client::Player &player);
 		void DrawPalette(Gfx &gfx, int selected, bool choosing);
-		/** Every pixel is `step` blocks wide. */
-		void DrawMinimap(Gfx &gfx, spades::client::World &world, const MapViewpoint &viewpoint,
-		                 int step);
+		void DrawMinimap(Gfx &gfx, spades::client::World &world, const MapViewpoint &viewpoint);
 		void DrawAlive(Gfx &gfx, spades::client::Player &player, const State &state);
 		void DrawDead(Gfx &gfx, const State &state);
 		void DrawHitMarker(Gfx &gfx, const State &state);
-		void DrawAlert(Gfx &gfx);
+		void DrawAlert(Gfx &gfx, const State &state);
 		void DrawHelp(Gfx &gfx, const State &state);
 	};
 
