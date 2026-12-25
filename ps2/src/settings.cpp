@@ -38,6 +38,7 @@ namespace ps2 {
 		  {"join_message", &Settings::joinMessage}, {"card_network", &Settings::cardNetwork},
 		  {"damage_numbers", &Settings::damageNumbers},
 		  {"echo", &Settings::echo},                {"aim_assist", &Settings::aimAssist},
+		  {"clouds", &Settings::clouds},
 		};
 		constexpr Text Texts[] = {
 		  {"name", &Settings::name, Settings::MaxName},

@@ -535,6 +535,7 @@ int main(int argc, char **argv) {
 		s.Save("menu_wide");
 		select(5);
 		for (bool Settings::*effect : {&Settings::sunlight, &Settings::naturalFog, &Settings::waves,
+		                                 &Settings::clouds,
 		                               &Settings::glow, &Settings::lensFlare}) {
 			s.Tap(ButtonRight);
 			Check(!(settings.*effect), "the menu switches an effect off");
@@ -543,7 +544,7 @@ int main(int argc, char **argv) {
 		s.Tap(ButtonRight);
 		Check(settings.motionBlur, "the menu switches motion blur on");
 		s.Save("menu_simple");
-		settings.sunlight = settings.naturalFog = settings.waves = settings.glow =
+		settings.sunlight = settings.naturalFog = settings.waves = settings.clouds = settings.glow =
 		  settings.lensFlare = true;
 		settings.motionBlur = false;
 		s.Tap(ButtonCircle);

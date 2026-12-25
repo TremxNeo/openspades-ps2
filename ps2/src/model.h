@@ -86,7 +86,13 @@ namespace ps2 {
 		 */
 		void AddFaces(const ModelFace *faces, int count, const ModelPlace &place,
 		              const ModelBatch &batch);
-		/** Room to put such faces together. */
+		enum class Seen { Nothing, Part, All };
+		/** How much one sees of a box, in voxels. `All` also means that the GS can draw it. */
+		Seen CheckBox(const ModelPlace &place, const float (&low)[3], const float (&high)[3]) const;
+		/** For such faces. They stay where they are, see `ModelBatch`. */
+		void AddSimple(const ModelFace *faces, int count, const ModelPlace &place,
+		               const ModelBatch &batch);
+		/** Room to put faces together. */
 		static std::vector<ModelFace> scratch[2];
 		/** A flat square facing the viewer. */
 		void AddDot(spades::Vector3 position, float size, uint32_t color);

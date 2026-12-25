@@ -12,7 +12,8 @@ using spades::MakeVector3;
 using spades::Vector3;
 
 namespace ps2 {
-	void LensFlare::Update(float dt, Vector3 eye, const SurfaceMap &surface) {
+	void LensFlare::Update(float dt, Vector3 eye, const SurfaceMap &surface,
+	                       bool hidden) {
 		// the desktop version looks at the depth buffer; a few lines of sight will do
 		static const float offsets[5][2] = {{0.f, 0.f}, {.03f, 0.f}, {-.03f, 0.f}, {0.f, .03f},
 		                                    {0.f, -.03f}};
@@ -24,7 +25,7 @@ namespace ps2 {
 		                                                                          -1.f + offset[1]) *
 		                                                               distance);
 		const float change =
-		  (open[0] + open[1] + open[2] + open[3] + open[4]) * 0.2f - visible;
+		  hidden ? -visible : (open[0] + open[1] + open[2] + open[3] + open[4]) * 0.2f - visible;
 		visible += change * std::min(dt * 12.f, 1.f);
 	}
 

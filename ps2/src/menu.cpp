@@ -36,6 +36,7 @@ namespace ps2 {
 			Sunlight,
 			Fog,
 			Water,
+			Sky,
 			Glow,
 			Flare,
 			Blur,
@@ -58,7 +59,7 @@ namespace ps2 {
 		               Speed, Damage, Walls, Gap, Save}};
 		constexpr Page GraphicsPage = {"GRAPHICS",
 		                               {VideoMode, Shape, Smoothing, Distance, Field, Gap,
-		                                Sunlight, Fog, Water, Glow, Flare, Blur, Gap, Save}};
+		                                Sunlight, Fog, Water, Sky, Glow, Flare, Blur, Gap, Save}};
 		constexpr Page NetworkPage = {"ONLINE", {Name, JoinMessage, Network, Gap, Save}};
 
 		constexpr int MaxPages = 4;
@@ -104,6 +105,7 @@ namespace ps2 {
 				case Sunlight: return "Sun and shade";
 				case Fog: return "Fog";
 				case Water: return "Water";
+				case Sky: return "Clouds";
 				case Glow: return "Glow";
 				case Flare: return "Lens flare";
 				case Blur: return "Motion blur";
@@ -139,6 +141,7 @@ namespace ps2 {
 				case Sunlight: return s.sunlight ? "Shadows" : "Simple";
 				case Fog: return s.naturalFog ? "Natural" : "Simple";
 				case Water: return s.waves ? "Waves" : "Simple";
+				case Sky: return onOff(s.clouds);
 				case Glow: return onOff(s.glow);
 				case Flare: return onOff(s.lensFlare);
 				case Blur: return onOff(s.motionBlur);
@@ -239,6 +242,7 @@ namespace ps2 {
 			case Sunlight: flip(settings.sunlight); break;
 			case Fog: flip(settings.naturalFog); break;
 			case Water: flip(settings.waves); break;
+			case Sky: flip(settings.clouds); break;
 			case Glow: flip(settings.glow); break;
 			case Flare: flip(settings.lensFlare); break;
 			case Blur: flip(settings.motionBlur); break;

@@ -42,6 +42,7 @@ namespace ps2 {
 		int field = 1;
 		/** Things from the desktop version. Without them it is like its software renderer. */
 		bool sunlight = true, naturalFog = true, waves = true;
+		bool clouds = true;
 		/** Drawn by the GS on its own, after the rest. */
 		bool glow = true, lensFlare = true, motionBlur = false;
 		bool showSpeed = true;

@@ -12,7 +12,8 @@ namespace ps2 {
 	/** The sun and what a lens makes of it, after `Sources/Draw/GLLensFlareFilter.cpp`. */
 	class LensFlare {
 	public:
-		void Update(float dt, spades::Vector3 eye, const SurfaceMap &surface);
+		/** `hidden` if a cloud is in front of the sun. */
+		void Update(float dt, spades::Vector3 eye, const SurfaceMap &surface, bool hidden);
 		void Draw(Gfx &gfx, const Camera &cam) const;
 
 	private:

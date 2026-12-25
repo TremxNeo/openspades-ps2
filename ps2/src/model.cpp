@@ -384,6 +384,38 @@ namespace ps2 {
 		batches.push_back(batch);
 	}
 
+	ModelRenderer::Seen ModelRenderer::CheckBox(const ModelPlace &place, const float (&low)[3],
+	                                            const float (&high)[3]) const {
+		// how far the corners can be from the middle, along the axes of the camera
+		Vector3 middle = place.origin, reach = MakeVector3(0, 0, 0);
+		for (int i = 0; i < 3; i++) {
+			middle += place.axes[i] * ((low[i] + high[i]) * .5f);
+			const Vector3 half = place.axes[i] * ((high[i] - low[i]) * .5f);
+			reach += MakeVector3(fabsf(half.x), fabsf(half.y), fabsf(half.z));
+		}
+		const float furthest = middle.z + reach.z, closest = middle.z - reach.z;
+		const float besideX = fabsf(middle.x), besideY = fabsf(middle.y);
+		if (furthest < NearClip || besideX - reach.x > furthest * cam.tanX ||
+		    besideY - reach.y > furthest * cam.tanY)
+			return Seen::Nothing;
+		const float edgeX = cam.tanX * (GuardBand / (ViewW * 0.5f)),
+		            edgeY = cam.tanY * (GuardBand / MostLines / (ViewH * 0.5f));
+		return closest > std::max(+NearClip, depthScale) * 1.02f &&
+		           besideX + reach.x < closest * edgeX && besideY + reach.y < closest * edgeY
+		         ? Seen::All
+		         : Seen::Part;
+	}
+
+	void ModelRenderer::AddSimple(const ModelFace *faces, int count, const ModelPlace &place,
+	                              const ModelBatch &batch) {
+		if (places.empty() || std::memcmp(&places.back(), &place, sizeof(place)))
+			places.push_back(place);
+		batches.push_back(batch);
+		batches.back().faces = faces;
+		batches.back().count = count;
+		batches.back().place = static_cast<uint16_t>(places.size() - 1);
+	}
+
 	void ModelRenderer::AddFaces(const ModelFace *face, int count, const ModelPlace &place,
 	                             const ModelBatch &batch) {
 		static std::vector<ModelFace> simple;

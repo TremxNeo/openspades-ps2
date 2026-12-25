@@ -20,6 +20,7 @@
 #include "audio.h"
 #include "bodies.h"
 #include "camera.h"
+#include "clouds.h"
 #include "controls.h"
 #include "effects.h"
 #include "flashes.h"
@@ -235,6 +236,7 @@ namespace ps2 {
 		bool hidden = false;
 		Model grenadeModel;
 		LensFlare lensFlare;
+		Clouds clouds;
 		Atmosphere atmosphere;
 		/** What `atmosphere` was made for. */
 		Atmosphere::Style style;

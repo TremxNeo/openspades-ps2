@@ -430,6 +430,7 @@ namespace ps2 {
 			audio.Play(noise.sound, noise.place, noise.param);
 		flashlights.Update(dt);
 		flashes.Update(dt);
+		clouds.Update(dt);
 		surface->Update();
 		hud->Update(dt, settings.smallMap);
 		fogWait = std::max(fogWait - dt, 0.f);
@@ -439,7 +440,7 @@ namespace ps2 {
 			const Camera cam = GetCamera();
 			const Vector3 eye = MakeVector3(cam.x, cam.y, cam.z);
 			if (settings.lensFlare)
-				lensFlare.Update(dt, eye, *surface);
+				lensFlare.Update(dt, eye, *surface, settings.clouds && clouds.HidesSun(eye));
 			audio.SetMap(settings.echo ? world->GetMap().GetPointerOrNull() : nullptr);
 			audio.SetListener(eye, MakeVector3(-sinf(yaw), cosf(yaw), 0.f));
 			return;
@@ -448,7 +449,8 @@ namespace ps2 {
 		Player &player = GetPlayer();
 		viewWeapon->Update(dt, player);
 		if (settings.lensFlare)
-			lensFlare.Update(dt, player.GetEye(), *surface);
+			lensFlare.Update(dt, player.GetEye(), *surface,
+			                 settings.clouds && clouds.HidesSun(player.GetEye()));
 		// as in ClientPlayer::Update
 		flashlightTime += dt;
 		const Vector3 lag = player.GetFront() - flashlightFront;
@@ -884,6 +886,8 @@ namespace ps2 {
 		worldView->Prepare(cam, shownDistance, style.water ? world->GetTime() : -1.f);
 
 		ModelRenderer renderer(cam, atmosphere);
+		if (settings.clouds)
+			clouds.Draw(renderer, cam, atmosphere.fogColor);
 		bodies.Draw(renderer, cam, *world, corpses, *surface, atmosphere, local ? local->GetId() : -1,
 		            shownDistance);
 		effects->DrawFalling(renderer, cam);
