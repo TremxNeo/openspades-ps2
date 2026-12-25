@@ -19,13 +19,13 @@ PAK   ?= $(RES)/pak000-Nonfree.pak
 CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
         Core/Math Core/Exception Core/IStream Core/MemoryStream Core/RandomAccessAdaptor \
         Core/VoxelModel \
-        Client/NetClient Client/GameProperties Client/IGameMode Client/CTFGameMode \
+        Client/NetClient Client/PieMenu Client/GameProperties Client/IGameMode Client/CTFGameMode \
         Client/TCGameMode Core/CP437 Core/DeflateStream \
         json/json_reader json/json_value json/json_writer
 ENET := callbacks compress host list packet peer protocol
 PORT := aim_assist app assets atmosphere audio block_mesh bodies camera controls damage_numbers dots effects flashlights game \
         hittest_stub horizon hud keyboard lens_flare map_loader map_screen map_wrapper menu messages \
-        model network offline_game online_game online_screens pace platform_stubs room server_list \
+        model network offline_game online_game online_screens pace pie_menu platform_stubs room server_list \
         settings shadow smoothing surface_map tint title_scene ui view_weapon world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG

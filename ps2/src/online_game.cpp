@@ -23,6 +23,7 @@
 using spades::IntVector3;
 using spades::MakeVector3;
 using spades::Vector3;
+using spades::client::GameMap;
 using spades::client::Grenade;
 using spades::client::NetClient;
 using spades::client::Player;
@@ -101,6 +102,7 @@ namespace ps2 {
 	void OnlineGame::UpdateWithoutWorld(float dt, const MenuInput::Buttons &buttons) {
 		time += dt;
 		unpacked = -1.f;
+		pieMenu.Close();
 		if (Receive() && (buttons.pressed & ButtonCircle))
 			request = Request::Leave;
 	}
@@ -257,6 +259,89 @@ namespace ps2 {
 		              global ? 0 : 1, Phrases, NumPhrases);
 	}
 
+	/** `Client::OpenPieMenu` of ZeroSpades. */
+	void OnlineGame::OpenPieMenu() {
+		using spades::client::PieContext;
+		// without the Teamplay extension, nobody can put a mark on a place
+		const spades::client::PieMenu &menu =
+		  serverPies ? *serverPies : spades::client::BuiltInPieMenu(false);
+		if (menu.pies.empty()) {
+			ShowNotice("This server does not offer a quick menu.", Hud::AlertType::Notice);
+			return;
+		}
+
+		// what the camera looks at is what the words are about
+		Player &player = *GetLocalPlayer();
+		pieAim = spades::client::PieAim();
+		pieAim.origin = MakeVector3(shownFrom.x, shownFrom.y, shownFrom.z);
+		pieAim.direction = MakeVector3(shownFrom.cosYaw * shownFrom.cosPitch,
+		                               shownFrom.sinYaw * shownFrom.cosPitch, shownFrom.sinPitch);
+		const GameMap::RayCastResult ray = world->GetMap()->CastRay2(
+		  pieAim.origin, pieAim.direction, GameMap::DefaultWidth + GameMap::DefaultHeight);
+		auto distance = [&](const Vector3 &p) { return (p - pieAim.origin).GetLength(); };
+		if (ray.hit && !ray.startSolid) {
+			pieAim.block = ray.hitBlock;
+			pieAim.point = ray.hitPos;
+		}
+		pieTarget = -1;
+		const World::WeaponRayCastResult shot =
+		  world->WeaponRayCast(pieAim.origin, pieAim.direction, player.GetId());
+		if (shot.hit && shot.playerId &&
+		    (!pieAim.point || distance(shot.hitPos) < distance(*pieAim.point))) {
+			pieAim.point = shot.hitPos;
+			pieTarget = static_cast<int>(*shot.playerId);
+		}
+
+		PieContext context = pieAim.block ? spades::client::PieContextBlock
+		                                  : spades::client::PieContextSky;
+		pieSpectating = player.IsSpectator();
+		if (pieSpectating)
+			context = spades::client::PieContextSpectator;
+		else if (!player.IsAlive())
+			context = spades::client::PieContextDead;
+		else if (pieTarget >= 0)
+			context = world->GetPlayer(pieTarget)->GetTeamId() == player.GetTeamId()
+			            ? spades::client::PieContextTeammate
+			            : spades::client::PieContextEnemy;
+		std::vector<spades::client::Pie> pies = menu.PiesFor(context);
+		if (!pies.empty())
+			pieMenu.Open(std::move(pies), context);
+	}
+
+	void OnlineGame::TakeInput(float dt, PadState &pad, uint32_t &pressed, bool busy) {
+		// Whoever turns the view quickly may press the stick by accident, so the menu waits
+		// until the stick is back in the middle.
+		const bool tilted = pad.rx * pad.rx + pad.ry * pad.ry > .3f * .3f;
+		Player *const player = GetLocalPlayer();
+		takenButtons &= pad.buttons;
+		stickTaken = stickTaken && tilted;
+		wantsPie = (wantsPie || (pressed & ButtonR3)) && (pad.buttons & ButtonR3);
+		if (busy || !player || player->IsSpectator() != pieSpectating)
+			pieMenu.Close();
+
+		const bool wasOpen = pieMenu.IsOpen();
+		if (wasOpen) {
+			if (const spades::client::PieSlice *const slice = pieMenu.Update(dt, pad, pressed))
+				net->SendChat(ExpandPieText(slice->text, pieTarget, pieAim), slice->global);
+		} else if (wantsPie && !tilted && !busy && player && !(pad.buttons & ButtonDown)) {
+			wantsPie = false;
+			OpenPieMenu();
+			pieZoomed = IsAlive() && player->IsToolWeapon();
+		}
+		if (wasOpen || pieMenu.IsOpen()) {
+			// a gun may stay at the eye, but nothing else goes on
+			pieZoomed = pieZoomed && (pad.buttons & ButtonL2);
+			takenButtons |= pad.buttons & (ButtonL1 | ButtonR1 | ButtonR2 | ButtonCross |
+			                               ButtonCircle | ButtonR3 | (pieZoomed ? 0 : ButtonL2));
+			stickTaken = true;
+		}
+		pad.buttons &= ~takenButtons;
+		pressed &= ~takenButtons;
+		if (stickTaken)
+			pad.rx = pad.ry = 0.f;
+		hudState.middleCovered = pieMenu.IsOpen();
+	}
+
 	void OnlineGame::HandleMenu(Menu::Action action) {
 		switch (action) {
 			case Menu::Action::TeamAndGun:
@@ -377,6 +462,7 @@ namespace ps2 {
 			if (settings.damageNumbers && IsPlaying())
 				damageNumbers.Draw(gfx, shownFrom, wide);
 			messages.Draw(gfx, wide, hud->BelowMinimap());
+			pieMenu.Draw(gfx, wide);
 		}
 		if (teamScreen.IsOpen())
 			teamScreen.Draw(gfx, *world, settings);
@@ -569,6 +655,9 @@ namespace ps2 {
 				WatchNobody();
 		}
 		flashlights.Forget(p.GetId());
+		// somebody else may get this number
+		if (pieTarget == p.GetId())
+			pieMenu.Close();
 		messages.AddChat("Player " + Messages::TeamColored(p.GetName(), p.GetTeamId()) +
 		                 " has left");
 	}

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 
+#include <Client/PieMenu.h>
 #include <Client/World.h>
 #include <Core/Math.h>
 #include <Core/TMPUtils.h>
@@ -45,6 +46,8 @@ namespace spades {
 			virtual void PlayerSwitchedFlashlight(Player &, bool on, bool now) = 0;
 			/** For the player with this number, or for all others if it is 255. */
 			virtual void FlashlightChanged(int playerId, const FlashlightBeam &) = 0;
+			/** The server has one of its own. It is empty if there shall be none. */
+			virtual void PieMenuReceived(PieMenu) = 0;
 			virtual void PlayerCapturedIntel(Player &) = 0;
 			virtual void PlayerPickedIntel(Player &) = 0;
 			virtual void PlayerDropIntel(Player &) = 0;

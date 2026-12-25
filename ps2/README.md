@@ -72,6 +72,9 @@ Of the protocol extensions that newer servers offer, this version has:
 - **Player Limit**: up to 255 players. Without it, some servers only let you watch.
 - **Message Types**: a server can show notices, warnings and errors in a box.
 - **Kick Reason**: the server list says why a server has thrown you out.
+- **Flashlight**: everybody sees who has one switched on, and what it shines on. The server
+  can give each its own colour, width and reach.
+- **Pie Menu**: a server can replace the quick messages with its own.
 - **Damage Markers**: the server says how much a hit has hurt. The number goes up from
   where you have hit. For servers without it, the game shows what the gun should do.
 
@@ -89,7 +92,7 @@ reference for which extensions there are and how they look.
 | L1 / R1 | Previous / next item |
 | Cross / Circle | Jump / crouch |
 | L3 | Sprint, until you stop or use what you hold |
-| R3 | Sneak |
+| R3 | Online: quick messages, see below |
 | Square | Gun: reload. Block: copy the colour you aim at |
 | Triangle | Spade / block |
 | D-pad up | Map |
@@ -100,6 +103,15 @@ reference for which extensions there are and how they look.
 | Select | Offline: the list of buttons, and the time per frame. Online: scores and chat |
 
 While you watch others online, L1 and R1 choose whom.
+
+**Quick messages**: hold R3, point at one with the right stick, and let go of R3. L1 and R1
+turn to the next ring. They go to your team, unless you look at somebody: then it is
+something for that teammate alone, or a taunt that everybody can read. To say nothing, let
+the stick go back to the middle first. On a touch screen, tap R3 instead: the menu stays
+open, Cross says it, and Circle closes it.
+
+The map shows your teammates with their names. Where many are close together, only the
+nearest to you have one.
 
 ## Settings
 
@@ -184,12 +196,19 @@ of them, and its changes are the model for these:
 
 Carried over by hand, because the originals are scripts or need the desktop
 client: how held items move, aim, recoil and reload (`view_weapon.cpp`, from
-`ClientPlayer` and the weapon skins), how players look (`bodies.cpp`), the display
-(`hud.cpp`), chat, scores and the choice of a team (`messages.cpp`,
+`ClientPlayer` and the weapon skins), how players look, with one's own body below the
+camera (`bodies.cpp`), the display (`hud.cpp`), chat, scores and the choice of a team (`messages.cpp`,
 `online_screens.cpp`), the main menu and the server list (`app.cpp`,
 `server_list.cpp`), and block fragments, smoke and falling blocks (`effects.cpp`).
 
-The numbers for hits (`damage_numbers.cpp`) look like those of ZeroSpades.
+From [ZeroSpades](https://github.com/siecvi/zerospades), which is under the same licence:
+
+- The pie menu with its rings and messages, Copyright (c) 2026 Francois ND
+  (`Sources/Client/PieMenu.*` nearly as it is, `pie_menu.cpp` for a controller).
+- How weapons swing, kick and are reloaded (`view_weapon.cpp`), after PTrooper's
+  animations, and most movements of other players (`bodies.cpp`).
+- The items and the health bar (`hud.cpp`) with their pictures
+  (`Resources/Gfx/Hotbar/`), and the numbers for hits (`damage_numbers.cpp`).
 
 Written for the PS2, in `ps2/src/`:
 
@@ -200,6 +219,11 @@ Written for the PS2, in `ps2/src/`:
   Neighbouring blocks of the same colour share a face, except close to the eye.
 - `horizon.cpp`: leaves out what is behind hills and walls. It goes outwards from the
   eye in 64 directions and remembers how high the ground hides everything behind it.
+- `dots.cpp`: up to 1024 pieces of broken blocks. The vector unit VU0 moves them, works
+  out where they are in the picture and mixes their colour with the fog, with four
+  numbers at a time.
+- `flashlights.cpp`: the flashlights of others. Rays in a cone find what they shine on, and
+  the graphics chip adds the light to what is drawn there already.
 - `aim_assist.cpp`: how close the crosshair is to an enemy that one can see. What it does
   is in `Controls::Look`: the stick turns the view more slowly.
 - `pace.cpp`: an emulator that cannot keep up runs in slow motion, together with the

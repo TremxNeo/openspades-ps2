@@ -98,6 +98,7 @@ namespace spades {
 				PacketTypeVersionSend = 34,     // C2S
 				PacketTypeExtensionInfo = 60,
 				PacketTypeDamageMarker = 96, // S2C
+				PacketTypePieMenu = 113,     // S2C
 				PacketTypeFlashlight = 114,  // S2C2P
 			};
 
@@ -800,6 +801,7 @@ namespace spades {
 					if (stmp::optional<Player &> p = GetPlayerOrNull(pId))
 						client->PlayerDamaged(*p, amount);
 				} break;
+				case PacketTypePieMenu: HandlePieMenuPacket(reader); break;
 				case PacketTypeFlashlight: HandleFlashlightPacket(reader); break;
 #endif
 				case PacketTypePositionData: {
@@ -1814,6 +1816,25 @@ namespace spades {
 		}
 
 #ifdef OPENSPADES_PS2
+		void NetClient::HandlePieMenuPacket(NetPacketReader &reader) {
+			SPADES_MARK_FUNCTION();
+			const std::size_t length = reader.GetData().size();
+			// the second byte says what it is, and there is only a whole menu so far
+			if (!HasExtension(ExtensionTypePieMenu) || length < 2 || reader.ReadByte() != 0)
+				return;
+			// memory is scarce, and this is 200 times what a player can read
+			if (length > 0x10000) {
+				SPLog("Refused a pie menu of %d bytes", static_cast<int>(length));
+				return;
+			}
+			std::string error;
+			stmp::optional<PieMenu> menu = ParsePieMenu(reader.ReadRemainingData(), error);
+			if (menu)
+				client->PieMenuReceived(std::move(*menu));
+			else
+				SPLog("Refused a pie menu: %s", error.c_str());
+		}
+
 		void NetClient::HandleFlashlightPacket(NetPacketReader &reader) {
 			SPADES_MARK_FUNCTION();
 			const std::size_t length = reader.GetData().size();

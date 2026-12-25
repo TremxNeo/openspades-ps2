@@ -131,6 +131,7 @@ int main(int argc, char **argv) {
 		return failures ? 1 : 0;
 	}
 	CheckNetwork();
+	CheckPieMenu();
 	CheckWorld(vxl, s.gfx, s.out);
 	CheckApp(vxl, assets, s.gfx, s.out);
 

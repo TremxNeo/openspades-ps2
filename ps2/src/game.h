@@ -144,6 +144,11 @@ namespace ps2 {
 		 */
 		virtual bool UpdateScreens(float, const MenuInput::Buttons &) { return false; }
 		virtual void DrawScreens(Gfx &) {}
+		/**
+		 * May take buttons and sticks away before the player gets them. `busy` if another
+		 * screen has them now.
+		 */
+		virtual void TakeInput(float, PadState &, uint32_t & /* pressed */, bool /* busy */) {}
 		virtual void HandleMenu(Menu::Action) = 0;
 		/** Of a dead player or a spectator, unless a screen is open. */
 		virtual void HandleWaiting(uint32_t pressed) = 0;

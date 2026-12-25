@@ -32,6 +32,8 @@ namespace ps2 {
 		constexpr float MarginX = 28.f, MarginY = 22.f;
 		constexpr float Right = ViewW - MarginX, Bottom = ViewH - MarginY;
 		constexpr float LineHeight = TextHeight - 3;
+		/** `cg_hudHotbarY` */
+		constexpr float ItemsTop = ViewH * .64f;
 
 		/** A colour that pictures are multiplied by. */
 		uint32_t Tint(float r, float g, float b, float a = 1.f) {
@@ -79,7 +81,9 @@ namespace ps2 {
 
 	void Hud::Clear() {
 		hurtItems.clear();
-		hurtTime = -10.f;
+		hurtTime = damageTime = itemsUntil = -10.f;
+		health = 100;
+		item = -1;
 	}
 
 	void Hud::Update(float dt, Settings::SmallMap smallMap) {
@@ -162,13 +166,8 @@ namespace ps2 {
 		}
 
 		alignLeft();
-		if (player) {
-			const int health = player->GetHealth();
-			DrawNumber(gfx, MarginX, Bottom - DigitHeight, health, false,
-			           health == 0    ? Tint(1.f, .3f, .3f)
-			           : health <= 50 ? Tint(1.f, 1.f, .3f)
-			                          : White);
-		}
+		if (player)
+			DrawHealth(gfx, player->GetHealth());
 
 		char text[32];
 		if (state.showSpeed) {
@@ -198,12 +197,12 @@ namespace ps2 {
 
 		// the weapon's own sights take over while aiming
 		const float sight = player.IsToolWeapon() ? 1.f - state.aimDownState * 1.6f : 1.f;
-		if (sight > 0.f)
+		if (sight > 0.f && !state.middleCovered)
 			DrawImage(gfx, SightRect, (ViewW - SightRect.w) * 0.5f, (ViewH - SightRect.h) * 0.5f,
 			          SightRect.w, SightRect.h, Tint(1.f, 1.f, 1.f, sight));
 		if (state.hitMarker > 0.f)
 			DrawHitMarker(gfx, state);
-		if (!state.aimedAt.empty())
+		if (!state.aimedAt.empty() && !state.middleCovered)
 			DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.5f + 18.f, state.aimedAt.c_str(), White);
 
 		gfx.SetSqueeze(squeeze, ViewW);
@@ -211,8 +210,80 @@ namespace ps2 {
 		if (player.GetTool() == Player::ToolBlock)
 			DrawPalette(gfx, state.paletteIndex, state.choosingColor);
 		gfx.SetSqueeze(squeeze, ViewW * 0.5f);
+		if (state.middleCovered)
+			return;
+		DrawItems(gfx, player, state);
 		if (message)
-			DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 2.f / 3.f, message, White);
+			DrawTextCentered(gfx, ViewW * 0.5f, ItemsTop + 26.f, message, White);
+	}
+
+	void Hud::DrawHealth(Gfx &gfx, int newHealth) {
+		if (newHealth < health) {
+			damageTime = time;
+			damage = health - newHealth;
+		} else if (newHealth > health) {
+			damageTime = -10.f;
+		}
+		health = newHealth;
+
+		constexpr float BarWidth = 48.f, BarHeight = 5.f;
+		const float since = time - damageTime, part = std::min(health / 100.f, 1.f);
+		// the number runs down, and what is gone stays on the bar for a moment
+		const float recent = std::max(1.f - since / .25f, 0.f);
+		const float lost = std::max(0.f, std::min(1.f - (since - .4f) / .3f, 1.f));
+		const float less = 1.f - .7f * (1.f - part);
+		DrawNumber(gfx, MarginX, Bottom - DigitHeight - BarHeight - 5.f,
+		           health + static_cast<int>(damage * recent), false, Tint(1.f, less, less));
+
+		const float left = MarginX, top = Bottom - BarHeight, width = floorf(BarWidth * part);
+		gfx.Rect(left - 1.f, top - 1.f, BarWidth + 2.f, BarHeight + 2.f, RGBA(0, 0, 0, 64));
+		if (lost > 0.f) {
+			const float more = std::min(ceilf(BarWidth * damage / 100.f), BarWidth - width);
+			gfx.Rect(left + width, top, more, BarHeight,
+			         RGBA(255, static_cast<uint32_t>(80.f + 175.f * recent),
+			              static_cast<uint32_t>(80.f + 175.f * recent),
+			              static_cast<uint32_t>(lost * 90.f)));
+		}
+		const uint32_t rest = static_cast<uint32_t>(255.f * (less + (1.f - less) * recent));
+		gfx.Rect(left, top, width, BarHeight, RGBA(255, rest, rest));
+	}
+
+	void Hud::DrawItems(Gfx &gfx, Player &player, const State &state) {
+		if (player.GetTool() != item) {
+			itemTime = item < 0 ? -10.f : time;
+			item = player.GetTool();
+		}
+		// a little longer than ZeroSpades: without number keys, one goes through all of them
+		constexpr float Longer = .5f, FadeTime = .2f;
+		if (state.showItems)
+			itemsUntil = time + Longer;
+		const float shown = std::min((itemsUntil - time) / FadeTime, 1.f);
+		if (shown <= 0.f)
+			return;
+
+		const SheetRect *const gun = player.GetWeaponType() == SMG_WEAPON       ? &SmgIconRect
+		                             : player.GetWeaponType() == SHOTGUN_WEAPON ? &ShotgunIconRect
+		                                                                        : &RifleIconRect;
+		const SheetRect *const icons[4] = {&SpadeIconRect, &BlockIconRect, gun, &GrenadeIconRect};
+		constexpr float Height = 20.f, Spacing = 12.f;
+		float x = Spacing;
+		for (int i = 0; i < 4; i++)
+			if (player.IsToolSelectable(static_cast<Player::ToolType>(i)))
+				x -= icons[i]->w + Spacing;
+		x = floorf(ViewW * 0.5f + x * 0.5f);
+		for (int i = 0; i < 4; i++) {
+			if (!player.IsToolSelectable(static_cast<Player::ToolType>(i)))
+				continue;
+			const SheetRect &icon = *icons[i];
+			float y = ItemsTop + (Height - icon.h) * 0.5f, opacity = shown;
+			if (i == item)
+				y -= floorf(Height * .5f * std::min((time - itemTime) * 10.f, 1.f));
+			else
+				opacity *= .35f;
+			DrawImage(gfx, icon, x + 1.f, y + 1.f, icon.w, icon.h, Tint(0.f, 0.f, 0.f, opacity));
+			DrawImage(gfx, icon, x, y, icon.w, icon.h, Tint(1.f, 1.f, 1.f, opacity));
+			x += icon.w + Spacing;
+		}
 	}
 
 	/** `HitFeedback.png` is a cross without its middle. */
@@ -536,6 +607,7 @@ namespace ps2 {
 		  {"Cross", "Jump"},
 		  {"Circle", "Crouch"},
 		  {"L3", "Sprint"},
+		  {"R3", "Quick messages, online"},
 		  {"Square", "Reload, or copy a block's colour"},
 		  {"Triangle", "Spade / block"},
 		  {"D-pad up", "Map"},

@@ -176,20 +176,18 @@ class Sheet:
 
     def __init__(self):
         self.image = Image.new("RGBA", (SHEET_SIZE, SHEET_SIZE), (255, 255, 255, 0))
-        self.x = self.y = self.row = 0
+        # for each column, the first line below everything that is in it
+        self.filled = [0] * SHEET_SIZE
 
     def add(self, picture):
         # a clear pixel all around, because the GS filters across the border
         w, h = picture.size
-        if self.x + w + 2 > SHEET_SIZE:
-            self.x, self.y, self.row = 0, self.y + self.row, 0
-        if self.y + h + 2 > SHEET_SIZE:
+        y, x = min((max(self.filled[x:x + w + 2]), x) for x in range(SHEET_SIZE - w - 1))
+        if y + h + 2 > SHEET_SIZE:
             raise SystemExit("the picture sheet is full")
-        at = (self.x + 1, self.y + 1)
-        self.image.paste(picture, at)
-        self.x += w + 2
-        self.row = max(self.row, h + 2)
-        return (*at, w, h)
+        self.filled[x:x + w + 2] = [y + h + 2] * (w + 2)
+        self.image.paste(picture, (x + 1, y + 1))
+        return x + 1, y + 1, w, h
 
     def pack(self):
         """8-bit indices, then a 256 colour table with alpha 0..0x80."""
@@ -296,6 +294,14 @@ def make_sheet(sources):
         level = numpy.maximum(level - 32, 0) * 255 / 223
         flare = numpy.dstack([color, level]).round().astype(numpy.uint8)
         rect(name, sheet.add(Image.fromarray(flare, "RGBA")))
+    # what one can hold; from ZeroSpades
+    for name in ("Spade", "Block", "Rifle", "SMG", "Shotgun", "Grenade"):
+        icon, _ = crop(sources.image(f"Gfx/Hotbar/{name}.png"))
+        rect(f"{name.capitalize()}IconRect", sheet.add(icon))
+    # across a line, so that it has soft edges
+    line = Image.new("RGBA", (4, 4), (255, 255, 255, 0))
+    line.paste((255, 255, 255, 255), (0, 1, 4, 3))
+    rect("LineRect", sheet.add(line))
     # somewhere fully white, for plain shapes
     rect("WhiteRect", sheet.add(Image.new("RGBA", (4, 4), (255, 255, 255, 255))))
     rect("BaseRect", sheet.add(sources.image("Gfx/Map/CommandPost.png")))
@@ -357,7 +363,7 @@ def main():
         f.write("\n".join(lines))
 
     print(f"assets: {len(blobs)} files, sounds {sounds // 1024} KiB, "
-          f"sheet filled to line {sheet.y + sheet.row}")
+          f"sheet filled to line {max(sheet.filled)}")
 
 
 if __name__ == "__main__":

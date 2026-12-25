@@ -104,7 +104,7 @@ namespace ps2 {
 		input.crouch = crouching;
 		const spades::Vector3 v = player.GetVelocity();
 		input.sprint = sprinting && sqrtf(v.x * v.x + v.y * v.y) >= 0.1f;
-		input.sneak = !sprinting && (walking || (pad.buttons & ButtonR3));
+		input.sneak = !sprinting && walking;
 		return input;
 	}
 } // namespace ps2

@@ -1,9 +1,12 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 #include "map_screen.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <malloc.h>
 #include <new>
+#include <vector>
 
 #include "ui.h"
 
@@ -23,6 +26,60 @@ namespace ps2 {
 					for (int x = half; x < half + PictureWidth; x++)
 						*out++ = (row[SurfaceMap::IndexX(x)] & SurfaceMap::ColorMask) | 0x80000000U;
 				}
+		}
+
+		/**
+		 * The names of those who are marked (`cg_minimapPlayerNames`). The nearest come first;
+		 * where there is no room left for a name, it would only make others unreadable.
+		 */
+		void DrawNames(Gfx &gfx, spades::client::World &world, const MapViewpoint &viewpoint) {
+			struct Name {
+				float distance, x, y;
+				spades::client::Player *player;
+			};
+			std::vector<Name> names;
+			for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
+				auto p = world.GetPlayer(static_cast<unsigned int>(i));
+				if (!p || !p->IsAlive() || p->IsSpectator() || p->GetId() == viewpoint.player ||
+				    (viewpoint.team < 2 && p->GetTeamId() != viewpoint.team))
+					continue;
+				const spades::Vector3 at = p->GetPosition();
+				if (at.x < 0.f || at.y < 0.f || at.x > MapSize || at.y > MapSize)
+					continue;
+				const float dx = at.x - viewpoint.position.x, dy = at.y - viewpoint.position.y;
+				names.push_back({dx * dx + dy * dy, Left + at.x * (Width / MapSize),
+				                 Top + at.y * (Height / MapSize), &*p});
+			}
+			std::sort(names.begin(), names.end(),
+			          [](const Name &a, const Name &b) { return a.distance < b.distance; });
+
+			struct Box {
+				float x, y, w;
+			};
+			// the letters are this high, and begin this far below the top of their pictures
+			constexpr float High = 13.f, Above = 3.f, Icon = 7.f;
+			std::vector<Box> taken;
+			for (const Name &name : names) {
+				const std::string text = FitText(PlainText(name.player->GetName()), 110.f);
+				const float w = TextWidth(text.c_str());
+				const Box places[] = {{name.x - w * .5f, name.y - Icon - High, w},
+				                      {name.x - w * .5f, name.y + Icon, w},
+				                      {name.x + Icon + 2.f, name.y - High * .5f, w},
+				                      {name.x - Icon - 2.f - w, name.y - High * .5f, w}};
+				for (const Box &place : places) {
+					if (place.x < Left || place.x + w > Left + Width || place.y < Top ||
+					    place.y + High > Top + Height ||
+					    std::any_of(taken.begin(), taken.end(), [&](const Box &other) {
+						    return place.x < other.x + other.w + 4.f && other.x < place.x + w + 4.f &&
+						           fabsf(place.y - other.y) < High;
+					    }))
+						continue;
+					taken.push_back(place);
+					DrawText(gfx, place.x + 1.f, place.y - Above + 1.f, text.c_str(), RGBA(0, 0, 0, 96));
+					DrawText(gfx, place.x, place.y - Above, text.c_str(), RGBA(128, 128, 128, 112));
+					break;
+				}
+			}
 		}
 	} // namespace
 
@@ -70,6 +127,7 @@ namespace ps2 {
 		}
 		DrawMapIcons(gfx, world, viewpoint, 0.f, 0.f, Left, Top, Width / MapSize, Height / MapSize,
 		             Width, Height);
+		DrawNames(gfx, world, viewpoint);
 
 		static const char *const smallMap[] = {"near", "far", "off"};
 		const float x = Left + Width + 18.f;

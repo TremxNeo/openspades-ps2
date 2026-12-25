@@ -390,13 +390,16 @@ namespace ps2 {
 			busy = busy || menu.IsOpen() || mapScreen.IsOpen();
 		}
 
+		PadState given = busy ? PadState() : pad;
+		uint32_t givenPressed = busy ? 0 : pressed;
+		TakeInput(dt, given, givenPressed, busy);
 		if (IsAlive()) {
-			HandleInput(dt, busy ? PadState() : pad, busy ? 0 : pressed);
+			HandleInput(dt, given, givenPressed);
 		} else {
-			MoveCamera(dt, busy ? PadState() : pad);
+			MoveCamera(dt, given);
 			deadTime += dt;
 			if (!busy)
-				HandleWaiting(pressed);
+				HandleWaiting(givenPressed);
 		}
 
 		Vector3 front = MakeVector3(1, 0, 0);
@@ -864,6 +867,10 @@ namespace ps2 {
 		hudState.showSpeed = settings.showSpeed;
 		hudState.wide = settings.IsWide();
 		hudState.nextGun = Settings::GunNames[settings.nextGun];
+		hudState.showItems =
+		  local && (viewWeapon->IsChangingTool(*local) ||
+		            (local->IsToolWeapon() && (local->GetWeapon().IsReloading() ||
+		                                       local->IsAwaitingReloadCompletion())));
 		hud->Draw(gfx, *world, IsPlaying() ? GetLocalPlayer() : nullptr, GetViewpoint(), hudState);
 		DrawScreens(gfx);
 		menu.Draw(gfx, settings);
@@ -878,6 +885,7 @@ namespace ps2 {
 		            ? shown->GetFront2D()
 		            : MakeVector3(cosf(yaw), sinf(yaw), 0.f);
 		v.color = shown ? shown->GetColor() : IntVector3::Make(200, 200, 200);
+		v.player = shown ? shown->GetId() : -1;
 		return v;
 	}
 } // namespace ps2

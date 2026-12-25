@@ -216,6 +216,26 @@ int CheckOnline(const char *address, const Assets &assets, HostGfx &gfx, const s
 	tap(b, ButtonCircle);
 	save(a, "online_chat");
 
+	aim(b, [&] { return seen(b, a).GetEye(); }, 4.f);
+	a.audio.log.clear();
+	save(b, "online_aiming"); // the menu is about what the last picture showed
+	b.pad.buttons = ButtonR3;
+	idle(0.2f);
+	b.pad.rx = 0.9f;
+	idle(0.2f);
+	save(b, "online_pie");
+	const float turned = b.P().GetFront().x;
+	b.pad.buttons = 0;
+	idle(0.2f);
+	Check(std::fabs(b.P().GetFront().x - turned) < 1e-4f, "the stick was for the menu");
+	b.pad.rx = 0.f;
+	idle(0.4f);
+	Check(a.audio.Has(SoundId::Chat), "and so an enemy gets to hear something");
+	b.pad.rx = 0.9f;
+	idle(0.2f);
+	b.pad = PadState();
+	Check(std::fabs(b.P().GetFront().x - turned) > 1e-2f, "after that, it turns the view again");
+
 	// --- fight -------------------------------------------------------------------------------
 	for (int i = 0; i < 4 && a.P().GetTool() != Player::ToolWeapon; i++)
 		tap(a, ButtonR1);
@@ -371,6 +391,13 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 	      "the server turns the player, but not to nowhere");
 	wait(0.3f, [] { return false; });
 	save("online_numbers");
+	// work/test-tools/exttest.py writes down what arrives
+	a.pad.buttons = ButtonR3;
+	wait(0.2f, [] { return false; });
+	a.pad.ry = -1.f;
+	wait(0.2f, [] { return false; });
+	save("online_server_pie");
+	a.pad = PadState();
 	Check(count(a) == 1 &&
 	        a.game->GetFlashlights().GetBeam(b.P().GetId()).color[0] == 80 &&
 	        a.game->GetFlashlights().GetBeam(a.P().GetId()).color[2] == 255,
@@ -378,7 +405,11 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 	Check(a.IsIn() && a.P().IsAlive(), "nothing that a careless server sends ends the game");
 	wait(1.f, [] { return false; });
 	save("online_warning");
-	wait(1.f, [] { return false; });
+	a.pad.buttons = ButtonR3;
+	wait(0.2f, [] { return false; });
+	a.pad = PadState();
+	save("online_no_pie");
+	wait(0.6f, [] { return false; });
 	save("online_error");
 	wait(5.f, [&] { return !a.game->HasWorld(); });
 	std::printf("     %s\n", a.game->GetEndReason().c_str());

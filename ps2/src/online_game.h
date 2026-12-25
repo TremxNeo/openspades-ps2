@@ -14,6 +14,7 @@
 #include "messages.h"
 #include "net_events.h"
 #include "online_screens.h"
+#include "pie_menu.h"
 
 namespace ps2 {
 	/** A match on a server, which decides what happens. */
@@ -34,6 +35,7 @@ namespace ps2 {
 		void DrawWithoutWorld(Gfx &) override;
 		bool UpdateScreens(float dt, const MenuInput::Buttons &) override;
 		void DrawScreens(Gfx &) override;
+		void TakeInput(float dt, PadState &, uint32_t &pressed, bool busy) override;
 		void HandleMenu(Menu::Action) override;
 		void HandleWaiting(uint32_t pressed) override;
 		void SelectPressed() override { scoresOpen = true; }
@@ -69,6 +71,7 @@ namespace ps2 {
 		void PlayerDamaged(spades::client::Player &, int amount) override;
 		void PlayerSwitchedFlashlight(spades::client::Player &, bool on, bool now) override;
 		void FlashlightChanged(int playerId, const spades::client::FlashlightBeam &) override;
+		void PieMenuReceived(spades::client::PieMenu menu) override { serverPies = std::move(menu); }
 		void PlayerCapturedIntel(spades::client::Player &) override;
 		void PlayerPickedIntel(spades::client::Player &) override;
 		void PlayerDropIntel(spades::client::Player &) override;
@@ -91,6 +94,22 @@ namespace ps2 {
 		TeamScreen teamScreen;
 		Keyboard keyboard;
 		bool scoresOpen = false;
+
+		PieMenuView pieMenu;
+		/** What the server offers instead of our own, and it may offer nothing. */
+		stmp::optional<spades::client::PieMenu> serverPies;
+		/** Where the player looked when the menu was opened, and at whom, or -1. */
+		spades::client::PieAim pieAim;
+		int pieTarget = -1;
+		bool pieSpectating = false;
+		/** R3 is held, but the right stick still turns the view. */
+		bool wantsPie = false;
+		/** The player was aiming with a gun, and still is. */
+		bool pieZoomed = false;
+		/** These were for the menu. They have to be let go before they are for the player. */
+		uint32_t takenButtons = 0;
+		bool stickTaken = false;
+
 		/** Seconds until the player can ask for a team again. */
 		float joinWait = 0.f;
 		int chosenTeam;
@@ -114,6 +133,7 @@ namespace ps2 {
 		void End(const std::string &reason);
 		void Join();
 		void OpenChat(bool global);
+		void OpenPieMenu();
 		/** Tells everybody, and if `important`, in the middle as well. */
 		void Announce(const std::string &chat, const std::string &center);
 		std::string NameOf(spades::client::Player &);

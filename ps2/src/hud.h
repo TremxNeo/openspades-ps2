@@ -19,11 +19,14 @@ namespace ps2 {
 		spades::IntVector3 color;
 		/** 2 and above sees everybody. */
 		int team;
+		/** Whose eyes these are, or -1. */
+		int player;
 	};
 
 	/**
 	 * The on-screen display: `client::Client`'s in-game HUD (`Client_Draw.cpp`,
-	 * `MapView.cpp`, `PaletteView.cpp`, `HurtRingView.cpp`), laid out for a TV.
+	 * `MapView.cpp`, `PaletteView.cpp`, `HurtRingView.cpp`), laid out for a TV. The items
+	 * and the health bar are those of ZeroSpades.
 	 */
 	class Hud {
 	public:
@@ -39,6 +42,10 @@ namespace ps2 {
 			const char *nextGun = "";
 			/** Other players: whom one aims at, and whom a spectator watches. */
 			std::string aimedAt, watched;
+			/** There is something else in the middle of the picture. */
+			bool middleCovered = false;
+			/** Another item is on its way into the player's hands, or the gun is reloaded. */
+			bool showItems = false;
 			/** Goes from 1 to 0 after a hit. */
 			float hitMarker = 0.f;
 			bool hitFriend = false;
@@ -96,6 +103,12 @@ namespace ps2 {
 		float alertAppearTime = -10.f, alertDisappearTime = -10.f;
 		float hurtTime = -10.f;
 		std::vector<HurtItem> hurtItems;
+		/** What the player had in the last picture, how much went with the last hit, and when. */
+		int health = 100, damage = 0;
+		float damageTime = -10.f;
+		/** The item in the last picture, when it was chosen, and until when they are shown. */
+		int item = -1;
+		float itemTime = -10.f, itemsUntil = -10.f;
 
 		uint16_t minimap[MinimapSize * MinimapSize] __attribute__((aligned(64)));
 		enum { Nowhere = -10000 };
@@ -112,6 +125,8 @@ namespace ps2 {
 		void DrawHurtRing(Gfx &gfx, spades::client::Player &player);
 		/** Returns what else there is to say about it, or null. */
 		const char *DrawAmmo(Gfx &gfx, spades::client::Player &player);
+		void DrawHealth(Gfx &gfx, int newHealth);
+		void DrawItems(Gfx &gfx, spades::client::Player &player, const State &state);
 		void DrawPalette(Gfx &gfx, int selected, bool choosing);
 		void DrawMinimap(Gfx &gfx, spades::client::World &world, const MapViewpoint &viewpoint);
 		void DrawAlive(Gfx &gfx, spades::client::Player &player, const State &state);
