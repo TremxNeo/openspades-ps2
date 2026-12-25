@@ -9,6 +9,7 @@
 
 #include "assets.h"
 #include "camera.h"
+#include "corpse.h"
 #include "model.h"
 #include "surface_map.h"
 
@@ -26,9 +27,6 @@ namespace ps2 {
 		void WeaponFired(spades::client::Player &player);
 		/** How much a player sprints, 0 to 1. */
 		float GetSprintState(spades::client::Player &player) const;
-		/** Where the body of a dead player lies. */
-		static spades::Vector3 GetGrave(spades::client::World &world,
-		                                spades::client::Player &player);
 		/** Where the barrel ends. */
 		spades::Vector3 GetMuzzle(spades::client::Player &player) const;
 
@@ -38,8 +36,8 @@ namespace ps2 {
 		 * @param distance is how far one can see.
 		 */
 		void Draw(ModelRenderer &renderer, const Camera &cam, spades::client::World &world,
-		          const SurfaceMap &surface, const Atmosphere &atmosphere, int hidden,
-		          float distance) const;
+		          const Corpses &corpses, const SurfaceMap &surface, const Atmosphere &atmosphere,
+		          int hidden, float distance) const;
 
 	private:
 		struct Parts;

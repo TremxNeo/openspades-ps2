@@ -1,0 +1,119 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include <Client/GameMap.h>
+#include <Client/Player.h>
+#include <Core/Math.h>
+
+namespace ps2 {
+	/**
+	 * The body of somebody who has died: `client::Corpse` as it is in ZeroSpades. It falls
+	 * as nine points, with bones between them that keep their length.
+	 */
+	class Corpse {
+	public:
+		explicit Corpse(spades::client::Player &player);
+
+		int GetPlayerId() const { return playerId; }
+		/** From 0 to 1, for each colour. */
+		spades::Vector3 GetColor() const { return color; }
+
+		void Update(float dt, const spades::client::GameMap &map, float worldTime);
+		/** A body that lies still takes no time until something happens around it. */
+		bool IsResting() const { return resting; }
+
+		void AddImpulse(spades::Vector3 velocity);
+		/** The shoulders are dragged along. `spin` is how hard the neck snaps, 0 to 1. */
+		void AddHeadImpulse(spades::Vector3 velocity, float spin);
+
+		spades::Vector3 GetCenter() const;
+
+		/** Where the parts of a player are. Each still has to be made as small as they are. */
+		struct Pose {
+			spades::Matrix4 torso, head, arms[2], legs[2];
+		};
+		Pose GetPose() const;
+
+	private:
+		enum NodeType {
+			// clockwise, as seen from the front
+			Torso1,
+			Torso2,
+			Torso3,
+			Torso4,
+			Arm1, // at Torso1
+			Arm2, // at Torso2
+			Leg1, // at Torso3
+			Leg2, // at Torso4
+			Head,
+			NumNodes
+		};
+		struct Node {
+			spades::Vector3 position;
+			/** Where it was one step ago. */
+			spades::Vector3 last;
+		};
+		struct Constraint {
+			uint8_t a, b;
+			/** Only pushes them apart if they are closer than `rest`. */
+			bool isLimit;
+			float rest;
+			/** How much of the error goes away at once, divided by what both weigh. */
+			float share;
+		};
+		enum { NumConstraints = 14 };
+
+		int playerId;
+		spades::Vector3 color;
+		Node nodes[NumNodes];
+		Constraint constraints[NumConstraints];
+		int numConstraints = 0;
+		/** Time that has not been simulated yet. */
+		float pending = 0.f;
+		/** How the head is turned around the neck by a hit, and how fast it goes on. */
+		spades::Vector3 headSpin, headSpinSpeed;
+
+		bool resting = false;
+		/** Where everything was when somebody last looked if it still moves, and how long ago. */
+		spades::Vector3 still[NumNodes];
+		float stillTime = 0.f;
+		/** For each node, whether something is below it. */
+		uint32_t support = 0;
+
+		void Set(NodeType, const spades::Matrix4 &, float x, float y, float z);
+		void AddBone(NodeType, NodeType);
+		void AddLimit(NodeType, NodeType, float least);
+		void AddVelocity(int node, spades::Vector3 velocity);
+		void SolveNeck();
+		void Solve();
+		static void Collide(Node &, float radius, const spades::client::GameMap &);
+		void Step(const spades::client::GameMap &, float worldTime);
+		uint32_t FindSupport(const spades::client::GameMap &) const;
+	};
+
+	/** All of them. */
+	class Corpses {
+	public:
+		Corpse &Add(spades::client::Player &player);
+		/** The last one of a player, or null. */
+		const Corpse *Find(int playerId) const;
+		void Remove(int playerId);
+		void Clear() { corpses.clear(); }
+
+		/** `eye` decides who has to go if there are too many. */
+		void Update(float dt, const spades::client::GameMap &map, float worldTime,
+		            spades::Vector3 eye);
+		/** An explosion moves them, too. */
+		void Blast(spades::Vector3 origin);
+
+		const std::vector<std::unique_ptr<Corpse>> &GetAll() const { return corpses; }
+
+	private:
+		/** More than the first number are too many if nobody looks. */
+		enum { Many = 6, TooMany = 10 };
+		std::vector<std::unique_ptr<Corpse>> corpses;
+	};
+} // namespace ps2

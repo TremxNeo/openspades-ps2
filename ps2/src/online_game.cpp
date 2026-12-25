@@ -655,6 +655,7 @@ namespace ps2 {
 				WatchNobody();
 		}
 		flashlights.Forget(p.GetId());
+		corpses.Remove(p.GetId());
 		// somebody else may get this number
 		if (pieTarget == p.GetId())
 			pieMenu.Close();

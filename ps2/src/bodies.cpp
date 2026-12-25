@@ -41,6 +41,11 @@ namespace ps2 {
 		/** From the voxels of a body part to its joint. */
 		Matrix4 Voxels() { return Matrix4::Scale(-0.1f, -0.1f, 0.1f); }
 
+		/** Boxes will do where a player is not much higher than 20 pixels. */
+		bool IsFar(const Camera &cam, Vector3 position) {
+			return cam.ToView(position).z * cam.tanY > 28.f;
+		}
+
 		/** Whether something of this size may be in the picture. */
 		bool IsInView(const Camera &cam, Vector3 center, float radius, float distance) {
 			const Vector3 v = cam.ToView(center);
@@ -54,14 +59,14 @@ namespace ps2 {
 
 	/** What players consist of. */
 	struct Bodies::Parts {
-		Model head, torso, torsoCrouch, arms, leg, legCrouch, dead;
+		Model head, torso, torsoCrouch, arms, leg, legCrouch, arm;
 		Model rifle, smg, shotgun, spade, block, grenade, intel;
 
 		explicit Parts(const Assets &a)
 		    : head(a.GetModel(ModelId::Head)), torso(a.GetModel(ModelId::Torso)),
 		      torsoCrouch(a.GetModel(ModelId::TorsoCrouch)), arms(a.GetModel(ModelId::Arms)),
 		      leg(a.GetModel(ModelId::Leg)), legCrouch(a.GetModel(ModelId::LegCrouch)),
-		      dead(a.GetModel(ModelId::Dead)), rifle(a.GetModel(ModelId::Rifle)),
+		      arm(a.GetModel(ModelId::Arm)), rifle(a.GetModel(ModelId::Rifle)),
 		      smg(a.GetModel(ModelId::Smg)), shotgun(a.GetModel(ModelId::Shotgun)),
 		      spade(a.GetModel(ModelId::Spade)), block(a.GetModel(ModelId::Block)),
 		      grenade(a.GetModel(ModelId::Grenade)), intel(a.GetModel(ModelId::Intel)) {}
@@ -70,7 +75,7 @@ namespace ps2 {
 		explicit Parts(const Parts &p)
 		    : head(p.head.GetBox()), torso(p.torso.GetBox()), torsoCrouch(p.torsoCrouch.GetBox()),
 		      arms(p.arms.GetBox()), leg(p.leg.GetBox()), legCrouch(p.legCrouch.GetBox()),
-		      dead(p.dead.GetBox()), rifle(p.rifle.GetBox()), smg(p.smg.GetBox()),
+		      arm(p.arm.GetBox()), rifle(p.rifle.GetBox()), smg(p.smg.GetBox()),
 		      shotgun(p.shotgun.GetBox()), spade(p.spade.GetBox()), block(p.block.GetBox()),
 		      grenade(p.grenade.GetBox()), intel(p.intel.GetBox()) {}
 	};
@@ -168,16 +173,6 @@ namespace ps2 {
 		return pose;
 	}
 
-	Vector3 Bodies::GetGrave(World &world, Player &p) {
-		// a dead player's own height says nothing about where the ground is
-		const Vector3 eye = p.GetEye();
-		int z = std::max(static_cast<int>(floorf(eye.z)), 0);
-		while (z < 63 && !world.GetMap()->IsSolidWrapped(static_cast<int>(floorf(eye.x)),
-		                                                 static_cast<int>(floorf(eye.y)), z))
-			z++;
-		return MakeVector3(eye.x, eye.y, static_cast<float>(z));
-	}
-
 	Vector3 Bodies::GetMuzzle(Player &p) const {
 		Vector3 place = MakeVector3(0.35f, -1.85f, -0.125f);
 		if (p.GetWeaponType() == SMG_WEAPON)
@@ -190,13 +185,6 @@ namespace ps2 {
 	template <class Fn>
 	void Bodies::ForEachPart(World &world, Player &p, const Parts &parts, Fn draw) const {
 		const Vector3 color = ToColor(p.GetColor()), none = MakeVector3(0, 0, 0);
-		if (!p.IsAlive()) {
-			draw(parts.dead,
-			     Matrix4::Translate(GetGrave(world, p) - MakeVector3(0, 0, .28f)) * Matrix4::Scale(.1f),
-			     color);
-			return;
-		}
-
 		const bool crouch = p.GetInput().crouch;
 		const Pose pose = GetPose(p);
 		const Matrix4 voxels = Voxels();
@@ -264,8 +252,8 @@ namespace ps2 {
 	}
 
 	void Bodies::Draw(ModelRenderer &renderer, const Camera &cam, World &world,
-	                  const SurfaceMap &surface, const Atmosphere &atmosphere, int hidden,
-	                  float distance) const {
+	                  const Corpses &corpses, const SurfaceMap &surface,
+	                  const Atmosphere &atmosphere, int hidden, float distance) const {
 		DrawObjects(renderer, cam, world, surface, distance);
 
 		// One kind of work after the other for all of them: each fits into the CPU's cache
@@ -285,32 +273,34 @@ namespace ps2 {
 		static std::vector<Cast> casts;
 		shown.clear();
 		casts.clear();
+		const auto addShadow = [&](Vector3 top, std::size_t firstPart) {
+			const float dx = top.x - cam.x, dy = top.y - cam.y;
+			casts.push_back({top, sqrtf(dx * dx + dy * dy), firstPart, shown.size()});
+		};
+		const auto isShadowInView = [&](Vector3 top) {
+			return IsInView(cam, top + MakeVector3(0, 2, 2), 4.5f,
+			                std::min(distance, +Shadow::MaxDistance));
+		};
 		for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
 			auto p = world.GetPlayer(static_cast<unsigned int>(i));
-			if (!p || p->IsSpectator())
+			if (!p || p->IsSpectator() || !p->IsAlive())
 				continue;
 			const Vector3 eye = p->GetEye();
 			// One sees one's own shadow, which the PC version leaves out.
 			const bool isHidden = p->GetId() == hidden;
 			const bool visible = !isHidden && IsInView(cam, eye, 3.5f, distance);
-			// The dead lie where their eye is not.
-			const Vector3 top = p->IsAlive() ? eye : GetGrave(world, *p) - MakeVector3(0, 0, 1.f);
-			const bool hasShadow = IsInView(cam, top + MakeVector3(0, 2, 2), 4.5f,
-			                                std::min(distance, +Shadow::MaxDistance));
+			const bool hasShadow = isShadowInView(eye);
 			if (!visible && !hasShadow)
 				continue;
 			const Vector3 light = surface.LightAt(eye);
-			// Boxes will do where a player is not much higher than 20 pixels.
-			const bool far = cam.ToView(eye).z * cam.tanY > 28.f;
-			const float dx = top.x - cam.x, dy = top.y - cam.y;
 			const std::size_t firstPart = shown.size();
-			ForEachPart(world, *p, far ? models->far : models->near,
+			ForEachPart(world, *p, IsFar(cam, eye) ? models->far : models->near,
 			            [&](const Model &model, const Matrix4 &matrix, const Vector3 &color) {
 				            shown.push_back({&model, matrix, color, light, visible});
 			            });
 			if (hasShadow)
-				casts.push_back({top, sqrtf(dx * dx + dy * dy), firstPart, shown.size()});
-			if (isHidden && p->IsAlive() && IsInView(cam, eye + MakeVector3(0, 0, 1.2f), 1.8f, distance)) {
+				addShadow(eye, firstPart);
+			if (isHidden && IsInView(cam, eye + MakeVector3(0, 0, 1.2f), 1.8f, distance)) {
 				// what one sees of oneself: the arms are up to `ViewWeapon`, and all of it is
 				// far enough behind the eye to look past it
 				const Matrix4 behind = Matrix4::Translate(p->GetFront2D() * -BehindEye);
@@ -324,10 +314,31 @@ namespace ps2 {
 				shown.push_back({crouch ? &parts.torsoCrouch : &parts.torso,
 				                 behind * pose.torso * Voxels(), color, light, true});
 			}
-			if (!isHidden && i < states.size() && states[i].flash > 0.f && p->IsAlive()) {
+			if (!isHidden && i < states.size() && states[i].flash > 0.f) {
 				renderer.SetLight(MakeVector3(1.f, 1.f, 1.f));
 				renderer.AddDot(GetMuzzle(*p), 0.3f, RGBA(255, 210, 120));
 			}
+		}
+		for (const auto &corpse : corpses.GetAll()) {
+			const Vector3 center = corpse->GetCenter(), top = center - MakeVector3(0, 0, 1.f);
+			const bool visible = IsInView(cam, center, 2.f, distance), hasShadow = isShadowInView(top);
+			if (!visible && !hasShadow)
+				continue;
+			const Vector3 light = surface.LightAt(center - MakeVector3(0, 0, .5f));
+			const Parts &parts = IsFar(cam, center) ? models->far : models->near;
+			const std::size_t firstPart = shown.size();
+			const auto add = [&](const Model &model, const Matrix4 &matrix) {
+				shown.push_back({&model, matrix * Matrix4::Scale(.1f), corpse->GetColor(), light, visible});
+			};
+			const Corpse::Pose pose = corpse->GetPose();
+			add(parts.torso, pose.torso);
+			add(parts.head, pose.head);
+			for (int i = 0; i < 2; i++) {
+				add(parts.arm, pose.arms[i]);
+				add(parts.leg, pose.legs[i]);
+			}
+			if (hasShadow)
+				addShadow(top, firstPart);
 		}
 		for (const Shown &s : shown) {
 			if (!s.visible)

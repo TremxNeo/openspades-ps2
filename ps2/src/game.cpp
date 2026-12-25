@@ -79,6 +79,7 @@ namespace ps2 {
 		worldView.reset();
 		surface.reset();
 		flashlights.Clear();
+		corpses.Clear();
 		world = std::move(newWorld);
 		watched = -1;
 	}
@@ -420,6 +421,8 @@ namespace ps2 {
 		}
 
 		bodies.Update(dt, *world);
+		corpses.Update(dt, *world->GetMap(), world->GetTime(),
+		               MakeVector3(shownFrom.x, shownFrom.y, shownFrom.z));
 		effects->Update(dt);
 		flashlights.Update(dt);
 		surface->Update();
@@ -587,7 +590,7 @@ namespace ps2 {
 			audio.PlayLocal(SoundId::RestockLocal, .4f);
 	}
 
-	void Game::PlayerKilledPlayer(Player &, Player &victim, KillType type) {
+	void Game::PlayerKilledPlayer(Player &killer, Player &victim, KillType type) {
 		if (IsLocal(victim)) {
 			// now the camera looks down on them
 			pitch = Pi / 6.f;
@@ -600,6 +603,28 @@ namespace ps2 {
 		if (type == KillTypeGrenade || type == KillTypeHeadshot || type == KillTypeMelee ||
 		    type == KillTypeWeapon)
 			effects->Blood(victim.GetEye());
+		AddCorpse(killer, victim, type);
+	}
+
+	void Game::AddCorpse(Player &killer, Player &victim, KillType type) {
+		if (victim.IsSpectator())
+			return;
+		Corpse &corpse = corpses.Add(victim);
+		if (type == KillTypeGrenade) {
+			corpse.AddImpulse(MakeVector3(0, 0, -4.f - SampleRandomFloat() * 4.f));
+		} else if (&killer != &victim) {
+			const float speed = type == KillTypeMelee                      ? 6.f
+			                    : killer.GetWeaponType() == SMG_WEAPON     ? 2.8f
+			                    : killer.GetWeaponType() == SHOTGUN_WEAPON ? 4.5f
+			                                                               : 3.5f;
+			const Vector3 push = (victim.GetPosition() - killer.GetPosition()).Normalize() * speed;
+			if (type == KillTypeHeadshot)
+				corpse.AddHeadImpulse(push * 4.f, 1.f);
+			else if (type == KillTypeMelee)
+				corpse.AddHeadImpulse(push * 4.f, .35f);
+			corpse.AddImpulse(push);
+		}
+		corpse.AddImpulse(victim.GetVelocity() * 32.f);
 	}
 
 	void Game::AddBulletTracer(Player &p, Vector3, Vector3 end) {
@@ -631,6 +656,7 @@ namespace ps2 {
 			return;
 		}
 		effects->Explosion(p);
+		corpses.Blast(p);
 		audio.Play(SampleRandomInt(0, 1) ? SoundId::GrenadeExplode1 : SoundId::GrenadeExplode2, p,
 		           Volume(30.f, 5.f));
 		audio.Play(SoundId::GrenadeExplodeFar, p, Volume(6.f, 40.f));
@@ -682,8 +708,9 @@ namespace ps2 {
 		if (!IsAlive()) {
 			// around somebody else, or the player's own body
 			Vector3 center = shown->GetEye();
-			if (!shown->IsAlive())
-				center = Bodies::GetGrave(*world, *shown) - MakeVector3(0, 0, 0.7f);
+			const Corpse *const corpse = shown->IsAlive() ? nullptr : corpses.Find(shown->GetId());
+			if (corpse)
+				center = corpse->GetCenter() - MakeVector3(0, 0, 0.7f);
 			const Vector3 back = Direction(yaw, pitch) * -1.f;
 			float distance = 5.f;
 			if (IsLocal(*shown))
@@ -831,7 +858,7 @@ namespace ps2 {
 		worldView->Prepare(cam, shownDistance, style.water ? world->GetTime() : -1.f);
 
 		ModelRenderer renderer(cam, atmosphere);
-		bodies.Draw(renderer, cam, *world, *surface, atmosphere, local ? local->GetId() : -1,
+		bodies.Draw(renderer, cam, *world, corpses, *surface, atmosphere, local ? local->GetId() : -1,
 		            shownDistance);
 		effects->DrawFalling(renderer, cam);
 		effects->DrawTrails(renderer);

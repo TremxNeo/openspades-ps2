@@ -48,7 +48,6 @@ MODELS = [
     ("Arms", "Models/Player/Arms.kv6"),
     ("Leg", "Models/Player/Leg.kv6"),
     ("LegCrouch", "Models/Player/LegCrouch.kv6"),
-    ("Dead", "Models/Player/Dead.kv6"),
     ("Rifle", "Models/Weapons/Rifle/Weapon.kv6"),
     ("Smg", "Models/Weapons/SMG/Weapon.kv6"),
     ("Shotgun", "Models/Weapons/Shotgun/Weapon.kv6"),

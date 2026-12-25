@@ -99,6 +99,7 @@ namespace ps2 {
 		std::unique_ptr<Hud> hud;
 		std::unique_ptr<ViewWeapon> viewWeapon;
 		Bodies bodies;
+		Corpses corpses;
 		Hud::State hudState;
 		/** What the last picture was drawn with. */
 		Camera shownFrom;
@@ -273,6 +274,8 @@ namespace ps2 {
 		bool CanUseToolNow();
 		Camera GetCamera();
 		void AddBlockCursor(ModelRenderer &renderer);
+		/** Lets the body of somebody who has just died fall. */
+		void AddCorpse(spades::client::Player &killer, spades::client::Player &victim, KillType);
 		void AddGrenades(ModelRenderer &renderer, const Camera &cam);
 		void DrawMuzzleFlash(Gfx &gfx, const Camera &cam);
 		bool IsUnderRoof(spades::Vector3 position);
