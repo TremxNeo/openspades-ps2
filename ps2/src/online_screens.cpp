@@ -117,7 +117,7 @@ namespace ps2 {
 	void DrawScores(Gfx &gfx, World &world, const Messages &messages, int ping, bool wide) {
 		constexpr float Left = 24.f, Top = 20.f, W = ViewW - 48.f, H = ViewH - 40.f;
 		constexpr float Half = W * 0.5f;
-		constexpr int ChatLines = 4;
+		constexpr int ChatLines = 3;
 		const float bottom = Top + H;
 		gfx.SetSqueeze(wide ? WideSqueeze : 1.f, ViewW * 0.5f);
 		gfx.Rect(Left, Top, W, H, Panel);
@@ -139,8 +139,8 @@ namespace ps2 {
 				spectators += (spectators.empty() ? "" : ", ") + PlainText(p->GetName());
 		}
 
-		const float listTop = Top + 40.f, listBottom = bottom - 48.f - ChatLines * SmallRowHeight;
-		const std::size_t most = static_cast<std::size_t>((listBottom - listTop) / SmallRowHeight);
+		constexpr std::size_t MostRows = 16;
+		const float listTop = Top + 36.f, listBottom = listTop + MostRows * SmallRowHeight;
 		for (int team = 0; team < 2; team++) {
 			const float x = Left + team * Half + 14.f, right = Left + (team + 1) * Half - 14.f;
 			gfx.Rect(x - 6.f, Top + 8.f, Half - 16.f, 24.f, TeamColor(world, team, 40));
@@ -150,8 +150,12 @@ namespace ps2 {
 			std::vector<Row> &list = rows[team];
 			std::stable_sort(list.begin(), list.end(),
 			                 [](const Row &a, const Row &b) { return a.score > b.score; });
+			// one's own line always shows
+			for (std::size_t i = MostRows; i < list.size(); i++)
+				if (list[i].id == own)
+					std::swap(list[i], list[MostRows - 1]);
 			float y = listTop;
-			for (std::size_t i = 0; i < list.size() && i < most; i++) {
+			for (std::size_t i = 0; i < list.size() && i < MostRows; i++) {
 				auto p = world.GetPlayer(static_cast<unsigned int>(list[i].id));
 				const uint32_t color = list[i].id == own ? Yellow : p->IsAlive() ? White : Grey;
 				const std::string number = "#" + std::to_string(list[i].id);

@@ -15,9 +15,11 @@
 #include <kernel.h>
 #include <libpad.h>
 #include <loadfile.h>
+#include <malloc.h>
 #include <sbv_patches.h>
 #include <sifrpc.h>
 #include <timer.h>
+#include <unistd.h>
 
 #include "app.h"
 #include "assets.h"
@@ -37,6 +39,10 @@ extern unsigned int size_asset_pack;
 }
 
 double ps2::GetSeconds() { return static_cast<double>(GetTimerSystemTime()) / kBUSCLK; }
+
+std::size_t ps2::GetFreeMemory() {
+	return static_cast<char *>(EndOfHeap()) - static_cast<char *>(sbrk(0)) + mallinfo().fordblks;
+}
 
 namespace {
 	char padBuffer[256] __attribute__((aligned(64)));

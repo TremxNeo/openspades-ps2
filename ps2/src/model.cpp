@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 #include <Core/MemoryStream.h>
 
@@ -97,10 +98,51 @@ namespace ps2 {
 		}
 		firstFace[6] = static_cast<int>(faces.size());
 		faces.shrink_to_fit();
+		Measure();
+	}
+
+	void Model::Measure() {
+		for (const Face &face : faces)
+			for (int i = 0; i < 3; i++) {
+				low[i] = std::min(low[i], face.from[i]);
+				high[i] = std::max(high[i], face.to[i]);
+			}
+	}
+
+	Model Model::GetBox() const {
+		Model box;
+		box.origin = origin;
+		for (int direction = 0; direction < 6; direction++) {
+			const int axis = direction >> 1;
+			box.firstFace[direction] = direction;
+			Face side;
+			std::copy(low, low + 3, side.from);
+			std::copy(high, high + 3, side.to);
+			if (direction & 1)
+				side.from[axis] = high[axis];
+			else
+				side.to[axis] = low[axis];
+
+			// the colour with the largest area
+			std::map<uint32_t, int> areas;
+			side.color = 0;
+			for (int i = firstFace[direction]; i < firstFace[direction + 1]; i++) {
+				const Face &face = faces[i];
+				areas[face.color] += (face.to[(axis + 1) % 3] - face.from[(axis + 1) % 3]) *
+				                     (face.to[(axis + 2) % 3] - face.from[(axis + 2) % 3]);
+				if (areas[face.color] > areas[side.color])
+					side.color = face.color;
+			}
+			box.faces.push_back(side);
+		}
+		box.firstFace[6] = 6;
+		box.Measure();
+		return box;
 	}
 
 	ModelRenderer::ModelRenderer(const Camera &cam, const Atmosphere &atmosphere)
-	    : cam(cam), atmosphere(atmosphere) {
+	    : scaleX(ViewW * 0.5f / cam.tanX), scaleY(ViewH * 0.5f / cam.tanY), cam(cam),
+	      atmosphere(atmosphere) {
 		triangles.clear();
 	}
 
@@ -116,11 +158,23 @@ namespace ps2 {
 		  cam.ToView(matrix.GetOrigin()) + axes[0] * model.origin.x + axes[1] * model.origin.y +
 		  axes[2] * model.origin.z;
 
+		// Most models are either wholly in view, and need no clipping, or not at all.
+		const ViewClipper clipper(cam, NearClip);
+		Corner corners[8];
+		for (int i = 0; i < 8; i++) {
+			const Vector3 v = origin + axes[0] * ((i & 1) ? model.high[0] : model.low[0]) +
+			                  axes[1] * ((i & 2) ? model.high[1] : model.low[1]) +
+			                  axes[2] * ((i & 4) ? model.high[2] : model.low[2]);
+			corners[i] = {v.x, v.y, v.z, 0.f, 0.f};
+		}
+		const ViewClipper::Side side = clipper.Check(corners, 8);
+		if (side == ViewClipper::Side::Outside)
+			return;
+		const bool inside = side == ViewClipper::Side::Inside;
+
 		const uint32_t custom = RGBA(static_cast<uint32_t>(customColor.x * 255.f),
 		                             static_cast<uint32_t>(customColor.y * 255.f),
 		                             static_cast<uint32_t>(customColor.z * 255.f));
-		const ViewClipper clipper(cam, NearClip);
-		const float scaleX = ViewW * 0.5f / cam.tanX, scaleY = ViewH * 0.5f / cam.tanY;
 		const Vector3 away = matrix.GetOrigin() - eye;
 		const float distance = sqrtf(away.x * away.x + away.y * away.y);
 
@@ -161,25 +215,27 @@ namespace ps2 {
 				const Vector3 u = axes[uAxis] * (face->to[uAxis] - face->from[uAxis] + 2.f * Overlap);
 				const Vector3 v = axes[vAxis] * (face->to[vAxis] - face->from[vAxis] + 2.f * Overlap);
 				const Vector3 b = a + u, c = b + v, d = a + v;
+				if (face->color != lastColor) {
+					lastColor = face->color;
+					lastShade = shade(lastColor);
+				}
+				if (inside) {
+					const SolidVertex first = Project(a, lastShade), third = Project(c, lastShade);
+					const SolidVertex quad[6] = {first, Project(b, lastShade), third,
+					                             first, third, Project(d, lastShade)};
+					triangles.insert(triangles.end(), quad, quad + 6);
+					continue;
+				}
+
 				Corner polygon[MaxClipped] = {{a.x, a.y, a.z, 0.f, 0.f},
 				                              {b.x, b.y, b.z, 0.f, 0.f},
 				                              {c.x, c.y, c.z, 0.f, 0.f},
 				                              {d.x, d.y, d.z, 0.f, 0.f}};
 				const int n = clipper.Clip(polygon, 4);
-				if (n < 3)
-					continue;
-
-				if (face->color != lastColor) {
-					lastColor = face->color;
-					lastShade = shade(lastColor);
-				}
 				SolidVertex projected[MaxClipped];
-				for (int i = 0; i < n; i++) {
-					const float q = 1.f / polygon[i].ahead;
-					projected[i] = {ViewW * 0.5f + polygon[i].right * q * scaleX,
-					                ViewH * 0.5f + polygon[i].down * q * scaleY, std::min(q * depthScale, 1.f),
-					                lastShade};
-				}
+				for (int i = 0; i < n; i++)
+					projected[i] = Project(
+					  MakeVector3(polygon[i].right, polygon[i].down, polygon[i].ahead), lastShade);
 				for (int i = 2; i < n; i++) {
 					triangles.push_back(projected[0]);
 					triangles.push_back(projected[i - 1]);

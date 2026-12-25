@@ -45,14 +45,13 @@ namespace ps2 {
 		ViewClipper(const Camera &cam, float near)
 		    : limitX(cam.tanX * 1.5f), limitY(cam.tanY * 1.5f), near(near) {}
 
-		/**
-		 * `polygon` has `count` corners and room for `MaxClipped`. Returns how many
-		 * are left; fewer than 3 means nothing is in view.
-		 */
-		int Clip(Corner *polygon, int count) const {
+		enum class Side { Inside, Outside, Across };
+
+		/** Where the points are. `Outside` means that nothing between them is in view. */
+		Side Check(const Corner *points, int count) const {
 			int outside = 0, behind = 0, right = 0, left = 0, below = 0, above = 0;
 			for (int i = 0; i < count; i++) {
-				const Corner &c = polygon[i];
+				const Corner &c = points[i];
 				const float x = c.ahead * limitX, y = c.ahead * limitY;
 				const bool b = c.ahead < near, r = c.right > x, l = c.right < -x, d = c.down > y,
 				           u = c.down < -y;
@@ -63,12 +62,23 @@ namespace ps2 {
 				above += u;
 				outside |= b | r | l | d | u;
 			}
-			// most polygons are either wholly inside or wholly outside
 			if (!outside)
-				return count;
+				return Side::Inside;
 			if (behind == count || right == count || left == count || below == count ||
 			    above == count)
-				return 0;
+				return Side::Outside;
+			return Side::Across;
+		}
+
+		/**
+		 * `polygon` has `count` corners and room for `MaxClipped`. Returns how many
+		 * are left; fewer than 3 means nothing is in view.
+		 */
+		int Clip(Corner *polygon, int count) const {
+			// most polygons are either wholly inside or wholly outside
+			const Side side = Check(polygon, count);
+			if (side != Side::Across)
+				return side == Side::Inside ? count : 0;
 
 			Corner other[MaxClipped];
 			const float x = limitX, y = limitY, n = near;

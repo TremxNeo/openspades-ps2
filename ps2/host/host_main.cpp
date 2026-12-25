@@ -655,6 +655,28 @@ int main(int argc, char **argv) {
 	Check(drawn, "a minute of random input draws full pictures");
 	Check(s.gfx.missingFaces == 0, "no block is left out for being too close");
 
+	// --- a map that leaves hardly any memory -----------------------------------------
+	check::freeMemory = 0;
+	s.settings = Settings();
+	s.game.reset(new OfflineGame(vxl.data(), vxl.size(), s.settings, assets, s.audio));
+	s.Idle(1.f);
+	pad = PadState();
+	pad.ly = -1.f;
+	pad.rx = 0.4f;
+	bool nearDrawn = true;
+	for (int i = 0; i < 6; i++) {
+		s.Run(pad, 1.f);
+		s.Stick(0.f, -1.f, 1.f);
+		s.Save("little_memory_sky");
+		const uint32_t sky = s.gfx.At(HostGfx::Width / 3, HostGfx::Height / 2);
+		s.Stick(0.f, 1.f, 0.7f);
+		s.Save(("little_memory" + std::to_string(i)).c_str());
+		for (int y = HostGfx::Height * 3 / 4; y < HostGfx::Height; y++)
+			if (s.gfx.At(HostGfx::Width / 3, y) == sky)
+				nearDrawn = false;
+	}
+	Check(nearDrawn, "with little memory, what is close is still drawn");
+
 	std::printf("%d failure(s)\n", failures);
 	return failures ? 1 : 0;
 }

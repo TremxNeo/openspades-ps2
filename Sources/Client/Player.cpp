@@ -80,6 +80,7 @@ namespace spades {
 
 			blockCursorActive = false;
 			blockCursorDragging = false;
+			lastSingleBlockBuildSeqDone = false;
 
 			holdingGrenade = false;
 			reloadingServerSide = false;

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,11 @@
 /** How many checks have failed so far. */
 extern int failures;
 void Check(bool ok, const char *what);
+
+namespace check {
+	/** What `ps2::GetFreeMemory` says. */
+	extern std::size_t freeMemory;
+} // namespace check
 
 /** Only remembers what was played. */
 class LogAudio : public ps2::Audio {

@@ -27,7 +27,7 @@ namespace ps2 {
 			BlockFace *faces = nullptr;
 			/** Each side starts at a multiple of 16 bytes. */
 			uint32_t first[NumBlockSides];
-			uint16_t count[NumBlockSides];
+			uint16_t count[NumBlockSides] = {};
 			/** z of its highest block. */
 			uint8_t top;
 			bool outdated;
@@ -45,10 +45,13 @@ namespace ps2 {
 			Clear();
 		}
 
-		/** Chunk coordinates are 0 to `PerSide` - 1. */
+		/**
+		 * Chunk coordinates are 0 to `PerSide` - 1. If the memory is full, chunks
+		 * that have not been made yet are empty.
+		 */
 		const Chunk &Get(int cx, int cy) {
 			Chunk &chunk = chunks[cy * PerSide + cx];
-			if (!chunk.faces)
+			if (!chunk.faces && totalBytes < mostBytes)
 				Make(cx, cy);
 			return chunk;
 		}
@@ -57,7 +60,8 @@ namespace ps2 {
 
 		/**
 		 * Has to come once per frame, first. Makes a few chunks around the eye that are
-		 * new or outdated, up to `radius` blocks away.
+		 * new or outdated, up to `radius` blocks away, and forgets the furthest ones if
+		 * there are too many.
 		 */
 		void Update(float eyeX, float eyeY, float radius);
 
@@ -71,7 +75,7 @@ namespace ps2 {
 		const std::vector<Offset> &GetOffsets() const { return offsets; }
 
 	private:
-		enum { FramesInUse = 3, MaxBytes = 7 * 1024 * 1024 };
+		enum { FramesInUse = 3 };
 		struct Retired {
 			BlockFace *faces;
 			int framesLeft;
@@ -87,6 +91,8 @@ namespace ps2 {
 		std::vector<Retired> retired;
 		std::vector<BlockFace> lists[NumBlockSides];
 		uint32_t totalBytes = 0;
+		/** How large all chunks together may be, and what is made without need. */
+		uint32_t mostBytes = 0, usualBytes = 0;
 
 		void Clear();
 		void Make(int cx, int cy);

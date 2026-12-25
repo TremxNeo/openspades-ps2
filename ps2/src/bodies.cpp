@@ -47,20 +47,35 @@ namespace ps2 {
 		}
 	} // namespace
 
-	struct Bodies::Models {
+	/** What players consist of. */
+	struct Bodies::Parts {
 		Model head, torso, torsoCrouch, arms, leg, legCrouch, dead;
-		Model rifle, smg, shotgun, spade, block, grenade;
-		Model base, intel;
+		Model rifle, smg, shotgun, spade, block, grenade, intel;
 
-		explicit Models(const Assets &a)
+		explicit Parts(const Assets &a)
 		    : head(a.GetModel(ModelId::Head)), torso(a.GetModel(ModelId::Torso)),
 		      torsoCrouch(a.GetModel(ModelId::TorsoCrouch)), arms(a.GetModel(ModelId::Arms)),
 		      leg(a.GetModel(ModelId::Leg)), legCrouch(a.GetModel(ModelId::LegCrouch)),
 		      dead(a.GetModel(ModelId::Dead)), rifle(a.GetModel(ModelId::Rifle)),
 		      smg(a.GetModel(ModelId::Smg)), shotgun(a.GetModel(ModelId::Shotgun)),
 		      spade(a.GetModel(ModelId::Spade)), block(a.GetModel(ModelId::Block)),
-		      grenade(a.GetModel(ModelId::Grenade)), base(a.GetModel(ModelId::Base)),
-		      intel(a.GetModel(ModelId::Intel)) {}
+		      grenade(a.GetModel(ModelId::Grenade)), intel(a.GetModel(ModelId::Intel)) {}
+
+		/** The same as boxes. */
+		explicit Parts(const Parts &p)
+		    : head(p.head.GetBox()), torso(p.torso.GetBox()), torsoCrouch(p.torsoCrouch.GetBox()),
+		      arms(p.arms.GetBox()), leg(p.leg.GetBox()), legCrouch(p.legCrouch.GetBox()),
+		      dead(p.dead.GetBox()), rifle(p.rifle.GetBox()), smg(p.smg.GetBox()),
+		      shotgun(p.shotgun.GetBox()), spade(p.spade.GetBox()), block(p.block.GetBox()),
+		      grenade(p.grenade.GetBox()), intel(p.intel.GetBox()) {}
+	};
+
+	struct Bodies::Models {
+		Parts near, far;
+		Model base;
+
+		explicit Models(const Assets &a)
+		    : near(a), far(near), base(a.GetModel(ModelId::Base)) {}
 	};
 
 	Bodies::Bodies(const Assets &assets) : models(new Models(assets)) {}
@@ -146,10 +161,11 @@ namespace ps2 {
 		return (GetPose(p).arms * place).GetXYZ();
 	}
 
-	void Bodies::DrawPlayer(ModelRenderer &renderer, World &world, Player &p) const {
+	void Bodies::DrawPlayer(ModelRenderer &renderer, World &world, Player &p,
+	                        const Parts &parts) const {
 		const Vector3 color = ToColor(p.GetColor());
 		if (!p.IsAlive()) {
-			renderer.Add(models->dead,
+			renderer.Add(parts.dead,
 			             Matrix4::Translate(GetGrave(world, p) - MakeVector3(0, 0, .28f)) *
 			               Matrix4::Scale(.1f),
 			             color);
@@ -160,24 +176,24 @@ namespace ps2 {
 		const Pose pose = GetPose(p);
 		const Matrix4 voxels = Voxels();
 		for (const Matrix4 &leg : pose.legs)
-			renderer.Add(crouch ? models->legCrouch : models->leg, leg * voxels, color);
-		renderer.Add(crouch ? models->torsoCrouch : models->torso, pose.torso * voxels, color);
-		renderer.Add(models->arms, pose.arms * voxels, color);
-		renderer.Add(models->head, pose.head * voxels, color);
+			renderer.Add(crouch ? parts.legCrouch : parts.leg, leg * voxels, color);
+		renderer.Add(crouch ? parts.torsoCrouch : parts.torso, pose.torso * voxels, color);
+		renderer.Add(parts.arms, pose.arms * voxels, color);
+		renderer.Add(parts.head, pose.head * voxels, color);
 
 		const Matrix4 hands = pose.arms * Matrix4::Translate(0.35f, -1.f, 0.f);
 		const Matrix4 turned = hands * Matrix4::Scale(-0.05f, -0.05f, 0.05f),
 		              straight = hands * Matrix4::Scale(0.05f);
 		switch (p.GetTool()) {
-			case Player::ToolSpade: renderer.Add(models->spade, turned); break;
+			case Player::ToolSpade: renderer.Add(parts.spade, turned); break;
 			case Player::ToolBlock:
-				renderer.Add(models->block, straight, ToColor(p.GetBlockColor()));
+				renderer.Add(parts.block, straight, ToColor(p.GetBlockColor()));
 				break;
-			case Player::ToolGrenade: renderer.Add(models->grenade, straight); break;
+			case Player::ToolGrenade: renderer.Add(parts.grenade, straight); break;
 			case Player::ToolWeapon:
-				renderer.Add(p.GetWeaponType() == SMG_WEAPON       ? models->smg
-				             : p.GetWeaponType() == SHOTGUN_WEAPON ? models->shotgun
-				                                                   : models->rifle,
+				renderer.Add(p.GetWeaponType() == SMG_WEAPON       ? parts.smg
+				             : p.GetWeaponType() == SHOTGUN_WEAPON ? parts.shotgun
+				                                                   : parts.rifle,
 				             turned);
 				break;
 		}
@@ -188,7 +204,7 @@ namespace ps2 {
 			const CTFGameMode::Team &team =
 			  static_cast<CTFGameMode &>(*mode).GetTeam(p.GetTeamId());
 			if (team.hasIntel && team.carrier == static_cast<unsigned int>(p.GetId()))
-				renderer.Add(models->intel,
+				renderer.Add(parts.intel,
 				             pose.torso * Matrix4::Translate(0.f, 0.6f, 0.5f) * voxels,
 				             ToColor(world.GetTeam(1 - p.GetTeamId()).color));
 		}
@@ -212,7 +228,7 @@ namespace ps2 {
 				const CTFGameMode::Team &team = ctf.GetTeam(i);
 				draw(models->base, team.basePos, .3f, world.GetTeam(i).color);
 				if (!ctf.GetTeam(1 - i).hasIntel)
-					draw(models->intel, team.flagPos, .1f, world.GetTeam(i).color);
+					draw(models->near.intel, team.flagPos, .1f, world.GetTeam(i).color);
 			}
 		} else {
 			TCGameMode &tc = static_cast<TCGameMode &>(*mode);
@@ -234,7 +250,9 @@ namespace ps2 {
 			    !IsInView(cam, p->GetEye(), 3.5f, distance))
 				continue;
 			renderer.SetLight(surface.LightAt(p->GetEye()));
-			DrawPlayer(renderer, world, *p);
+			// Boxes will do where a player is not much higher than 20 pixels.
+			const bool far = cam.ToView(p->GetEye()).z * cam.tanY > 28.f;
+			DrawPlayer(renderer, world, *p, far ? models->far : models->near);
 			if (i < states.size() && states[i].flash > 0.f && p->IsAlive()) {
 				renderer.SetLight(MakeVector3(1.f, 1.f, 1.f));
 				renderer.AddDot(GetMuzzle(*p), 0.3f, RGBA(255, 210, 120));

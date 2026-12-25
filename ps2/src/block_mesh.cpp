@@ -1,6 +1,7 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 
 #include "block_mesh.h"
+#include "platform.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -47,6 +48,7 @@ namespace ps2 {
 		retired.push_back({chunk.faces, FramesInUse});
 		totalBytes -= chunk.bytes;
 		chunk.faces = nullptr;
+		std::fill(chunk.count, chunk.count + NumBlockSides, 0);
 	}
 
 	void BlockMesh::Clear() {
@@ -121,35 +123,60 @@ namespace ps2 {
 			retired.pop_back();
 		}
 
+		if (!mostBytes) {
+			// what others may still need, like the picture of the map screen
+			constexpr int Reserve = 2560 * 1024;
+			const int left = static_cast<int>(std::min<std::size_t>(GetFreeMemory(), 16 << 20));
+			mostBytes = static_cast<uint32_t>(
+			  std::max(1 << 20, std::min(left + static_cast<int>(totalBytes) - Reserve, 9 << 20)));
+			usualBytes = mostBytes / 9 * 7;
+		}
+
 		const int ex = static_cast<int>(eyeX) / Size, ey = static_cast<int>(eyeY) / Size;
 		const int reach = static_cast<int>(radius) / Size + 2;
-		int toMake = 2, toUpdate = 4;
+		const bool full = totalBytes > usualBytes;
+		int furthest = -1, distance = 0;
+		auto findFurthest = [&] {
+			furthest = -1;
+			distance = 0;
+			for (int i = 0; i < PerSide * PerSide; i++) {
+				const int dx = i % PerSide - ex, dy = i / PerSide - ey;
+				if (chunks[i].faces && dx * dx + dy * dy > distance) {
+					distance = dx * dx + dy * dy;
+					furthest = i;
+				}
+			}
+		};
+		if (full)
+			findFurthest();
+
+		int toMake = full ? 1 : 2, toUpdate = 4;
 		for (const Offset &o : offsets) {
-			if (o.x * o.x + o.y * o.y > reach * reach || (!toMake && !toUpdate))
+			const int away = o.x * o.x + o.y * o.y;
+			if (away > reach * reach || (!toMake && !toUpdate))
 				break;
 			const int cx = ex + o.x, cy = ey + o.y;
 			if (cx < 0 || cy < 0 || cx >= PerSide || cy >= PerSide)
 				continue;
 			const Chunk &chunk = chunks[cy * PerSide + cx];
 			int &budget = chunk.faces ? toUpdate : toMake;
-			if (budget && (!chunk.faces || chunk.outdated)) {
-				Make(cx, cy);
-				budget--;
+			if (!budget || (chunk.faces ? !chunk.outdated : full && away >= distance))
+				continue;
+			if (full && !chunk.faces) {
+				// this one matters more
+				Retire(chunks[furthest]);
+				findFurthest();
 			}
+			Make(cx, cy);
+			budget--;
 		}
 
-		if (totalBytes > MaxBytes) {
-			// forget the ones furthest away
-			int worst = -1, distance = reach * reach;
-			for (int i = 0; i < PerSide * PerSide; i++) {
-				const int dx = i % PerSide - ex, dy = i / PerSide - ey;
-				if (chunks[i].faces && dx * dx + dy * dy > distance) {
-					distance = dx * dx + dy * dy;
-					worst = i;
-				}
-			}
-			if (worst >= 0)
-				Retire(chunks[worst]);
+		for (int i = 0; i < 4 && totalBytes > usualBytes; i++) {
+			if (!full || i)
+				findFurthest();
+			if (furthest < 0 || (distance <= reach * reach && totalBytes <= mostBytes))
+				break;
+			Retire(chunks[furthest]);
 		}
 	}
 } // namespace ps2

@@ -40,6 +40,7 @@ namespace ps2 {
 		          const SurfaceMap &surface, int hidden, float distance) const;
 
 	private:
+		struct Parts;
 		struct Models;
 		struct Pose {
 			spades::Matrix4 head, torso, arms, legs[2];
@@ -54,7 +55,7 @@ namespace ps2 {
 
 		static Pose GetPose(spades::client::Player &player);
 		void DrawPlayer(ModelRenderer &renderer, spades::client::World &world,
-		                spades::client::Player &player) const;
+		                spades::client::Player &player, const Parts &parts) const;
 		void DrawObjects(ModelRenderer &renderer, const Camera &cam, spades::client::World &world,
 		                 const SurfaceMap &surface, float distance) const;
 	};

@@ -1,6 +1,7 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -25,7 +26,11 @@ namespace ps2 {
 
 		int GetNumFaces() const { return static_cast<int>(faces.size()); }
 
+		/** A box of the same size, with the main colour of each side. For far away. */
+		Model GetBox() const;
+
 	private:
+		Model() {}
 		friend class ModelRenderer;
 
 		/** Opposite corners, in voxels. They are equal along the face's axis. */
@@ -38,6 +43,10 @@ namespace ps2 {
 		std::vector<Face> faces;
 		int firstFace[7];
 		spades::Vector3 origin;
+		/** The smallest box around all faces. */
+		uint8_t low[3] = {255, 255, 255}, high[3] = {0, 0, 0};
+
+		void Measure();
 	};
 
 	/** Collects model faces as triangles for `Gfx::Triangles`. */
@@ -64,6 +73,13 @@ namespace ps2 {
 		void Clear() { triangles.clear(); }
 
 	private:
+		SolidVertex Project(spades::Vector3 v, uint32_t color) const {
+			const float q = 1.f / v.z;
+			return {ViewW * 0.5f + v.x * q * scaleX, ViewH * 0.5f + v.y * q * scaleY,
+			        std::min(q * depthScale, 1.f), color};
+		}
+
+		float scaleX, scaleY;
 		float depthScale = WorldDepth;
 		const Camera cam;
 		const Atmosphere &atmosphere;
