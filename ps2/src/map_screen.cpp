@@ -40,16 +40,19 @@ namespace ps2 {
 		const float squeeze = settings.IsWide() ? WideSqueeze : 1.f, center = ViewW * 0.5f;
 		gfx.SetSqueeze(squeeze, center);
 
-		WorldVertex vertices[12];
-		for (int i = 0; i < 12; i++) {
+		// in strips, because a triangle may not use too many lines
+		constexpr int Strips = MapSize / SquareSize, Count = 2 * Strips * 6;
+		WorldVertex vertices[Count];
+		for (int i = 0; i < Count; i++) {
 			static const int corners[6][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 0}, {1, 1}, {0, 1}};
-			const int half = i / 6, right = corners[i % 6][0], bottom = corners[i % 6][1];
+			const int strip = i / 6, half = strip / Strips, right = corners[i % 6][0];
+			const int row = strip % Strips + corners[i % 6][1];
 			const float x = Left + (half + right) * Width * 0.5f;
-			vertices[i] = {center + (x - center) * squeeze, Top + bottom * Height, 1.f,
+			vertices[i] = {center + (x - center) * squeeze, Top + row * Height / Strips, 1.f,
 			               static_cast<float>(right * WorldView::Rows),
-			               static_cast<float>((half + bottom) * MapSize)};
+			               static_cast<float>(half * MapSize + row * SquareSize)};
 		}
-		gfx.World(pixels, WorldView::MaxLines, vertices, 12);
+		gfx.World(pixels, WorldView::MaxLines, vertices, Count);
 
 		// the grid that map squares are named after
 		for (int i = 0; i <= MapSize / SquareSize; i++) {

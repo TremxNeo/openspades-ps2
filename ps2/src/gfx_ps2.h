@@ -33,7 +33,6 @@ namespace ps2 {
 		void World(const uint32_t *pixels, int lines, const WorldVertex *vertices,
 		           int count) override;
 		void Triangles(const SolidVertex *vertices, int count) override;
-		void ClearDepth() override;
 		void Rect(float x, float y, float w, float h, uint32_t color) override;
 		void Image(float x, float y, float w, float h, float u, float v, float uw, float vh,
 		           uint32_t color) override;
@@ -50,6 +49,11 @@ namespace ps2 {
 		GSGLOBAL *gs;
 		/** VRAM addresses, in units of 256 bytes. */
 		u32 worldBase, sheetBase, minimapBase, paletteBase;
+		/** How many lines of the world picture there is room for. */
+		int worldLinesLog2;
+		/** Where the depth buffer is, in pages, and for how many lines of the picture. */
+		u32 depthPage;
+		int bandHeight;
 
 		u64 *packets[2];
 		int packetIndex = 0;
@@ -72,6 +76,10 @@ namespace ps2 {
 		void SetState(State s);
 		/** Continues or starts a list of two-corner shapes, and returns room for one. */
 		u64 *AddSprite(State s, int words);
+		void WorldPart(const uint32_t *pixels, int firstLine, int lines,
+		               const WorldVertex *vertices, int count);
+		/** Prepares the part of the picture from line `y` for depth-tested triangles. */
+		void StartBand(int y);
 		void UploadImage(const void *data, u32 base, int bufferWidth, int format, int width,
 		                 int height, int quadwords, bool copy);
 	};

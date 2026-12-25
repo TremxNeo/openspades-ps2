@@ -44,15 +44,17 @@ namespace ps2 {
 		/**
 		 * Draws the world: triangles textured, with perspective correction, from
 		 * `pixels`, which is 256 texels wide and `lines` high. The pixels must stay
-		 * as they are until the next frame is complete.
+		 * as they are until the next frame is complete. It is best to have triangles
+		 * with the same lines together, and no triangle may use more than 128 lines.
 		 */
 		virtual void World(const uint32_t *pixels, int lines, const WorldVertex *vertices,
 		                   int count) = 0;
 
-		/** Depth-tested triangles, three vertices each. */
+		/**
+		 * Triangles, three vertices each. The depth decides between those of one call;
+		 * whatever is drawn next appears in front of them.
+		 */
 		virtual void Triangles(const SolidVertex *vertices, int count) = 0;
-		/** Makes whatever is drawn next appear in front of the triangles so far. */
-		virtual void ClearDepth() = 0;
 
 		virtual void Rect(float x, float y, float w, float h, uint32_t color) = 0;
 		/** Part of the picture sheet (see `assets.h`), multiplied by `color` (0x80 = 1). */

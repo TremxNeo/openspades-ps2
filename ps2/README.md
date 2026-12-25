@@ -38,9 +38,9 @@ The menu has the speed of looking and aiming, inverted looking, holding or
 pressing to crouch, and respawning. For the picture:
 
 - **Video mode**: 480i, 480p or 720p. A new mode has to be confirmed within 12
-  seconds, or the old one comes back. In 720p the game draws 640x720 pixels in 16
-  bit colour and the graphics chip doubles them sideways, because a full 1280x720
-  picture does not fit into the 4 MiB of video memory.
+  seconds, or the old one comes back. In 720p the game draws 640x720 pixels and
+  the graphics chip doubles them sideways, because a full 1280x720 picture does
+  not fit into the 4 MiB of video memory.
 - **Screen shape**: choose 16:9 if the TV stretches 480p to the whole screen.
 - **Detail**: how fine the world is drawn. Automatic follows the speed.
 - **View distance** and **field of view**.

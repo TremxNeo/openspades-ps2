@@ -52,10 +52,7 @@ namespace ps2 {
 	void HostGfx::Clear() {
 		SetSqueeze(1.f, 0.f);
 		std::fill(color.begin(), color.end(), 0x80000000U);
-		ClearDepth();
 	}
-	void HostGfx::ClearDepth() { std::fill(depth.begin(), depth.end(), 0.f); }
-
 	void HostGfx::SetSheet(std::vector<uint32_t> pixels, int width, int height) {
 		sheet = std::move(pixels);
 		sheetWidth = width;
@@ -98,6 +95,7 @@ namespace ps2 {
 	}
 
 	void HostGfx::Triangles(const SolidVertex *vertices, int count) {
+		std::fill(depth.begin(), depth.end(), 0.f);
 		for (int i = 0; i + 2 < count; i += 3) {
 			const SolidVertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
 			Rasterize(a.x, a.y, b.x, b.y, c.x, c.y, [&](int x, int y, float wa, float wb, float wc) {

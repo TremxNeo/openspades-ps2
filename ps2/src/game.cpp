@@ -653,7 +653,6 @@ namespace ps2 {
 		effects->DrawSmoke(gfx, cam);
 
 		if (player.IsAlive()) {
-			gfx.ClearDepth();
 			viewWeapon->Draw(renderer, player, world->GetTime());
 			DrawMuzzleFlash(gfx, cam);
 			renderer.Flush(gfx);

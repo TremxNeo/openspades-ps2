@@ -2,6 +2,7 @@
 
 #include "gfx_ps2.h"
 
+#include <algorithm>
 #include <cstring>
 #include <malloc.h>
 #include <stdexcept>
@@ -85,6 +86,7 @@ namespace ps2 {
 	Ps2Gfx::Ps2Gfx(Settings::Video video) {
 		gs = gsKit_init_global();
 		gs->Width = static_cast<int>(ViewW);
+		gs->PSM = GS_PSM_CT32;
 		gs->PSMZ = GS_PSMZ_16S;
 		gs->ZBuffering = GS_SETTING_ON;
 		gs->DoubleBuffering = GS_SETTING_ON;
@@ -118,8 +120,7 @@ namespace ps2 {
 		int height = static_cast<int>(ViewH);
 		gs->Interlace = GS_NONINTERLACED;
 		gs->Field = GS_FRAME;
-		gs->PSM = GS_PSM_CT32;
-		gs->Dithering = GS_SETTING_OFF;
+		gs->ZBuffering = GS_SETTING_ON;
 		switch (video) {
 			case Settings::Video::Interlaced480:
 				// 60 Hz on PAL consoles too: their taller picture would not fit into VRAM
@@ -130,10 +131,11 @@ namespace ps2 {
 			case Settings::Video::Progressive480: gs->Mode = GS_MODE_DTV_480P; break;
 			case Settings::Video::Progressive720:
 				// Two 1280 pixels wide pictures do not fit into VRAM, so the GS doubles
-				// every pixel sideways. 16 bit colours make room for all 720 lines.
+				// every pixel sideways. Even so, they leave only 1/10 of it: the world
+				// picture and the depth buffer share a small area, and are used piece by
+				// piece.
 				gs->Mode = GS_MODE_DTV_720P;
-				gs->PSM = GS_PSM_CT16S;
-				gs->Dithering = GS_SETTING_ON;
+				gs->ZBuffering = GS_SETTING_OFF;
 				height = 720;
 				break;
 		}
@@ -148,7 +150,18 @@ namespace ps2 {
 				throw std::runtime_error("out of video memory");
 			return address / 256;
 		};
-		worldBase = allocate(WorldView::Rows, WorldView::MaxLines, GS_PSM_CT32);
+		if (gs->ZBuffering == GS_SETTING_ON) {
+			worldLinesLog2 = 10;
+			worldBase = allocate(WorldView::Rows, 1 << worldLinesLog2, GS_PSM_CT32);
+			depthPage = gs->ZBuffer / 8192;
+			bandHeight = height;
+		} else {
+			// 32 pages of 8 KiB, and 30 for a depth buffer of 640x192
+			worldLinesLog2 = 8;
+			worldBase = allocate(WorldView::Rows, 1 << worldLinesLog2, GS_PSM_CT32);
+			depthPage = worldBase / 32;
+			bandHeight = 192;
+		}
 		sheetBase = allocate(SheetSize, SheetSize, GS_PSM_T8);
 		minimapBase = allocate(MinimapSize, MinimapSize, GS_PSM_CT16);
 		paletteBase = allocate(16, 16, GS_PSM_CT32);
@@ -199,20 +212,19 @@ namespace ps2 {
 		OpenDma();
 
 		const u64 setup[][2] = {
-		  {GS_SETREG_FRAME(gs->ScreenBuffer[drawBuffer] / 8192, gs->Width / 64, gs->PSM, 0),
+		  {GS_SETREG_FRAME(gs->ScreenBuffer[drawBuffer] / 8192, gs->Width / 64, GS_PSM_CT32, 0),
 		   GS_FRAME_1},
 		  {GS_SETREG_XYOFFSET(2048 * 16, 2048 * 16), GS_XYOFFSET_1},
 		  {GS_SETREG_SCISSOR(0, gs->Width - 1, 0, gs->Height - 1), GS_SCISSOR_1},
 		  {1, GS_PRMODECONT},
 		  {1, GS_COLCLAMP},
-		  {gs->Dithering == GS_SETTING_ON, GS_DTHE},
+		  {0, GS_DTHE},
 		  {0, GS_PABE},
 		  {0, GS_FBA_1},
 		  {GS_SETREG_TEXA(0x80, 0, 0x80), GS_TEXA},
 		  {GS_SETREG_CLAMP(1, 1, 0, 0, 0, 0), GS_CLAMP_1},
 		};
 		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
-		ClearDepth();
 	}
 
 	void Ps2Gfx::End() {
@@ -233,7 +245,7 @@ namespace ps2 {
 		FlushCache(0); // write everything back to memory
 		*GS_CSR = 2;   // forget the last FINISH
 		nextDisplay = (gs->ScreenBuffer[drawBuffer] / 8192) | ((gs->Width / 64) << 9) |
-		              (gs->PSM << 15);
+		              (GS_PSM_CT32 << 15);
 		*R_EE_D2_QWC = 0;
 		*R_EE_D2_TADR = reinterpret_cast<u32>(packets[packetIndex]);
 		flipPending = true;
@@ -248,12 +260,14 @@ namespace ps2 {
 	void Ps2Gfx::UploadImage(const void *data, u32 base, int bufferWidth, int format, int width,
 	                         int height, int quadwords, bool copy) {
 		const u64 setup[][2] = {
+		  // let whatever was drawn from or to this memory finish
+		  {0, GS_TEXFLUSH},
 		  {GS_SETREG_BITBLTBUF(0, 0, 0, base, bufferWidth, format), GS_BITBLTBUF},
 		  {0, GS_TRXPOS},
 		  {GS_SETREG_TRXREG(width, height), GS_TRXREG},
 		  {0, GS_TRXDIR},
 		};
-		SetRegisters(setup, 4);
+		SetRegisters(setup, 5);
 		const char *from = static_cast<const char *>(data);
 		while (quadwords > 0) {
 			const int part = quadwords > 0x4000 ? 0x4000 : quadwords;
@@ -290,29 +304,56 @@ namespace ps2 {
 	}
 
 	void Ps2Gfx::World(const uint32_t *pixels, int lines, const WorldVertex *vertices, int count) {
+		const int capacity = 1 << worldLinesLog2;
+		if (lines <= capacity) {
+			WorldPart(pixels, 0, lines, vertices, count);
+			return;
+		}
+		// only some of the lines at a time, with those next to them for the filter
+		auto low = [&](int i) {
+			return std::min(std::min(vertices[i].v, vertices[i + 1].v), vertices[i + 2].v) - 1.f;
+		};
+		auto high = [&](int i) {
+			return std::max(std::max(vertices[i].v, vertices[i + 1].v), vertices[i + 2].v) + 1.f;
+		};
+		for (int i = 0, end; i < count; i = end) {
+			const int first =
+			  std::max(0, std::min(static_cast<int>(low(i)), lines - capacity));
+			for (end = i + 3; end < count; end += 3)
+				if ((first > 0 && low(end) < first) ||
+				    (first + capacity < lines && high(end) > first + capacity))
+					break;
+			WorldPart(pixels + first * WorldView::Rows, first, capacity, vertices + i, end - i);
+		}
+	}
+
+	void Ps2Gfx::WorldPart(const uint32_t *pixels, int firstLine, int lines,
+	                       const WorldVertex *vertices, int count) {
 		if (count <= 0 || !HasRoom(count * 3 + 64))
 			return;
 		UploadImage(pixels, worldBase, WorldView::Rows / 64, GS_PSM_CT32, WorldView::Rows, lines,
 		            lines * (WorldView::Rows / 4), false);
 		const u64 setup[][2] = {
-		  // 256x1024, colours as they are
-		  {GS_SETREG_TEX0(worldBase, WorldView::Rows / 64, GS_PSM_CT32, 8, 10, 0, 1, 0, 0, 0, 0, 0),
+		  // 256 texels wide, colours as they are
+		  {GS_SETREG_TEX0(worldBase, WorldView::Rows / 64, GS_PSM_CT32, 8, worldLinesLog2, 0, 1, 0, 0,
+		                  0, 0, 0),
 		   GS_TEX0_1},
 		  {Bilinear, GS_TEX1_1},
 		  {DepthAlways, GS_TEST_1},
-		  {GS_SETREG_ZBUF(gs->ZBuffer / 8192, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
+		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
 		  {Prim(PrimTriangle, true, false, false), GS_PRIM},
 		};
 		SetRegisters(setup, 5);
 		state = State::Other;
 
-		const float scaleU = 1.f / WorldView::Rows, scaleV = 1.f / WorldView::MaxLines;
+		const float scaleU = 1.f / WorldView::Rows, scaleV = 1.f / (1 << worldLinesLog2);
+		const float offsetV = static_cast<float>(firstLine);
 		*cursor++ = GifTag(count, FormatRegisterList, 3);
 		*cursor++ = RegSt | (RegRgbaq << 4) | (RegXyz2 << 8);
 		u64 *out = cursor;
 		for (const WorldVertex *p = vertices, *end = vertices + count; p != end; p++) {
 			*out++ = FloatBits(p->u * p->q * scaleU) |
-			         (static_cast<u64>(FloatBits(p->v * p->q * scaleV)) << 32);
+			         (static_cast<u64>(FloatBits((p->v - offsetV) * p->q * scaleV)) << 32);
 			*out++ = 0x80808080U | (static_cast<u64>(FloatBits(p->q)) << 32);
 			*out++ = At(p->x, p->y);
 		}
@@ -322,51 +363,76 @@ namespace ps2 {
 	}
 
 	void Ps2Gfx::Triangles(const SolidVertex *vertices, int count) {
-		const u64 setup[][2] = {
-		  {DepthNearer, GS_TEST_1},
-		  {GS_SETREG_ZBUF(gs->ZBuffer / 8192, GS_PSMZ_16S & 15, 0), GS_ZBUF_1},
-		  {Blend, GS_ALPHA_1},
-		  {Prim(PrimTriangle, false, true, false), GS_PRIM},
-		};
-		if (count <= 0 || !HasRoom(64))
+		if (count <= 0 || !HasRoom(1024))
 			return;
-		SetRegisters(setup, 4);
-		state = State::Other;
+		// more than anyone can see is left out
+		count = std::min(count, static_cast<int>(limit - cursor - 1024) / 2 / 3 * 3);
 
-		while (count > 0) {
-			int part = count > 3 * 8192 ? 3 * 8192 : count;
-			if (!HasRoom(part * 2 + 64))
-				return; // more than anyone can see; leave the rest out
-			count -= part;
-			*cursor++ = GifTag(part, FormatRegisterList, 2);
-			*cursor++ = RegRgbaq | (RegXyz2 << 4);
-			u64 *out = cursor;
-			for (; part > 0; part--, vertices++) {
-				*out++ = vertices->color;
-				*out++ = At(vertices->x, vertices->y,
-				                  static_cast<u32>(static_cast<int>(vertices->depth * ZMax)));
-			}
-			cursor = out;
+		float top = ViewH, bottom = 0.f;
+		for (int i = 0; i < count; i++) {
+			top = std::min(top, vertices[i].y);
+			bottom = std::max(bottom, vertices[i].y);
 		}
+
+		// The first band has the vertices in its commands, and the others refer to them.
+		const u64 *list = nullptr;
+		int listSize = 0;
+		for (int y = 0; y < gs->Height; y += bandHeight) {
+			if (bottom * scaleY < y - 1 || top * scaleY > y + bandHeight + 1)
+				continue;
+			StartBand(y);
+			if (list) {
+				Reference(list, listSize);
+				continue;
+			}
+			list = cursor;
+			while (count > 0) {
+				int part = std::min(count, 3 * 8192);
+				count -= part;
+				*cursor++ = GifTag(part, FormatRegisterList, 2);
+				*cursor++ = RegRgbaq | (RegXyz2 << 4);
+				u64 *out = cursor;
+				for (; part > 0; part--, vertices++) {
+					*out++ = vertices->color;
+					*out++ = At(vertices->x, vertices->y,
+					            static_cast<u32>(static_cast<int>(vertices->depth * ZMax)));
+				}
+				cursor = out;
+			}
+			listSize = (cursor - list) / 2;
+		}
+
+		const u64 whole[][2] = {
+		  {GS_SETREG_SCISSOR(0, gs->Width - 1, 0, gs->Height - 1), GS_SCISSOR_1},
+		};
+		SetRegisters(whole, 1);
+		state = State::Other;
 	}
 
-	void Ps2Gfx::ClearDepth() {
-		if (!HasRoom(64))
-			return;
+	void Ps2Gfx::StartBand(int y) {
 		const u64 frame =
-		  GS_SETREG_FRAME(gs->ScreenBuffer[drawBuffer] / 8192, gs->Width / 64, gs->PSM, 0);
-		const u64 before[][2] = {
-		  {frame | (0xffffffffULL << 32), GS_FRAME_1}, // depth only
+		  GS_SETREG_FRAME(gs->ScreenBuffer[drawBuffer] / 8192, gs->Width / 64, GS_PSM_CT32, 0);
+		// A page of the depth buffer has 64x64 pixels. The buffer "starts" so far
+		// before the memory it has that line `y` is the first one inside.
+		const u32 depthStart = depthPage - y / 64 * (gs->Width / 64);
+		const int last = std::min(y + bandHeight, gs->Height) - 1;
+		const u64 setup[][2] = {
+		  // clear the depth, and only that
+		  {frame | (0xffffffffULL << 32), GS_FRAME_1},
+		  {GS_SETREG_SCISSOR(0, gs->Width - 1, y, last), GS_SCISSOR_1},
 		  {DepthAlways, GS_TEST_1},
-		  {GS_SETREG_ZBUF(gs->ZBuffer / 8192, GS_PSMZ_16S & 15, 0), GS_ZBUF_1},
+		  {GS_SETREG_ZBUF(depthStart, GS_PSMZ_16S & 15, 0), GS_ZBUF_1},
 		  {Prim(PrimSprite, false, false, false), GS_PRIM},
 		  {0, GS_RGBAQ},
 		  {At(0.f, 0.f), GS_XYZ2},
 		  {At(ViewW + 1.f, ViewH + 1.f), GS_XYZ2},
+		  // then draw
 		  {frame, GS_FRAME_1},
+		  {DepthNearer, GS_TEST_1},
+		  {Blend, GS_ALPHA_1},
+		  {Prim(PrimTriangle, false, true, false), GS_PRIM},
 		};
-		SetRegisters(before, 8);
-		state = State::Other;
+		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
 	}
 
 	void Ps2Gfx::SetState(State s) {
@@ -375,7 +441,7 @@ namespace ps2 {
 		state = s;
 		const u64 setup[][2] = {
 		  {DepthAlways, GS_TEST_1},
-		  {GS_SETREG_ZBUF(gs->ZBuffer / 8192, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
+		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
 		  {Blend, GS_ALPHA_1},
 		  {Prim(PrimSprite, s == State::Image, true, true), GS_PRIM},
 		  {GS_SETREG_TEX0(sheetBase, SheetSize / 64, GS_PSM_T8, 8, 8, 1, 0, paletteBase,
@@ -463,7 +529,7 @@ namespace ps2 {
 			            MinimapSize, quadwords, true);
 		const u64 setup[][2] = {
 		  {DepthAlways, GS_TEST_1},
-		  {GS_SETREG_ZBUF(gs->ZBuffer / 8192, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
+		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
 		  {GS_SETREG_TEX0(minimapBase, MinimapSize / 64, GS_PSM_CT16, 7, 7, 0, 1, 0, 0, 0, 0, 0),
 		   GS_TEX0_1},
 		  {scaleY == 1.f && squeeze == 1.f ? Nearest : Bilinear, GS_TEX1_1},
