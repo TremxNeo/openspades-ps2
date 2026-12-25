@@ -46,6 +46,7 @@ SOUNDS = [
     ("BlockDestroy", "Misc/BlockDestroy", 1.6),
     ("BlockFall", "Misc/BlockFall", 1.4),
     ("FallHurt", "Player/FallHurt", 1),
+    ("Flashlight", "Player/Flashlight", 1),
     ("Jump", "Player/Jump", 1),
     ("Land", "Player/Land", 1),
     ("WaterJump", "Player/WaterJump", 1.8),

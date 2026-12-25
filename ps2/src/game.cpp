@@ -40,7 +40,7 @@ namespace ps2 {
 		constexpr float MaxPitch = 1.5f; // about 86 degrees
 		// a ledge above the river, facing the southern mountain
 		constexpr float SpawnX = 260.5f, SpawnY = 300.5f, SpawnYaw = 1.25f;
-		constexpr float RespawnTime = 3.f;
+		constexpr float RespawnTime = 5.f;
 
 		SoundParam Volume(float volume, float referenceDistance = 1.f) {
 			SoundParam param;
@@ -51,7 +51,8 @@ namespace ps2 {
 	} // namespace
 
 	Game::Game(const unsigned char *vxl, std::size_t size, const Assets &assets, Audio &audio)
-	    : audio(audio), heldLight(MakeVector3(1, 1, 1)), blastPosition(MakeVector3(0, 0, 0)) {
+	    : audio(audio), heldLight(MakeVector3(1, 1, 1)),
+	      flashlightFront(MakeVector3(1, 0, 0)), blastPosition(MakeVector3(0, 0, 0)) {
 		auto properties =
 		  std::make_shared<spades::client::GameProperties>(spades::ProtocolVersion::v075);
 		world.reset(new World(properties));
@@ -90,6 +91,10 @@ namespace ps2 {
 		while (ground < 62 && !map->IsSolid((int)SpawnX, (int)SpawnY, ground))
 			ground++;
 
+		static const WeaponType guns[Settings::NumGuns] = {RIFLE_WEAPON, SMG_WEAPON,
+		                                                   SHOTGUN_WEAPON};
+		settings.gun = settings.nextGun;
+		const WeaponType weaponType = guns[settings.gun];
 		std::unique_ptr<Player> player(
 		  new Player(*world, 0, weaponType, 0, MakeVector3(SpawnX, SpawnY, ground - 2.4f),
 		             world->GetTeam(0).color));
@@ -105,6 +110,7 @@ namespace ps2 {
 
 		controls.Reset();
 		viewWeapon->Reset(GetPlayer());
+		flashlightFront = GetPlayer().GetFront();
 		hud->Clear();
 		fireVibration = muzzleFlash = deadTime = 0.f;
 		fallDamage = blastDamage = 0;
@@ -129,16 +135,28 @@ namespace ps2 {
 		player.SetTool(static_cast<Player::ToolType>(tool));
 	}
 
-	void Game::SelectWeapon(int step) {
-		static const WeaponType types[3] = {RIFLE_WEAPON, SMG_WEAPON, SHOTGUN_WEAPON};
-		static const char *const names[3] = {"Rifle", "SMG", "Shotgun"};
-		int i = weaponType == RIFLE_WEAPON ? 0 : weaponType == SMG_WEAPON ? 1 : 2;
-		i = (i + step + 3) % 3;
-		weaponType = types[i];
-		GetPlayer().SetWeaponType(weaponType);
-		GetPlayer().GetWeapon().Reset(); // fills it up
-		viewWeapon->RaiseAgain();
-		hud->ShowAlert(names[i], Hud::AlertType::Notice, 1.f);
+	void Game::ChooseColor(float dt, const PadState &pad, uint32_t pressed) {
+		if (pressed & ButtonDown)
+			SelectColor(paletteIndex + 1);
+		// one step at a time, and again while the stick stays there
+		constexpr float Threshold = 0.5f, FirstDelay = 0.3f, Delay = 0.12f;
+		const float x = fabsf(pad.rx), y = fabsf(pad.ry);
+		if (std::max(x, y) < Threshold) {
+			colorRepeat = -1.f;
+			return;
+		}
+		const bool first = colorRepeat < 0.f;
+		colorRepeat = std::max(colorRepeat - dt, 0.f);
+		if (!first && colorRepeat > 0.f)
+			return;
+		colorRepeat = first ? FirstDelay : Delay;
+		// 8 hues below each other, with 8 shades each
+		int column = paletteIndex & 7, row = paletteIndex >> 3;
+		if (x > y)
+			column += pad.rx > 0.f ? 1 : -1;
+		else
+			row += pad.ry > 0.f ? 1 : -1;
+		SelectColor(((row & 7) << 3) | (column & 7));
 	}
 
 	bool Game::CanUseToolNow() {
@@ -148,30 +166,30 @@ namespace ps2 {
 		       !player.GetInput().sprint && !viewWeapon->IsChangingTool(player);
 	}
 
-	void Game::HandleInput(float dt, const PadState &pad, uint32_t pressed, uint32_t repeated) {
+	void Game::HandleInput(float dt, const PadState &pad, uint32_t pressed) {
 		Player &player = GetPlayer();
 		const uint32_t held = pad.buttons;
 
-		const Controls::Turn turn = controls.Look(pad, viewWeapon->GetZoom(player), dt);
+		hudState.choosingColor =
+		  player.GetTool() == Player::ToolBlock && (held & ButtonDown) != 0;
+		PadState look = pad;
+		if (hudState.choosingColor) {
+			ChooseColor(dt, pad, pressed);
+			look.rx = look.ry = 0.f;
+		}
+		const Controls::Turn turn = controls.Look(look, viewWeapon->GetZoom(player), dt);
 		yaw += turn.yaw;
 		pitch += turn.pitch;
 		pitch = std::max(-MaxPitch, std::min(pitch, MaxPitch));
 		player.SetOrientation(
 		  MakeVector3(cosf(yaw) * cosf(pitch), sinf(yaw) * cosf(pitch), sinf(pitch)));
 
-		if (player.GetTool() == Player::ToolWeapon) {
-			if (pressed & ButtonLeft)
-				SelectWeapon(-1);
-			if (pressed & ButtonRight)
-				SelectWeapon(1);
-		} else {
-			// eight shades in a row, and the next row
-			if (repeated & ButtonLeft)
-				SelectColor(paletteIndex + 63);
-			if (repeated & ButtonRight)
-				SelectColor(paletteIndex + 1);
-			if (repeated & ButtonDown)
-				SelectColor(paletteIndex + 8);
+		if (pressed & ButtonLeft)
+			settings.ChangeSmallMap(1);
+		if (pressed & ButtonRight) {
+			flashlight = !flashlight;
+			flashlightTime = 0.f;
+			audio.PlayLocal(SoundId::Flashlight);
 		}
 
 		if (pressed & ButtonR1)
@@ -263,10 +281,8 @@ namespace ps2 {
 			hudState.showHelp = false;
 			mapScreen.SetOpen(false);
 		} else if (mapScreen.IsOpen()) {
-			constexpr int count = 3;
-			const int step = (pressed & ButtonRight) ? 1 : (pressed & ButtonLeft) ? count - 1 : 0;
-			settings.smallMap =
-			  static_cast<Settings::SmallMap>((static_cast<int>(settings.smallMap) + step) % count);
+			if (pressed & (ButtonLeft | ButtonRight))
+				settings.ChangeSmallMap((pressed & ButtonRight) ? 1 : -1);
 			if (pressed & (ButtonUp | ButtonCircle))
 				mapScreen.SetOpen(false);
 		} else if (!busy && (pressed & ButtonUp)) {
@@ -275,10 +291,13 @@ namespace ps2 {
 
 		if (GetPlayer().IsAlive()) {
 			if (busy || menu.IsOpen() || mapScreen.IsOpen())
-				HandleInput(dt, PadState(), 0, 0);
+				HandleInput(dt, PadState(), 0);
 			else
-				HandleInput(dt, pad, pressed, repeated);
+				HandleInput(dt, pad, pressed);
 		} else {
+			if (!busy && !menu.IsOpen() && !mapScreen.IsOpen() &&
+			    (pressed & (ButtonLeft | ButtonRight)))
+				settings.ChooseGun((pressed & ButtonRight) ? 1 : -1);
 			deadTime += dt;
 			if (deadTime > RespawnTime)
 				Spawn();
@@ -315,6 +334,14 @@ namespace ps2 {
 		hud->Update(dt);
 		if (settings.lensFlare)
 			lensFlare.Update(dt, player.GetEye(), surface->HighestZ(), *effects);
+		// as in ClientPlayer::Update
+		flashlightTime += dt;
+		const Vector3 lag = player.GetFront() - flashlightFront;
+		if (lag.GetLength() > 0.1f)
+			flashlightFront += lag.Normalize() * (lag.GetLength() - 0.1f);
+		flashlightFront = (flashlightFront +
+		                   (player.GetFront() - flashlightFront) * (1.f - expf(-13.8f * dt)))
+		                    .Normalize();
 		heldLight += (surface->LightAt(player.GetEye()) - heldLight) * std::min(dt * 8.f, 1.f);
 		fireVibration = std::max(fireVibration - dt * 10.f, 0.f);
 		muzzleFlash = std::max(muzzleFlash - dt, 0.f);
@@ -637,6 +664,17 @@ namespace ps2 {
 		              RGBA(128, 96, 48, 0x80), true);
 	}
 
+	void Game::DrawFlashlight(Gfx &gfx, const Camera &cam) {
+		const Vector3 v = cam.ToView(MakeVector3(cam.x, cam.y, cam.z) + flashlightFront);
+		if (v.z < 0.2f)
+			return;
+		float x, y;
+		cam.ViewToScreen(v, x, y);
+		// it shines 45 degrees to each side
+		gfx.Spotlight(x, y, ViewW * 0.5f / cam.tanX, ViewH * 0.5f / cam.tanY,
+		              1.f - expf(flashlightTime * -5.f));
+	}
+
 	void Game::PrepareAtmosphere(const Camera &cam) {
 		const IntVector3 fogColor = world->GetFogColor();
 		const int distance = Settings::Distances[settings.distance];
@@ -668,6 +706,8 @@ namespace ps2 {
 		worldView->Render(*world->GetMap(), *surface, cam, atmosphere, world->GetFogColor(),
 		                  shownDistance, detail, style.water ? world->GetTime() : -1.f);
 		worldView->Draw(gfx);
+		if (flashlight && player.IsAlive())
+			DrawFlashlight(gfx, cam);
 
 		ModelRenderer renderer(cam, atmosphere);
 		effects->DrawSolid(renderer, cam);
@@ -695,6 +735,8 @@ namespace ps2 {
 		hudState.showSpeed = settings.showSpeed;
 		hudState.smallMap = settings.smallMap;
 		hudState.wide = settings.IsWide();
+		hudState.respawnTime = std::max(RespawnTime - deadTime, 0.f);
+		hudState.nextGun = Settings::GunNames[settings.nextGun];
 		hud->Draw(gfx, *world, player, hudState);
 		menu.Draw(gfx, settings);
 	}

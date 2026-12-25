@@ -44,11 +44,20 @@ namespace ps2 {
 		/**
 		 * Draws the world: triangles textured, with perspective correction, from
 		 * `pixels`, which is 256 texels wide and `lines` high. The pixels must stay
-		 * as they are until the next frame is complete. It is best to have triangles
+		 * as they are until the next frame is complete. Their alpha is for
+		 * `Spotlight`. It is best to have triangles
 		 * with the same lines together, and no triangle may use more than 128 lines.
 		 */
 		virtual void World(const uint32_t *pixels, int lines, const WorldVertex *vertices,
 		                   int count) = 0;
+
+		/**
+		 * Makes a round part of the world brighter: by the alpha of its pixels, and
+		 * less towards the edge. Has to come right after `World`. The light reaches
+		 * `radiusX` and `radiusY` far, but most of it is in the middle third.
+		 */
+		virtual void Spotlight(float x, float y, float radiusX, float radiusY,
+		                       float strength) = 0;
 
 		/**
 		 * Triangles, three vertices each. The depth decides between those of one call;
@@ -74,6 +83,17 @@ namespace ps2 {
 		virtual void Minimap(const uint16_t *pixels, bool changed, float x, float y) = 0;
 
 	protected:
+		/** Brightness of `Gfx/Spotlight.jpg`, from the centre to the edge. */
+		struct SpotlightRing {
+			float radius, brightness;
+		};
+		enum { NumSpotlightRings = 7 };
+		static constexpr SpotlightRing SpotlightRings[NumSpotlightRings] = {
+		  {0.f, 1.f},   {.24f, .97f}, {.29f, .8f}, {.34f, .3f},
+		  {.42f, .2f}, {.62f, .08f}, {.92f, 0.f}};
+		/** Its colour, as in ClientPlayer::AddToSceneFirstPersonView. */
+		static constexpr float SpotlightColor[3] = {1.f, .6f, .4f};
+
 		float squeeze = 1.f, squeezeOffset = 0.f;
 		float Squeezed(float x) const { return x * squeeze + squeezeOffset; }
 	};

@@ -168,7 +168,7 @@ namespace ps2 {
 			alignRight();
 			const char *const message = DrawAmmo(gfx, player);
 			if (player.GetTool() == Player::ToolBlock)
-				DrawPalette(gfx, state.paletteIndex);
+				DrawPalette(gfx, state.paletteIndex, state.choosingColor);
 			if (state.smallMap != Settings::SmallMap::Off)
 				DrawMinimap(gfx, world, player,
 				            state.smallMap == Settings::SmallMap::Near ? 1 : 2);
@@ -180,8 +180,16 @@ namespace ps2 {
 			gfx.SetSqueeze(1.f, 0.f);
 			gfx.Rect(0, 0, ViewW, ViewH, RGBA(80, 0, 0, 48));
 			alignCenter();
-			const char *text = "You died. Back in a moment.";
+			char text[48];
+			std::snprintf(text, sizeof(text), "You died. Back in %d.",
+			              static_cast<int>(state.respawnTime) + 1);
 			DrawText(gfx, (ViewW - TextWidth(text)) * 0.5f, ViewH * 0.4f, text, White);
+			std::snprintf(text, sizeof(text), "Next gun: %s", state.nextGun);
+			DrawText(gfx, (ViewW - TextWidth(text)) * 0.5f, ViewH * 0.4f + 34.f, text,
+			         Tint(1.f, 1.f, .5f));
+			const char *const hint = "D-pad left / right: change it";
+			DrawText(gfx, (ViewW - TextWidth(hint)) * 0.5f, ViewH * 0.4f + 56.f, hint,
+			         Tint(.7f, .7f, .7f));
 		}
 
 		alignLeft();
@@ -299,8 +307,13 @@ namespace ps2 {
 		return message;
 	}
 
-	void Hud::DrawPalette(Gfx &gfx, int selected) {
+	void Hud::DrawPalette(Gfx &gfx, int selected, bool choosing) {
 		const float left = Right - 84.f, top = Bottom - DigitHeight - 100.f;
+		if (choosing) {
+			gfx.Rect(left, top + 1.f, 86.f, 86.f, RGBA(128, 128, 128, 64));
+			const char *const hint = "Right stick";
+			DrawText(gfx, Right - TextWidth(hint), top - LineHeight - 2.f, hint, White);
+		}
 		// `Palette.png`: the plain and the selected frame, each as fill and outline
 		auto cell = [&](int i, float v) {
 			const IntVector3 c = PaletteColor(i);
@@ -427,7 +440,9 @@ namespace ps2 {
 		  {"Square", "Reload, or copy a block's colour"},
 		  {"Triangle", "Spade / block"},
 		  {"D-pad up", "Map"},
-		  {"D-pad", "Another gun, or block colour"},
+		  {"D-pad left", "Small map: near, far, off"},
+		  {"D-pad right", "Flashlight"},
+		  {"D-pad down", "Block colour (hold: right stick)"},
 		  {"R2 + block", "Hold and move to build a line"},
 		  {"Start", "Settings"},
 		  {"Select", "Close this list"},

@@ -26,24 +26,34 @@ the game starts** for interlaced output instead.
 | R3 | Sneak |
 | Square | Gun: reload. Block: copy the colour you aim at |
 | Triangle | Spade / block |
-| D-pad up | Map. Left / right there changes the small map |
-| D-pad left / right | Gun: rifle, SMG or shotgun. Block: colour |
-| D-pad down | Block: next row of colours |
+| D-pad up | Map |
+| D-pad left | Small map: near, far or off |
+| D-pad right | Flashlight |
+| D-pad down | Block: next colour. Hold it to choose one with the right stick |
 | Start | Settings |
 | Select | Show the controls, the detail level and the time per frame |
 
 ## Settings
 
-The menu has the speed of looking and aiming, inverted looking, holding or
-pressing to crouch, and respawning. For the picture:
+L1 and R1 turn the pages of the menu. The first one has the speed of looking and
+aiming, inverted looking, holding or pressing to crouch, the gun and respawning.
+As in the desktop version, another gun is for the next life. D-pad left and
+right choose it on the screen that you see after dying, too.
+
+The second page is for the picture:
 
 - **Video mode**: 480i, 480p or 720p. A new mode has to be confirmed within 12
-  seconds, or the old one comes back. In 720p the game draws 640x720 pixels and
-  the graphics chip doubles them sideways, because a full 1280x720 picture does
-  not fit into the 4 MiB of video memory.
+  seconds, or the old one comes back. In 720p the game draws 640x720 pixels in
+  full colour and the graphics chip doubles them sideways, because a full
+  1280x720 picture does not fit into the 4 MiB of video memory.
 - **Screen shape**: choose 16:9 if the TV stretches 480p to the whole screen.
 - **Detail**: how fine the world is drawn. Automatic follows the speed.
 - **View distance** and **field of view**.
+- **Sun and shade**: shadows, bluish shade and darker corners.
+- **Fog**: the desktop version's fog, clear nearby and bluish far away.
+- **Water**: waves, and the sky's reflection in it.
+- **Glow**, **lens flare** and **motion blur**, which the graphics chip draws. Only
+  motion blur is off at first.
 
 Settings are not saved yet.
 
@@ -73,7 +83,11 @@ Written for the PS2, in `ps2/src/`:
   through the eye, and the graphics chip puts them on the screen with correct
   perspective in every direction, straight up and down included. The number of
   planes follows the speed, so detail drops before the frame rate does.
-- `surface_map.cpp`: one word per map column, for the renderer.
+- `surface_map.cpp`: one word per map column, for the renderer, with sunlight and
+  shade worked out ahead of time.
+- `atmosphere.cpp`: tables of what light, fog, water and the flashlight do to a
+  colour, after the desktop version's shaders.
+- `lens_flare.cpp`: after `GLLensFlareFilter`.
 - `model.cpp`: turns KV6 models into triangles.
 - `gfx_ps2.cpp`: graphics chip packets, built while the last one is drawn.
 - `audio_ps2.cpp`: plays sounds on the SPU2 from its own thread.

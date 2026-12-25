@@ -14,6 +14,7 @@ namespace ps2 {
 			LookUpDown,
 			Crouch,
 			Speed,
+			Gun,
 			Respawn,
 			Close,
 			// the second page
@@ -37,7 +38,7 @@ namespace ps2 {
 
 		const char *const Names[NumItems] = {
 		  "Look speed",    "Aiming speed", "Look up / down",   "Crouch",        "FPS counter",
-		  "Respawn",       "Back to the game",
+		  "Gun",           "Respawn",      "Back to the game",
 		  "Video mode",    "Screen shape", "Detail",           "View distance", "Field of view",
 		  "Sun and shade", "Fog",          "Water",            "Glow",          "Lens flare",
 		  "Motion blur"};
@@ -50,7 +51,7 @@ namespace ps2 {
 
 		constexpr float Left = 28.f, Width = 344.f, RowHeight = 21.f;
 		/** There is a gap above this one. */
-		constexpr int GapAbove[NumPages] = {Respawn, Sunlight};
+		constexpr int GapAbove[NumPages] = {Gun, Sunlight};
 
 		/** The value of an item in words. */
 		void Describe(int item, const Settings &s, char (&text)[24]) {
@@ -68,6 +69,10 @@ namespace ps2 {
 					std::snprintf(text, sizeof(text), "%d", Settings::Fields[s.field]);
 					return;
 				case Speed: word = s.showSpeed ? "On" : "Off"; break;
+				case Gun:
+					std::snprintf(text, sizeof(text), s.nextGun == s.gun ? "%s" : "%s, next life",
+					              Settings::GunNames[s.nextGun]);
+					return;
 				case Sunlight: word = s.sunlight ? "Shadows" : "Simple"; break;
 				case Fog: word = s.naturalFog ? "Natural" : "Simple"; break;
 				case Water: word = s.waves ? "Waves" : "Simple"; break;
@@ -143,6 +148,7 @@ namespace ps2 {
 			case Distance: choose(settings.distance, Settings::NumDistances); break;
 			case Field: choose(settings.field, Settings::NumFields); break;
 			case Speed: flip(settings.showSpeed); break;
+			case Gun: choose(settings.nextGun, Settings::NumGuns); break;
 			case Sunlight: flip(settings.sunlight); break;
 			case Fog: flip(settings.naturalFog); break;
 			case Water: flip(settings.waves); break;

@@ -77,7 +77,13 @@ namespace ps2 {
 		MapScreen mapScreen;
 		uint32_t previousButtons = 0;
 		int paletteIndex = 3;
-		WeaponType weaponType = RIFLE_WEAPON;
+		/** Until the right stick moves the colour again. */
+		float colorRepeat = 0.f;
+		bool flashlight = false;
+		/** Seconds since it was switched on. */
+		float flashlightTime = 0.f;
+		/** It follows the view a little late. */
+		spades::Vector3 flashlightFront;
 		/** Runs from 1 to 0 after a shot. */
 		float fireVibration = 0.f;
 		float muzzleFlash = 0.f;
@@ -92,8 +98,10 @@ namespace ps2 {
 		void PrepareAtmosphere(const Camera &cam);
 		void SelectColor(int index);
 		void SelectTool(int step);
-		void SelectWeapon(int step);
-		void HandleInput(float dt, const PadState &pad, uint32_t pressed, uint32_t repeated);
+		/** D-pad down: a tap for the next colour, or hold it and use the right stick. */
+		void ChooseColor(float dt, const PadState &pad, uint32_t pressed);
+		void DrawFlashlight(Gfx &gfx, const Camera &cam);
+		void HandleInput(float dt, const PadState &pad, uint32_t pressed);
 		bool CanUseToolNow();
 		void Hurt(int damage, KillType type, spades::Vector3 source);
 		Camera GetCamera();

@@ -32,6 +32,7 @@ namespace ps2 {
 
 		void World(const uint32_t *pixels, int lines, const WorldVertex *vertices,
 		           int count) override;
+		void Spotlight(float x, float y, float radiusX, float radiusY, float strength) override;
 		void Triangles(const SolidVertex *vertices, int count) override;
 		void Rect(float x, float y, float w, float h, uint32_t color) override;
 		void Image(float x, float y, float w, float h, float u, float v, float uw, float vh,

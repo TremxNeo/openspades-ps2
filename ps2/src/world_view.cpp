@@ -95,10 +95,11 @@ namespace ps2 {
 				return air.Shade(color, level, t);
 			}
 			/** The top of a column, or anything else that lies flat. */
-			inline uint32_t ShadeTop(uint32_t color, int z_, float t, uint32_t index) const {
+			inline uint32_t ShadeTop(uint32_t color, bool shaded, int z_, float t,
+			                         uint32_t index) const {
 				if (z_ == 63)
 					return air.ShadeWater(color, t, WaveAt(index));
-				return air.Shade(color, Atmosphere::Top, t);
+				return air.Shade(color, Atmosphere::Top + shaded, t);
 			}
 
 			/** Row where the ray towards height `z` at distance `t` falls. */
@@ -258,8 +259,9 @@ namespace ps2 {
 					const int z = CountTrailingZeros(tops);
 					if (f.dz[z] > 0.f)
 						Cover(Edge(f.Row(z, t1, inv1)), Edge(f.Row(z, t0, inv0)), [&] {
+							const bool shaded = z == top && (cell & SurfaceMap::Shaded);
 							if (z == top || f.surface->IsSunny(mx, my, z))
-								return f.ShadeTop(color(z), z, middle, index);
+								return f.ShadeTop(color(z), shaded, z, middle, index);
 							return f.Shade(color(z), Atmosphere::Foot, middle);
 						});
 				}
@@ -296,7 +298,7 @@ namespace ps2 {
 						const uint32_t index =
 						  SurfaceMap::IndexX(static_cast<int>(f.x + dirX * t) + 1024) +
 						  SurfaceMap::IndexY(static_cast<int>(f.y + dirY * t) + 1024);
-						pixels[span.hi - 1] = f.ShadeTop(f.water, 63, t, index);
+						pixels[span.hi - 1] = f.ShadeTop(f.water, false, 63, t, index);
 					}
 				}
 			}
@@ -395,7 +397,8 @@ namespace ps2 {
 									far = lo;
 								if (far < hi) {
 									Fill(pixels, far, hi,
-									     f.ShadeTop(cell & SurfaceMap::ColorMask, top,
+									     f.ShadeTop(cell & SurfaceMap::ColorMask,
+									                (cell & SurfaceMap::Shaded) != 0, top,
 									                (t0 + t1) * 0.5f, ix + iy));
 									hi = far;
 								}
@@ -569,7 +572,7 @@ namespace ps2 {
 		f.aboveEye = 0;
 		for (int z = 0; z < 63 && z + 1 < cam.z; z++)
 			f.aboveEye |= 1ULL << z;
-		f.sky = RGBA(fogColor.x, fogColor.y, fogColor.z);
+		f.sky = RGBA(fogColor.x, fogColor.y, fogColor.z, 0);
 		f.water = surface.WaterColor();
 		for (int z = 0; z <= 64; z++) {
 			float dz = z - cam.z;

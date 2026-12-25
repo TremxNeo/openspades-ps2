@@ -95,6 +95,29 @@ namespace ps2 {
 		}
 	}
 
+	void HostGfx::Spotlight(float x, float y, float radiusX, float radiusY, float strength) {
+		for (int j = 0; j < Height; j++)
+			for (int i = 0; i < Width; i++) {
+				const float dx = (i + 0.5f - x) / radiusX, dy = (j + 0.5f - y) / radiusY;
+				const float r = std::sqrt(dx * dx + dy * dy);
+				float light = 0.f;
+				for (int k = 1; k < NumSpotlightRings; k++) {
+					const SpotlightRing &a = SpotlightRings[k - 1], &b = SpotlightRings[k];
+					if (r >= a.radius && r < b.radius)
+						light = a.brightness + (b.brightness - a.brightness) * (r - a.radius) /
+						                         (b.radius - a.radius);
+				}
+				uint32_t &p = color[j * Width + i];
+				const float gain = std::min((p >> 24) / 128.f * light * strength, 1.99f);
+				uint32_t out = 0x80000000U;
+				for (int k = 0; k < 3; k++) {
+					const float v = (p >> (k * 8)) & 255;
+					out |= (uint32_t)std::min(v + v * SpotlightColor[k] * gain, 255.f) << (k * 8);
+				}
+				p = out;
+			}
+	}
+
 	void HostGfx::Triangles(const SolidVertex *vertices, int count) {
 		std::fill(depth.begin(), depth.end(), 0.f);
 		for (int i = 0; i + 2 < count; i += 3) {

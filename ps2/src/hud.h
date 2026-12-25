@@ -24,6 +24,11 @@ namespace ps2 {
 		struct State {
 			/** Selected colour, or -1 if the held colour was picked from the map. */
 			int paletteIndex = 0;
+			/** The right stick chooses a colour at the moment. */
+			bool choosingColor = false;
+			/** Seconds until a dead player comes back, and the gun they get then. */
+			float respawnTime = 0.f;
+			const char *nextGun = "";
 			float aimDownState = 0.f;
 			int framesPerSecond = 0;
 			/** For the controls page: lines in the world picture and milliseconds per frame. */
@@ -76,7 +81,7 @@ namespace ps2 {
 		void DrawHurtRing(Gfx &gfx, spades::client::Player &player);
 		/** Returns what else there is to say about it, or null. */
 		const char *DrawAmmo(Gfx &gfx, spades::client::Player &player);
-		void DrawPalette(Gfx &gfx, int selected);
+		void DrawPalette(Gfx &gfx, int selected, bool choosing);
 		/** Every pixel is `step` blocks wide. */
 		void DrawMinimap(Gfx &gfx, spades::client::World &world, spades::client::Player &player,
 		                 int step);

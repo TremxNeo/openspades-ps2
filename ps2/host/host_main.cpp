@@ -224,18 +224,23 @@ int main(int argc, char **argv) {
 	s.Hold(ButtonL2, 0.6f);
 	s.Save("rifle_aim");
 
-	s.Tap(ButtonRight);
-	s.Idle(0.8f);
-	Check(s.P().GetWeaponType() == SMG_WEAPON, "d-pad switches to the SMG");
+	const spades::Vector3 place = s.P().GetPosition();
+	s.game->GetSettings().ChooseGun(1);
+	s.Idle(0.1f);
+	Check(s.P().GetWeaponType() == RIFLE_WEAPON, "the gun stays the same in this life");
+	s.Respawn();
+	s.Idle(1.2f);
+	Check(s.P().GetWeaponType() == SMG_WEAPON, "the next life has the chosen gun");
 	s.Save("smg");
 	ammo = s.P().GetWeapon().GetAmmo();
 	s.Hold(ButtonR2, 0.5f);
 	Check(s.P().GetWeapon().GetAmmo() <= ammo - 4, "the SMG fires automatically");
 	s.Hold(ButtonL2, 0.6f);
 	s.Save("smg_aim");
-	s.Tap(ButtonRight);
-	s.Idle(0.8f);
-	Check(s.P().GetWeaponType() == SHOTGUN_WEAPON, "d-pad switches to the shotgun");
+	s.game->GetSettings().ChooseGun(1);
+	s.Respawn();
+	s.Idle(1.2f);
+	Check(s.P().GetWeaponType() == SHOTGUN_WEAPON, "and the one after that");
 	s.Save("shotgun");
 	ammo = s.P().GetWeapon().GetAmmo();
 	for (int i = 0; i < 3; i++) {
@@ -249,8 +254,11 @@ int main(int argc, char **argv) {
 	      "the shotgun reloads shell by shell");
 	s.Hold(ButtonL2, 0.6f);
 	s.Save("shotgun_aim");
-	s.Tap(ButtonRight);
-	s.Idle(0.8f);
+	s.game->GetSettings().ChooseGun(1);
+	s.Respawn();
+	// leave the ground at the start as it is
+	s.P().SetPosition(place);
+	s.Idle(1.2f);
 
 	// --- spade ------------------------------------------------------------------
 	s.audio.log.clear();
@@ -286,7 +294,7 @@ int main(int argc, char **argv) {
 		s.Stick(0.f, -0.5f, 1.f / 60.f);
 	s.audio.log.clear();
 	s.Tap(ButtonTriangle);
-	s.Tap(ButtonRight);
+	s.Tap(ButtonDown);
 	s.Tap(ButtonDown);
 	Check(s.P().GetTool() == Player::ToolBlock, "triangle selects the block tool");
 	s.Idle(0.8f);
@@ -394,9 +402,14 @@ int main(int argc, char **argv) {
 	s.Hold(ButtonR2, 1.5f);
 	s.Idle(2.f);
 	Check(!s.P().IsAlive(), "standing on a grenade kills");
+	s.Tap(ButtonLeft);
 	s.Save("dead");
-	s.Idle(4.f);
+	s.Idle(6.f);
 	Check(s.P().IsAlive() && s.P().GetHealth() == 100, "the player comes back");
+	Check(s.P().GetWeaponType() == SHOTGUN_WEAPON, "with the gun chosen in the meantime");
+	s.game->GetSettings().nextGun = 0;
+	s.Respawn();
+	s.Idle(1.f);
 
 	// --- looking around -----------------------------------------------------------------
 	s.Respawn();
@@ -427,6 +440,13 @@ int main(int argc, char **argv) {
 		for (int i = 0; i < 3; i++) {
 			const float dt = i == 0 ? 1.f / 60.f : i == 1 ? 1.f / 47.f : 1.f / 31.f;
 			s.Respawn();
+			// away from the holes that the checks before this one left
+			spades::Vector3 at = s.P().GetPosition() + spades::MakeVector3(12.f, 12.f, 0.f);
+			at.z = 0.f;
+			while (!s.game->GetWorld().GetMap()->IsSolid((int)at.x, (int)at.y, (int)at.z))
+				at.z += 1.f;
+			at.z -= 2.4f;
+			s.P().SetPosition(at);
 			s.Idle(1.f);
 			const spades::Vector3 from = s.P().GetPosition();
 			PadState pad;
@@ -517,9 +537,57 @@ int main(int argc, char **argv) {
 		s.Tap(ButtonUp);
 		s.Idle(0.6f);
 		s.Save("small_map_far");
+		s.Tap(ButtonLeft);
+		Check(settings.smallMap == Settings::SmallMap::Off, "d-pad left changes the small map too");
+		s.Tap(ButtonLeft);
+		Check(settings.smallMap == Settings::SmallMap::Near, "and goes round");
+		s.audio.log.clear();
+		const auto brightness = [&] {
+			s.Save("flashlight");
+			const uint32_t c = s.gfx.At(280, 250);
+			return (c & 255) + ((c >> 8) & 255) + ((c >> 16) & 255);
+		};
+		const uint32_t before = brightness();
 		s.Tap(ButtonRight);
-		Check(s.P().GetWeaponType() != RIFLE_WEAPON, "the d-pad is back to changing guns");
+		s.Idle(1.f);
+		Check(brightness() > before + 15, "d-pad right lights up the ground");
+		Check(s.audio.Has(SoundId::Flashlight), "the flashlight clicks");
+		s.Save("flashlight_on");
+		s.Tap(ButtonRight);
+		Check(brightness() < before + 5, "and goes off again");
 		settings = Settings();
+
+		s.Tap(ButtonTriangle);
+		if (s.P().GetTool() != Player::ToolBlock)
+			s.Tap(ButtonTriangle);
+		s.Idle(0.6f);
+		const auto color = [&] {
+			const auto c = s.P().GetBlockColor();
+			return (c.x << 16) | (c.y << 8) | c.z;
+		};
+		const auto shown = [&](int index) {
+			const auto c = Hud::PaletteColor(index);
+			return (c.x << 16) | (c.y << 8) | c.z;
+		};
+		int index = 0;
+		while (index < 64 && shown(index) != color())
+			index++;
+		s.Tap(ButtonDown);
+		index = (index + 1) & 63;
+		Check(color() == shown(index), "d-pad down takes the next colour");
+		const auto front = s.P().GetFront();
+		PadState pick;
+		pick.buttons = ButtonDown;
+		s.Run(pick, 0.1f);
+		index = (index + 1) & 63;
+		pick.ry = 1.f;
+		s.Run(pick, 0.1f);
+		s.Save("choose_color");
+		index = (index + 8) & 63;
+		Check(color() == shown(index), "held down, the right stick chooses one");
+		Check(s.P().GetFront().x == front.x && s.P().GetFront().z == front.z,
+		      "without looking around");
+		s.Idle(0.1f);
 	}
 
 	// --- light ----------------------------------------------------------------------

@@ -25,7 +25,6 @@ namespace ps2 {
 		void Reset(spades::client::Player &player);
 		void Update(float dt, spades::client::Player &player);
 		/** The player got another gun: bring it up from below. */
-		void RaiseAgain() { toolRaiseState = 0.f; }
 
 		void WeaponFired(spades::client::Player &player, bool outdoors);
 		void HitWithSpade();

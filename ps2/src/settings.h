@@ -10,6 +10,14 @@ namespace ps2 {
 		bool invertLook = false;
 		bool holdToCrouch = false;
 
+		enum { NumGuns = 3 };
+		/** Rifle, SMG or shotgun. As in the desktop version, for the next life. */
+		int nextGun = 0;
+		/** The one of this life; not for the player to change. */
+		int gun = 0;
+		static constexpr const char *GunNames[NumGuns] = {"Rifle", "SMG", "Shotgun"};
+		void ChooseGun(int step) { nextGun = (nextGun + step + NumGuns) % NumGuns; }
+
 		enum { NumVideoModes = 3 };
 		enum class Video { Interlaced480, Progressive480, Progressive720 };
 		Video video = Video::Progressive480;
@@ -32,6 +40,9 @@ namespace ps2 {
 
 		enum class SmallMap { Near, Far, Off };
 		SmallMap smallMap = SmallMap::Near;
+		void ChangeSmallMap(int step) {
+			smallMap = static_cast<SmallMap>((static_cast<int>(smallMap) + step + 3) % 3);
+		}
 
 		static constexpr const char *DetailNames[NumDetails] = {"Automatic", "Low", "Medium",
 		                                                        "High"};

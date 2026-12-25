@@ -30,7 +30,16 @@ namespace ps2 {
 			return MakeVector3(shown(red), shown(red + (blue - red) * 0.3f), shown(blue));
 		}
 
-		Tone MakeTone(Vector3 keep, IntVector3 fog, Vector3 hidden) {
+		/**
+		 * How much the flashlight shows at a distance, straight ahead of it. The
+		 * numbers are from ClientPlayer::AddToSceneFirstPersonView.
+		 */
+		float Flashlight(float distance) {
+			const float v = Clamp(1.f - distance / 60.f);
+			return v * v;
+		}
+
+		Tone MakeTone(Vector3 keep, IntVector3 fog, Vector3 hidden, float flashlight) {
 			const auto part = [](float v) { return static_cast<int>(v * 256.f); };
 			const auto rest = [](int color, float v) {
 				return static_cast<uint32_t>(std::min(color * v, 255.f));
@@ -41,7 +50,9 @@ namespace ps2 {
 			tone.g = static_cast<uint16_t>(std::min(part(keep.y), 256 - part(hidden.y)));
 			tone.b = static_cast<uint16_t>(std::min(part(keep.z), 256 - part(hidden.z)));
 			tone.unused = 0;
-			tone.add = 0x80000000U | rest(fog.x, hidden.x) | (rest(fog.y, hidden.y) << 8) |
+			const uint32_t alpha =
+			  static_cast<uint32_t>(std::min(flashlight * (1.f - hidden.y) * 128.f, 255.f));
+			tone.add = (alpha << 24) | rest(fog.x, hidden.x) | (rest(fog.y, hidden.y) << 8) |
 			           (rest(fog.z, hidden.z) << 16);
 			return tone;
 		}
@@ -70,7 +81,7 @@ namespace ps2 {
 		const Lighting lighting(fogColor);
 		Vector3 light[NumLevels];
 		if (style.sunlight) {
-			light[Top] = MakeVector3(1.f, 1.f, 1.f);
+			light[Top] = light[ShadedTop] = MakeVector3(1.f, 1.f, 1.f);
 			// a little less than in the desktop version, or edges would disappear
 			light[SunnySide] = lighting.Get(Lighting::SunOnSide, Lighting::SkyOnSide) * 0.93f;
 			light[Side] = lighting.Get(0.f, Lighting::SkyOnSide);
@@ -80,17 +91,23 @@ namespace ps2 {
 			light[Ceiling] = lighting.Get(0.f, Lighting::SkyOnCeiling);
 		} else {
 			// as in SWMapRenderer
-			const float plain[NumLevels] = {1.f, 1.f, 0.75f, 0.75f, 0.75f, 0.5f};
+			const float plain[NumLevels] = {1.f, 1.f, 1.f, 0.75f, 0.75f, 0.75f, 0.5f};
 			for (int i = 0; i < NumLevels; i++)
 				light[i] = MakeVector3(plain[i], plain[i], plain[i]);
 		}
+		// It makes less of a difference where the sun shines.
+		const float shown[NumLevels] = {0.7f, 1.5f, 0.6f, 1.3f, 1.5f, 1.3f, 0.6f};
 		for (int step = 0; step < Steps + Extra; step++) {
+			const float distance = (step + 0.5f) / stepsPerBlock;
+			// flat ground only gets it at a slant
+			const float slant = 4.f / sqrtf(16.f + distance * distance);
 			const Vector3 hidden = FogDensity((step + 0.5f) / Steps, style.fog);
 			const Vector3 seen = MakeVector3(1.f, 1.f, 1.f) - hidden;
 			for (int i = 0; i < NumLevels; i++)
 				tones[i][step] =
 				  MakeTone(MakeVector3(seen.x * light[i].x, seen.y * light[i].y, seen.z * light[i].z),
-				           fogColor, hidden);
+				           fogColor, hidden,
+				           Flashlight(distance) * shown[i] * (i <= ShadedTop ? slant : 1.f));
 		}
 	}
 
@@ -107,7 +124,8 @@ namespace ps2 {
 				const float squared = slant * slant;
 				seen *= 1.f - (0.02f + 0.98f * squared * squared * slant) * 0.9f;
 			}
-			water[step] = MakeTone(seen, fogColor, MakeVector3(1.f, 1.f, 1.f) - seen);
+			water[step] = MakeTone(seen, fogColor, MakeVector3(1.f, 1.f, 1.f) - seen,
+			                       Flashlight(t * fogDistance) * 0.3f);
 		}
 	}
 } // namespace ps2

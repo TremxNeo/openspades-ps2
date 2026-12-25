@@ -3,6 +3,7 @@
 #include "gfx_ps2.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <malloc.h>
 #include <stdexcept>
@@ -24,6 +25,7 @@ namespace ps2 {
 		constexpr u64 GifTag(u64 loops, u64 format, u64 numRegisters) {
 			return loops | (1U << 15) | (format << 58) | ((numRegisters & 15) << 60);
 		}
+		constexpr u64 PrimGouraud = 1 << 3;
 		/** `fst`: texture coordinates are texels (UV) and not perspective-correct (ST). */
 		constexpr u64 Prim(u64 type, bool textured, bool blend, bool fst) {
 			return type | (static_cast<u64>(textured) << 4) | (static_cast<u64>(blend) << 6) |
@@ -334,8 +336,8 @@ namespace ps2 {
 		UploadImage(pixels, worldBase, WorldView::Rows / 64, GS_PSM_CT32, WorldView::Rows, lines,
 		            lines * (WorldView::Rows / 4), false);
 		const u64 setup[][2] = {
-		  // 256 texels wide, colours as they are
-		  {GS_SETREG_TEX0(worldBase, WorldView::Rows / 64, GS_PSM_CT32, 8, worldLinesLog2, 0, 1, 0, 0,
+		  // 256 texels wide, colours and alpha as they are
+		  {GS_SETREG_TEX0(worldBase, WorldView::Rows / 64, GS_PSM_CT32, 8, worldLinesLog2, 1, 1, 0, 0,
 		                  0, 0, 0),
 		   GS_TEX0_1},
 		  {Bilinear, GS_TEX1_1},
@@ -360,6 +362,60 @@ namespace ps2 {
 		if (count & 1)
 			*out++ = 0; // whole quadwords only
 		cursor = out;
+	}
+
+	void Ps2Gfx::Spotlight(float x, float y, float radiusX, float radiusY, float strength) {
+		constexpr int Segments = 32, Strips = NumSpotlightRings - 1;
+		if (!HasRoom(64 + Strips * (Segments + 1) * 6 + Strips * 2))
+			return;
+		// The picture is its own texture: each pixel adds itself, multiplied by its
+		// alpha and the light. No pixel is drawn twice, so all read the old picture.
+		const Buffer frame = GetFrame(drawBuffer);
+		const u64 setup[][2] = {
+		  {0, GS_TEXFLUSH},
+		  {GS_SETREG_TEX0(frame.page * 32, frame.stride, GS_PSM_CT32, 10, 10, 1, 0, 0, 0, 0, 0, 0),
+		   GS_TEX0_1},
+		  {Nearest, GS_TEX1_1},
+		  {DepthAlways, GS_TEST_1},
+		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
+		  {BlendAdd, GS_ALPHA_1},
+		  {Prim(PrimTriangleStrip, true, true, false) | PrimGouraud, GS_PRIM},
+		};
+		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
+
+		float sine[Segments + 1], cosine[Segments + 1];
+		for (int i = 0; i <= Segments; i++) {
+			const float angle = i % Segments * (6.2831853f / Segments);
+			sine[i] = sinf(angle);
+			cosine[i] = cosf(angle);
+		}
+		const u32 color = RGBA(static_cast<u32>(SpotlightColor[0] * 128.f),
+		                       static_cast<u32>(SpotlightColor[1] * 128.f),
+		                       static_cast<u32>(SpotlightColor[2] * 128.f), 0);
+		constexpr float TextureSize = 1024.f;
+		for (int strip = 0; strip < Strips; strip++) {
+			// the tag resets nothing, but writing PRIM again starts a new strip
+			const u64 restart[][2] = {
+			  {Prim(PrimTriangleStrip, true, true, false) | PrimGouraud, GS_PRIM}};
+			SetRegisters(restart, 1);
+			*cursor++ = GifTag((Segments + 1) * 2, FormatRegisterList, 3);
+			*cursor++ = RegSt | (RegRgbaq << 4) | (RegXyz2 << 8);
+			for (int i = 0; i <= Segments; i++)
+				for (int j = 0; j < 2; j++) {
+					const SpotlightRing &ring = SpotlightRings[strip + j];
+					const float px = x + cosine[i] * ring.radius * radiusX,
+					            py = y + sine[i] * ring.radius * radiusY;
+					const u32 alpha =
+					  static_cast<u32>(std::min(ring.brightness * strength * 128.f, 255.f));
+					*cursor++ =
+					  FloatBits(px / TextureSize) |
+					  (static_cast<u64>(FloatBits(py * scaleY / TextureSize)) << 32);
+					*cursor++ = color | (alpha << 24) | (static_cast<u64>(FloatBits(1.f)) << 32);
+					*cursor++ = At(px, py);
+				}
+		}
+		state = State::Other;
+		gifTag = nullptr;
 	}
 
 	void Ps2Gfx::Triangles(const SolidVertex *vertices, int count) {

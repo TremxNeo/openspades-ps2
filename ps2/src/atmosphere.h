@@ -28,7 +28,11 @@ namespace ps2 {
 		spades::Vector3 ambient, open;
 	};
 
-	/** What distance and light do to a colour: `color * (r, g, b) / 256 + add`. */
+	/**
+	 * What distance and light do to a colour: `color * (r, g, b) / 256 + add`. The
+	 * alpha becomes how much brighter the flashlight makes it (0x80 is twice as
+	 * bright), for `Gfx::Spotlight`.
+	 */
 	struct Tone {
 		uint16_t r, g, b, unused;
 		uint32_t add;
@@ -44,6 +48,7 @@ namespace ps2 {
 	struct Atmosphere {
 		enum Level {
 			Top,        ///< the top of a column, whose colour already has its light in it
+			ShadedTop,  ///< the same, for one without sun
 			SunnySide,  ///< the side that faces the sun
 			Side,       ///< a side without sun
 			Foot,       ///< the same, close to the ground
