@@ -7,13 +7,12 @@
 #include "gfx.h"
 
 namespace ps2 {
-	class Effects;
+	class SurfaceMap;
 
 	/** The sun and what a lens makes of it, after `Sources/Draw/GLLensFlareFilter.cpp`. */
 	class LensFlare {
 	public:
-		/** `highestZ` is where the sky begins. */
-		void Update(float dt, spades::Vector3 eye, int highestZ, const Effects &effects);
+		void Update(float dt, spades::Vector3 eye, const SurfaceMap &surface);
 		void Draw(Gfx &gfx, const Camera &cam) const;
 
 	private:

@@ -29,6 +29,8 @@ namespace ps2 {
 		float GetSprintState(spades::client::Player &player) const;
 		/** Where the barrel ends. */
 		spades::Vector3 GetMuzzle(spades::client::Player &player) const;
+		/** Where empty shells come out. */
+		spades::Vector3 GetEjectPosition(spades::client::Player &player) const;
 
 		/**
 		 * @param hidden is the player whose eyes these are, or -1. Of that one, only the

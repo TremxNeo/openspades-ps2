@@ -39,11 +39,15 @@ namespace ps2 {
 		bool IsDark(int player) const;
 
 		/**
-		 * Has to come after `Gfx::Scene` and `Gfx::Spotlight`.
+		 * What `Gfx::Shine` needs for them. `canHideLight` is what that says.
 		 * @param hidden is the player whose eyes these are, or -1. That light is left out.
 		 */
-		void Draw(Gfx &gfx, const Camera &cam, spades::client::World &world,
-		          const Atmosphere &atmosphere, int hidden);
+		void AddTriangles(std::vector<SolidVertex> &triangles, const Camera &cam,
+		                  spades::client::World &world, const Atmosphere &atmosphere, int hidden,
+		                  bool canHideLight);
+		/** The lamps themselves, for the same players as the last time. */
+		void DrawLamps(Gfx &gfx, const Camera &cam, spades::client::World &world,
+		               const Atmosphere &atmosphere);
 
 	private:
 		/** The middle of the beam, and rings around it. */
@@ -70,12 +74,19 @@ namespace ps2 {
 		/** The light that was the last to be measured. */
 		int lastMeasured = -1;
 		float sinceDrawn = 0.f;
-		static std::vector<SolidVertex> triangles;
+		/** A light that is on, and its lamp. The nearest come first. */
+		struct Place {
+			int light;
+			float distance;
+			spades::Vector3 lamp, front;
+		};
+		static std::vector<Place> places;
 
 		static void Measure(Light &light, const Beam &beam, const spades::client::GameMap &map,
 		                    spades::Vector3 lamp, spades::Vector3 front);
-		static void AddTriangles(const Light &light, const Beam &beam, const Camera &cam,
-		                         const Atmosphere &atmosphere, float strength);
+		static void AddTriangles(std::vector<SolidVertex> &triangles, const Light &light,
+		                         const Beam &beam, const Camera &cam, const Atmosphere &atmosphere,
+		                         float strength);
 		static void DrawLamp(Gfx &gfx, const Camera &cam, Light &light, const Beam &beam,
 		                     const spades::client::GameMap &map, const Atmosphere &atmosphere,
 		                     spades::Vector3 lamp, spades::Vector3 front, float dt);

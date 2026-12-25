@@ -6,21 +6,21 @@
 #include <cmath>
 
 #include "assets.h"
-#include "effects.h"
+#include "surface_map.h"
 
 using spades::MakeVector3;
 using spades::Vector3;
 
 namespace ps2 {
-	void LensFlare::Update(float dt, Vector3 eye, int highestZ, const Effects &effects) {
+	void LensFlare::Update(float dt, Vector3 eye, const SurfaceMap &surface) {
 		// the desktop version looks at the depth buffer; a few lines of sight will do
 		static const float offsets[5][2] = {{0.f, 0.f}, {.03f, 0.f}, {-.03f, 0.f}, {0.f, .03f},
 		                                    {0.f, -.03f}};
-		const float distance = eye.z - highestZ + 1.f;
+		const float distance = eye.z - surface.HighestZ() + 1.f;
 		// one after the other, because these are long ways
 		next = (next + 1) % 5;
 		const float(&offset)[2] = offsets[next];
-		open[next] = distance <= 0.f || effects.IsVisible(eye, eye + MakeVector3(offset[0], -1.f,
+		open[next] = distance <= 0.f || surface.IsVisible(eye, eye + MakeVector3(offset[0], -1.f,
 		                                                                          -1.f + offset[1]) *
 		                                                               distance);
 		const float change =

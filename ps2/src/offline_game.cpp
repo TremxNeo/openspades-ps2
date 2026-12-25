@@ -165,7 +165,7 @@ namespace ps2 {
 		Player &player = GetPlayer();
 		const Vector3 d = player.GetPosition() - p;
 		if (fabsf(d.x) < 16.f && fabsf(d.y) < 16.f && fabsf(d.z) < 16.f &&
-		    effects->IsVisible(p, player.GetEye())) {
+		    surface->IsVisible(p, player.GetEye())) {
 			const float squared = d.GetPoweredLength();
 			const int damage = squared < 41.f ? 100 : static_cast<int>(4096.f / squared);
 			if (damage > blastDamage) {

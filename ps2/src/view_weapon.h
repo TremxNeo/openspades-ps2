@@ -42,6 +42,8 @@ namespace ps2 {
 		void Draw(ModelRenderer &renderer, spades::client::Player &player);
 		/** World position of the muzzle, as of the last `Draw`. */
 		spades::Vector3 GetMuzzlePosition() const { return muzzle; }
+		/** The same for where empty shells come out. */
+		spades::Vector3 GetEjectPosition() const { return eject; }
 
 	private:
 		/** `ViewWeaponSpring` in BasicViewWeapon.as. */
@@ -71,7 +73,7 @@ namespace ps2 {
 		float sprintState = 0.f, aimDownState = 0.f, toolRaiseState = 0.f;
 		/** The last values, to see which way they go. */
 		float lastSprint = 0.f, lastRaised = 0.f;
-		spades::Vector3 viewWeaponOffset, lastFront, muzzle;
+		spades::Vector3 viewWeaponOffset, lastFront, muzzle, eject;
 		/** `viewWeaponOffset`, with the steps and the breath. */
 		spades::Vector3 swing;
 

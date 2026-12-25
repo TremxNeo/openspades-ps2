@@ -60,6 +60,8 @@ namespace ps2 {
 		spades::Vector3 origin;
 		/** The smallest box around all faces. */
 		uint8_t low[3] = {255, 255, 255}, high[3] = {0, 0, 0};
+		/** The most red, green and blue of any face. More than 255 would not fit into the GS. */
+		uint8_t brightest[3] = {1, 1, 1};
 		std::vector<Part> parts;
 	};
 
@@ -94,7 +96,7 @@ namespace ps2 {
 		/** Everything so far. */
 		Solids Get() const {
 			return {places.data(), batches.data(), static_cast<int>(batches.size()), triangles.data(),
-			        static_cast<int>(triangles.size()), nullptr, 0};
+			        static_cast<int>(triangles.size()), nullptr, 0, nullptr, 0};
 		}
 		void Clear() {
 			triangles.clear();

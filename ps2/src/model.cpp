@@ -196,12 +196,15 @@ namespace ps2 {
 			fours.push_back(four);
 		}
 		first[direction + 1] = static_cast<int>(fours.size());
-		for (const ModelFace &face : faces)
+		for (const ModelFace &face : faces) {
+			const uint8_t color[3] = {face.r, face.g, face.b};
 			for (int i = 0; i < 3; i++) {
+				brightest[i] = std::max(brightest[i], color[i]);
 				uint8_t &l = low[Axis(axis, i)], &h = high[Axis(axis, i)];
 				l = std::min(l, face.first[i]);
 				h = std::max(h, face.last[i]);
 			}
+		}
 	}
 
 	Model Model::GetBox() const {
@@ -307,8 +310,12 @@ namespace ps2 {
 		// a hair larger, to cover the cracks between merged faces of different sizes
 		batch.spread = 0.02f;
 		batch.alpha = 0x80;
-		for (int i = 0; i < 3; i++)
+		float most[3];
+		for (int i = 0; i < 3; i++) {
 			batch.fog[i] = fog[i] * (1.f - part[i]);
+			most[i] = (255.f - batch.fog[i]) /
+			          std::max(static_cast<float>(model.brightest[i]), customs[i] * 255.f);
+		}
 
 		for (int direction = 0; direction < 6; direction++) {
 			const int axis = direction >> 1;
@@ -337,7 +344,7 @@ namespace ps2 {
 			  (192.f + ((direction & 1) ? 62.f : -62.f) * Vector3::Dot(worldAxes[axis], sun) /
 			             sqrtf(square)) / 256.f;
 			for (int i = 0; i < 3; i++) {
-				batch.light[i] = bright * lights[i] * part[i];
+				batch.light[i] = std::min(bright * lights[i] * part[i], most[i]);
 				batch.custom[i] = customs[i] * 255.f * batch.light[i];
 			}
 			batch.axis = static_cast<uint8_t>(axis);

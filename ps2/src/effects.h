@@ -6,8 +6,11 @@
 #include <vector>
 
 #include <Client/GameMap.h>
+#include <Client/Player.h>
 #include <Core/Math.h>
 
+#include "audio.h"
+#include "bricks.h"
 #include "camera.h"
 #include "dots.h"
 #include "gfx.h"
@@ -33,24 +36,40 @@ namespace ps2 {
 		void BlockDestroyFragments(spades::IntVector3 block, uint32_t color,
 		                           spades::Vector3 towards = spades::MakeVector3(0, 0, 0));
 		void Explosion(spades::Vector3 origin);
-		void Splash(spades::Vector3 origin);
+		/** Something falls into the water. A bullet has a `size` of about 1/2. */
+		void Splash(spades::Vector3 origin, float size);
+		/** The same for something small. */
+		void Ripple(spades::Vector3 origin);
+		/** Where a bullet hits a block whose side looks to `normal`. */
+		void Sparks(spades::Vector3 origin, spades::Vector3 normal);
+		/** The empty shell from a gun: `GunCasing` on the desktop. */
+		void EjectCasing(spades::Vector3 origin, spades::client::Player &owner, bool isLocal);
 		/** Somebody was hit. */
 		void Blood(spades::Vector3 origin);
 		/** The trail of a bullet, which has `speed` blocks per second. */
 		void Tracer(spades::Vector3 from, spades::Vector3 to, float speed);
+		/** These have lost their hold. They come down in chunks, which burst on the ground. */
 		void Fall(const std::vector<spades::IntVector3> &blocks);
+
+		/** Whether it is worth it to show something small there. */
+		bool IsNear(spades::Vector3 origin) const;
+
+		/** What to hear since the last `Update`. */
+		struct Noise {
+			spades::Vector3 place;
+			SoundId sound;
+			SoundParam param;
+		};
+		const std::vector<Noise> &GetNoises() const { return noises; }
 
 		/** How hard explosions shake the camera now, 0 to 1. */
 		float GetVibration() const { return vibration; }
 
 		void DrawFalling(ModelRenderer &renderer, const Camera &cam);
-		/** The fragments, which `Gfx::Scene` draws. */
-		void AddDots(Solids &solids) const;
+		/** The fragments and bricks, which `Gfx::Scene` draws. */
+		void AddPieces(Solids &solids) const;
 		void DrawTrails(ModelRenderer &renderer);
 		void DrawSmoke(Gfx &gfx, const Camera &cam, const Atmosphere &atmosphere);
-
-		/** True if no block is between the two points. */
-		bool IsVisible(spades::Vector3 eye, spades::Vector3 point) const;
 
 	private:
 		struct Smoke {
@@ -68,9 +87,9 @@ namespace ps2 {
 			float position;
 			bool shown;
 		};
-		struct FallingBlock;
+		struct Chunk;
 
-		enum { MaxFragments = 1024, MaxSmoke = 96, MaxTrails = 32 };
+		enum { MaxFragments = 1024, MaxSmoke = 96, MaxTrails = 32, MaxChunks = 32 };
 
 		spades::client::GameMap &map;
 		const SurfaceMap &surface;
@@ -78,9 +97,11 @@ namespace ps2 {
 		int numFragments = 0;
 		std::vector<Smoke> smoke;
 		std::vector<Trail> trails;
-		std::vector<std::unique_ptr<FallingBlock>> falling;
+		Bricks bricks;
+		std::vector<Noise> noises;
+		std::vector<std::unique_ptr<Chunk>> falling;
 		/** These may still be in the last picture, which the GS draws in the meantime. */
-		std::vector<std::unique_ptr<FallingBlock>> fallen;
+		std::vector<std::unique_ptr<Chunk>> fallen;
 		/** Which one makes room for the next if there are too many. */
 		int oldestFragment = 0;
 		/** Around the blocks that are gone since the last `Update`, if there are any. */
@@ -100,18 +121,21 @@ namespace ps2 {
 			float gravity;
 			/** How much of the speed is lost in a second: a part, and more for large ones. */
 			float drag = 0.f, lessDrag = 0.f;
+			bool glow = false;
 		};
 		void Throw(const Shower &, spades::Vector3 origin, uint32_t color,
 		           spades::Vector3 towards = spades::MakeVector3(0, 0, 0));
 		/** Where there is room around a place. */
 		spades::Vector3 GetWayOut(spades::Vector3 origin) const;
-		Dot &AddFragment(spades::Vector3 position, uint32_t color);
+		Dot &AddFragment(spades::Vector3 position, uint32_t color, bool glow = false);
 		/** A fragment gets into another block, or against it. */
 		void EnterBlock(Dot &, float dt);
 		void Light(Dot &) const;
 		/** Coloured dust. */
 		void Dust(spades::Vector3 origin, uint32_t color, float radius, float time);
 		void AddSmoke(const Smoke &);
-		bool UpdateFalling(FallingBlock &, float dt);
+		/** Returns false if it has hit something. */
+		bool MoveChunk(Chunk &, float dt);
+		void Burst(const Chunk &);
 	};
 } // namespace ps2

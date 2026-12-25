@@ -23,7 +23,7 @@ using spades::client::Player;
 using spades::client::World;
 
 namespace ps2 {
-	std::vector<SolidVertex> Flashlights::triangles;
+	std::vector<Flashlights::Place> Flashlights::places;
 
 	namespace {
 		constexpr float Pi = 3.14159265f;
@@ -151,7 +151,8 @@ namespace ps2 {
 		}
 	}
 
-	void Flashlights::AddTriangles(const Light &light, const Beam &beam, const Camera &cam,
+	void Flashlights::AddTriangles(std::vector<SolidVertex> &triangles, const Light &light,
+	                               const Beam &beam, const Camera &cam,
 	                               const Atmosphere &atmosphere, float strength) {
 		Corner corners[NumPoints];
 		strength *= 1.f - expf(light.age * -5.f);
@@ -284,22 +285,15 @@ namespace ps2 {
 		}
 	}
 
-	void Flashlights::Draw(Gfx &gfx, const Camera &cam, World &world, const Atmosphere &atmosphere,
-	                       int hidden) {
-		const float dt = sinceDrawn;
-		sinceDrawn = 0.f;
+	void Flashlights::AddTriangles(std::vector<SolidVertex> &triangles, const Camera &cam,
+	                               World &world, const Atmosphere &atmosphere, int hidden,
+	                               bool canHideLight) {
+		places.clear();
 		if (lights.empty())
 			return;
 		const GameMap &map = *world.GetMap();
 		const Vector3 eye = MakeVector3(cam.x, cam.y, cam.z);
 
-		struct Place {
-			int light;
-			float distance;
-			Vector3 lamp, front;
-		};
-		static std::vector<Place> places;
-		places.clear();
 		for (std::size_t i = 0; i < lights.size(); i++) {
 			const Light &light = lights[i];
 			auto player = world.GetPlayer(static_cast<unsigned int>(light.player));
@@ -333,12 +327,11 @@ namespace ps2 {
 				lastMeasured = light.player;
 		}
 
-		triangles.clear();
 		for (int i = 0; i < nearest; i++) {
 			const Light &light = lights[places[i].light];
 			if (light.bright[light.brightest] <= 0.f)
 				continue;
-			if (!gfx.CanHideLight()) {
+			if (!canHideLight) {
 				// all or nothing
 				const Vector3 way = light.points[light.brightest] - eye;
 				const GameMap::RayCastResult wall = map.CastRay2(eye, way, Steps(way));
@@ -356,14 +349,18 @@ namespace ps2 {
 					together += std::max(1.f - apart.GetLength() / Near, 0.f);
 			}
 			const float most = Strength * light.bright[light.brightest];
-			AddTriangles(light, GetBeam(light.player), cam, atmosphere,
+			AddTriangles(triangles, light, GetBeam(light.player), cam, atmosphere,
 			             Strength * (powf(1.f + together * most, 1.f / together) - 1.f) / most);
 		}
-		gfx.Shine(triangles.data(), static_cast<int>(triangles.size()));
+	}
 
+	void Flashlights::DrawLamps(Gfx &gfx, const Camera &cam, World &world,
+	                            const Atmosphere &atmosphere) {
+		const float dt = sinceDrawn;
+		sinceDrawn = 0.f;
 		for (const Place &place : places) {
 			Light &light = lights[place.light];
-			DrawLamp(gfx, cam, light, GetBeam(light.player), map, atmosphere, place.lamp, place.front,
+			DrawLamp(gfx, cam, light, GetBeam(light.player), *world.GetMap(), atmosphere, place.lamp, place.front,
 			         dt);
 		}
 	}

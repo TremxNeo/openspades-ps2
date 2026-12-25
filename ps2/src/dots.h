@@ -25,7 +25,9 @@ namespace ps2 {
 		float gravity;
 		/** Without the light. */
 		uint32_t color;
-		float unused[2];
+		/** Not 0 if it gives light, and does not need any. */
+		float glow;
+		float unused;
 	};
 
 	/** What `MoveDot` needs to know about the time that has passed. */

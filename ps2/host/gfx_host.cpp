@@ -1,6 +1,7 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 
 #include "gfx_host.h"
+#include "../src/bricks.h"
 #include "../src/clip.h"
 
 #include <algorithm>
@@ -93,6 +94,7 @@ namespace ps2 {
 			Solid(scene.nearFaces, scene.nearCount, shiftX, shiftY, true);
 			Models(scene.cam, solids, shiftX, shiftY);
 			Solid(solids.vertices, solids.vertexCount, shiftX, shiftY, false);
+			Bricks(scene, solids, shiftX, shiftY);
 			Dots(scene, solids, shiftX, shiftY);
 			if (sample == 0)
 				sum = color;
@@ -326,6 +328,40 @@ namespace ps2 {
 					p = (p & 0xffffffU) | glow;
 				}
 		}
+	}
+
+	/** Does what the GS does: a list of registers, for each brick a fan. */
+	void HostGfx::Bricks(const BlockScene &scene, const Solids &solids, float shiftX, float shiftY) {
+		std::vector<uint64_t> words(solids.brickCount * BrickView::Words);
+		constexpr float Corner = 1000.f, MostDepth = 65535.f;
+		const BrickView view(scene.cam, *scene.atmosphere, Width, Height, Corner,
+		                     WorldDepth * MostDepth, MostDepth);
+		bricks = view.Draw(solids.bricks, solids.brickCount, 0, words.data());
+		std::vector<SolidVertex> triangles;
+		for (int i = 0; i < bricks; i++) {
+			SolidVertex first = {}, last = {};
+			uint32_t shown = 0;
+			int corners = 0;
+			for (int k = 0; k < BrickView::Words; k++) {
+				const uint64_t w = words[i * BrickView::Words + k];
+				if (k == 1 || k == 6 || k == 9)
+					shown = static_cast<uint32_t>(w);
+				if (k == 0 || k == 1 || k == 6 || k == 9)
+					continue;
+				const SolidVertex corner = {(w & 0xffff) / 16.f - Corner,
+				                            ((w >> 16) & 0xffff) / 16.f - Corner,
+				                            (w >> 32) / MostDepth, shown};
+				if (corners == 0)
+					first = corner;
+				if (corners++ >= 2) {
+					triangles.push_back(first);
+					triangles.push_back(last);
+					triangles.push_back(corner);
+				}
+				last = corner;
+			}
+		}
+		Solid(triangles.data(), static_cast<int>(triangles.size()), shiftX, shiftY, false);
 	}
 
 	void HostGfx::Solid(const SolidVertex *vertices, int count, float shiftX, float shiftY,

@@ -11,6 +11,8 @@
 #include <Core/Math.h>
 
 namespace ps2 {
+	class Flashes;
+
 	/**
 	 * One word per map column: how high it is and the colour of its top block.
 	 *
@@ -98,8 +100,12 @@ namespace ps2 {
 		}
 		/** What is left of the light on the ground without sun. */
 		spades::Vector3 GetShade() const { return shade; }
-		/** Light at any place, for each colour. */
+		/** Light at any place, for each colour. Next to an explosion, it can be more than 1. */
 		spades::Vector3 LightAt(spades::Vector3 position) const;
+		/** They shine on what is there, but not on the colours in here. */
+		void SetFlashes(const Flashes *f) { flashes = f; }
+		/** True if no block is between the two points. */
+		bool IsVisible(spades::Vector3 eye, spades::Vector3 point) const;
 		/** Finishes the corner shading around changed blocks, some of it each time. */
 		void Update();
 
@@ -111,6 +117,7 @@ namespace ps2 {
 		spades::client::GameMap &map;
 		int highestZ;
 		bool sunlight = false;
+		const Flashes *flashes = nullptr;
 		std::function<void(int, int)> listener;
 
 		/**

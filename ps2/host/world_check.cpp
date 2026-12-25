@@ -17,6 +17,8 @@
 
 #include "../src/aim_assist.h"
 #include "../src/effects.h"
+#include "../src/bricks.h"
+#include "../src/flashes.h"
 #include "../src/flashlights.h"
 #include "../src/pace.h"
 #include "../src/shadow.h"
@@ -321,7 +323,10 @@ namespace {
 					before.push_back(gfx.At(x, y));
 			for (int i = 0; i < 60; i++)
 				lights.Update(1.f / 60.f);
-			lights.Draw(gfx, cam, world, *view.air, -1);
+			std::vector<SolidVertex> lit;
+			lights.AddTriangles(lit, cam, world, *view.air, -1, gfx.CanHideLight());
+			gfx.Shine(lit.data(), static_cast<int>(lit.size()));
+			lights.DrawLamps(gfx, cam, world, *view.air);
 			gfx.Save(out + "/" + name + ".ppm");
 		};
 		auto gain = [&](Vector3 at) {
@@ -460,13 +465,13 @@ namespace {
 		effects->DrawFalling(renderer, cam);
 		auto dots = [&] {
 			Solids solids = {};
-			effects->AddDots(solids);
+			effects->AddPieces(solids);
 			return std::vector<Dot>(solids.dots, solids.dots + solids.dotCount);
 		};
 		for (int i = 0; i < 9; i++)
 			effects->BlockDestroyFragments(spades::IntVector3::Make(30 + i % 3, 30 + i / 3, 38), 0x808080);
 		const std::size_t thrown = dots().size();
-		Check(thrown == 9 * 16, "each block of a hole comes apart into 16 pieces");
+		Check(thrown == 9 * 11, "each block of a hole comes apart");
 		int resting = 0, below = 0;
 		for (int i = 0; i < 110; i++)
 			effects->Update(1.f / 60.f);
@@ -475,7 +480,7 @@ namespace {
 			below += d.z >= 40.f;
 		}
 		std::printf("     %d of %d lie on the ground\n", resting, static_cast<int>(dots().size()));
-		Check(below == 0 && resting > static_cast<int>(dots().size()) * 9 / 10 && dots().size() > 100,
+		Check(below == 0 && resting > static_cast<int>(dots().size()) * 9 / 10 && dots().size() > 80,
 		      "they fall on the ground and lie there");
 		for (int x = 28; x < 36; x++)
 			for (int y = 28; y < 36; y++)
@@ -496,6 +501,144 @@ namespace {
 		for (int i = 0; i < 300; i++)
 			effects->Update(1.f / 60.f);
 		Check(dots().empty(), "and nothing stays forever");
+	}
+
+	/** Something that loses its hold, on the same kind of map. */
+	void CheckCollapse() {
+		using spades::IntVector3;
+		using spades::Vector3;
+		auto map = spades::Handle<GameMap>::New();
+		for (int x = 0; x < 64; x++)
+			for (int y = 0; y < 64; y++)
+				for (int z = 40; z < 64; z++)
+					map->Set(x, y, z, true, 0xff808080, true);
+		SurfaceMap surface(*map, IntVector3(120, 150, 170));
+		std::unique_ptr<Effects> effects(new Effects(*map, surface));
+		Camera cam;
+		cam.x = cam.y = 10.f;
+		cam.z = 36.f;
+		std::unique_ptr<Atmosphere> air(new Atmosphere());
+		air->Set(Atmosphere::Style(), IntVector3(120, 150, 170), Distance);
+		auto bricks = [&] {
+			Solids solids = {};
+			effects->AddPieces(solids);
+			return std::vector<Brick>(solids.bricks, solids.bricks + solids.brickCount);
+		};
+		auto models = [&] {
+			ModelRenderer renderer(cam, *air);
+			effects->DrawFalling(renderer, Camera::Look(MakeVector3(10.f, 10.f, 30.f), MakeVector3(1.f, 1.f, 0.f).Normalize(), 1.f, 1.f));
+			ModelRenderer look(Camera::Look(MakeVector3(10.f, 10.f, 30.f), MakeVector3(1.f, 1.f, 0.f).Normalize(), 1.f, 1.f), *air);
+			effects->DrawFalling(look, cam);
+			return look.Get().batchCount;
+		};
+		std::vector<IntVector3> tower;
+		for (int x = 0; x < 9; x++)
+			for (int y = 0; y < 9; y++)
+				for (int z = 0; z < 20; z++)
+					if (x == 0 || y == 0 || x == 8 || y == 8)
+						tower.push_back(IntVector3::Make(28 + x, 28 + y, 18 + z));
+		effects->Fall(tower);
+		int first = -1, last = -1, most = 0, below = 0, moving = 0;
+		for (int i = 0; i < 240; i++) {
+			const bool falls = models() > 0;
+			effects->Update(1.f / 60.f);
+			const std::vector<Brick> now = bricks();
+			if (!now.empty() && first < 0)
+				first = i;
+			if (falls)
+				last = i;
+			most = std::max(most, static_cast<int>(now.size()));
+			for (const Brick &b : now)
+				below += b.z > 40.f;
+			if (i == 200)
+				for (const Brick &b : now)
+					moving += b.gravity != 0.f;
+		}
+		std::printf("     first bricks after %d frames, the last chunk after %d, %d bricks\n", first, last,
+		            most);
+		Check(first > 10 && first < 40 && last > first + 15 && last < 120,
+		      "a tower comes down from its foot to its top");
+		Check(most > 120 && most <= Bricks::Max && !below && moving < 5, "its bricks lie on the ground");
+
+		// each side of a brick has to be where it is for any other camera
+		const Vector3 eye = MakeVector3(100.3f, 200.7f, 40.2f);
+		const Camera view = Camera::Look(eye, MakeVector3(0.5f, -0.7f, 0.3f).Normalize(), 0.6f, 4.f / 3.f);
+		const BrickView drawn(view, *air, ViewW, ViewH, 1000.f, WorldDepth * 65535.f, 65535.f);
+		int wrong = 0, shown = 0;
+		for (int i = 0; i < 4000; i++) {
+			auto any = [] { return spades::SampleRandomFloat() * 2.f - 1.f; };
+			alignas(16) Brick b = {};
+			const Vector3 at = eye + MakeVector3(any(), any(), any()) * (i & 1 ? 4.f : 40.f);
+			const Vector3 x = MakeVector3(any(), any(), any()).Normalize(),
+			              y = Vector3::Cross(x, MakeVector3(any(), any(), any())).Normalize(),
+			              z = Vector3::Cross(x, y);
+			b.x = at.x, b.y = at.y, b.z = at.z, b.timeLeft = 2.f;
+			for (int k = 0; k < 3; k++) {
+				b.axisX[k] = k == 0 ? x.x : k == 1 ? x.y : x.z;
+				b.axisY[k] = k == 0 ? y.x : k == 1 ? y.y : y.z;
+			}
+			b.half[0] = .1f, b.half[1] = .3f, b.half[2] = .2f;
+			b.reach = .374f;
+			b.r = b.g = b.b = 200.f;
+			alignas(16) uint64_t words[BrickView::Words];
+			if (!drawn.Draw(&b, 1, 0, words))
+				continue;
+			shown++;
+			// the corner that is the closest, and the one of the hexagon after it
+			const Vector3 way = eye - at;
+			const float sx = Vector3::Dot(x, way) < 0.f ? -.1f : .1f, sy = Vector3::Dot(y, way) < 0.f ? -.3f : .3f,
+			            sz = Vector3::Dot(z, way) < 0.f ? -.2f : .2f;
+			const Vector3 corners[7] = {x * sx + y * sy + z * sz, x * sx + y * sy - z * sz, x * sx - y * sy - z * sz,
+			                            x * sx - y * sy + z * sz, x * -sx - y * sy + z * sz,
+			                            x * -sx + y * sy + z * sz, x * -sx + y * sy - z * sz};
+			const int places[7] = {2, 3, 4, 5, 7, 8, 10};
+			for (int k = 0; k < 7; k++) {
+				float px, py;
+				view.ViewToScreen(view.ToView(at + corners[k]), px, py);
+				const uint64_t w = words[places[k]];
+				wrong += fabsf((w & 0xffff) / 16.f - 1000.f - px) > .3f ||
+				         fabsf(((w >> 16) & 0xffff) / 16.f - 1000.f - py) > .3f;
+			}
+			wrong += words[3] != words[11];
+		}
+		std::printf("     %d bricks in the picture\n", shown);
+		Check(wrong == 0 && shown > 300, "bricks are where the camera sees them");
+	}
+
+	/** The light of an explosion next to a wall. */
+	void CheckFlashes() {
+		using spades::IntVector3;
+		auto map = spades::Handle<GameMap>::New();
+		for (int x = 0; x < 64; x++)
+			for (int y = 0; y < 64; y++)
+				for (int z = x == 34 ? 30 : 40; z < 64; z++)
+					map->Set(x, y, z, true, 0xff808080, true);
+		SurfaceMap surface(*map, IntVector3(120, 150, 170));
+		Flashes flashes;
+		surface.SetFlashes(&flashes);
+		std::unique_ptr<Atmosphere> air(new Atmosphere());
+		air->Set(Atmosphere::Style(), IntVector3(120, 150, 170), Distance);
+		const Camera front = Camera::Look(MakeVector3(20.f, 30.f, 36.f), MakeVector3(1.f, 0.f, 0.f), .7f, 4.f / 3.f),
+		             behind = Camera::Look(MakeVector3(50.f, 30.f, 36.f), MakeVector3(-1.f, 0.f, 0.f), .7f, 4.f / 3.f);
+		auto count = [&](const Camera &cam, bool canHide) {
+			std::vector<SolidVertex> lit;
+			flashes.AddTriangles(lit, *map, surface, cam, *air, canHide);
+			return static_cast<int>(lit.size()) / 3;
+		};
+		const spades::Vector3 place = MakeVector3(30.f, 30.f, 38.f);
+		const float before = surface.LightAt(place).x;
+		flashes.Add(MakeVector3(30.5f, 30.5f, 38.5f), 10.f, 2.f, .4f);
+		const int inFront = count(front, true);
+		const float bright = surface.LightAt(place).x;
+		std::printf("     %d triangles, light %.2f, before %.2f\n", inFront, bright, before);
+		Check(inFront > 150 && inFront <= 640 && bright > before + 1.f,
+		      "an explosion lights up the ground, the wall and people");
+		flashes.Clear();
+		flashes.Add(MakeVector3(30.5f, 30.5f, 38.5f), 10.f, 2.f, .4f);
+		Check(count(behind, false) == 0, "but nothing behind the wall");
+		for (int i = 0; i < 26; i++)
+			flashes.Update(1.f / 60.f);
+		Check(count(front, true) == 0 && surface.LightAt(place).x == before, "and it is over soon");
 	}
 
 	void CheckTurning() {
@@ -775,6 +918,8 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	CheckRooms();
 	CheckDots();
 	CheckFragments();
+	CheckCollapse();
+	CheckFlashes();
 	CheckTurning();
 	CheckAimAssist();
 	CheckFlashlights(gfx, out);

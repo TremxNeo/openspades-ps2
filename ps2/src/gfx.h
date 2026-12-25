@@ -12,6 +12,8 @@
 #include "dots.h"
 
 namespace ps2 {
+	struct Brick;
+
 	/** Colour in GS order. Alpha 0x80 is opaque. */
 	constexpr uint32_t RGBA(uint32_t r, uint32_t g, uint32_t b, uint32_t a = 0x80) {
 		return (a << 24) | (b << 16) | (g << 8) | r;
@@ -188,7 +190,7 @@ namespace ps2 {
 
 	/**
 	 * Things that are not part of the map: models, triangles with three vertices each, and
-	 * dots, but those only in `Scene`.
+	 * dots and bricks, but those only in `Scene`.
 	 */
 	struct Solids {
 		const ModelPlace *places;
@@ -198,6 +200,8 @@ namespace ps2 {
 		int vertexCount;
 		const Dot *dots;
 		int dotCount;
+		const Brick *bricks;
+		int brickCount;
 	};
 
 	/**

@@ -13,6 +13,7 @@
 #include <kernel.h>
 #include <timer.h>
 
+#include "bricks.h"
 #include "vu_layout.h"
 #include "vu_program.h"
 
@@ -24,9 +25,9 @@ namespace ps2 {
 	namespace {
 		// GIF tags: a list of vertices, plain image data, or register writes
 		constexpr u64 FormatPacked = 0, FormatRegisterList = 1, FormatImage = 2;
-		constexpr u64 RegRgbaq = 1, RegSt = 2, RegUv = 3, RegXyzf2 = 4, RegXyz2 = 5, RegAd = 14,
+		constexpr u64 RegPrim = 0, RegRgbaq = 1, RegSt = 2, RegUv = 3, RegXyzf2 = 4, RegXyz2 = 5, RegAd = 14,
 		              RegNop = 15;
-		constexpr u64 PrimTriangle = 3, PrimTriangleStrip = 4, PrimSprite = 6;
+		constexpr u64 PrimTriangle = 3, PrimTriangleStrip = 4, PrimTriangleFan = 5, PrimSprite = 6;
 
 		constexpr u64 GifTag(u64 loops, u64 format, u64 numRegisters) {
 			return loops | (1U << 15) | (format << 58) | ((numRegisters & 15) << 60);
@@ -546,6 +547,21 @@ namespace ps2 {
 		cursor += shown * 4;
 	}
 
+	void Ps2Gfx::Bricks(const Brick *bricks, int count, const BlockScene &scene) {
+		const BrickView view(scene.cam, *scene.atmosphere, ViewW, static_cast<float>(gs->Height),
+		                     2047.5f, ZMax * WorldDepth, ZMax);
+		u64 *const tag = cursor;
+		cursor += 2;
+		// each one starts a new fan
+		const int shown =
+		  view.Draw(bricks, count, Prim(PrimTriangleFan, false, true, false), cursor);
+		tag[0] = GifTag(shown, FormatRegisterList, BrickView::Words);
+		tag[1] = RegPrim | (RegRgbaq << 4) | (RegXyz2 << 8) | (RegXyz2 << 12) | (RegXyz2 << 16) |
+		         (RegXyz2 << 20) | (RegRgbaq << 24) | (RegXyz2 << 28) | (RegXyz2 << 32) |
+		         (RegRgbaq << 36) | (RegXyz2 << 40) | (RegXyz2 << 44);
+		cursor += shown * BrickView::Words;
+	}
+
 	const void *Ps2Gfx::AddSolids(const Solids &solids, const BlockScene *scene) {
 		CloseDma();
 		const void *const list = cursor;
@@ -558,9 +574,17 @@ namespace ps2 {
 			List(solids.vertices, solids.vertexCount);
 		}
 		// more than anyone can see is left out
-		const int room = static_cast<int>(limit - cursor - 1024) / 4;
-		if (scene && std::min(solids.dotCount, room) > 0)
-			Dots(solids.dots, std::min(solids.dotCount, room), *scene);
+		const auto roomFor = [this](int count, int words) {
+			return std::min(count, static_cast<int>(limit - cursor - 1024) / words);
+		};
+		if (scene) {
+			const int bricks = roomFor(solids.brickCount, BrickView::Words);
+			if (bricks > 0)
+				Bricks(solids.bricks, bricks, *scene);
+			const int dots = roomFor(solids.dotCount, 4);
+			if (dots > 0)
+				Dots(solids.dots, dots, *scene);
+		}
 		CloseDma();
 		Tag(DmaReturn, 0, nullptr, VifNop, VifNop);
 		return list;

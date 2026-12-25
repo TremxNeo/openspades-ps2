@@ -58,7 +58,8 @@ namespace ps2 {
 #else
 		const float x = dot.x + dot.velocityX * step.dt, y = dot.y + dot.velocityY * step.dt,
 		            z = dot.z + dot.velocityZ * step.dt;
-		const auto cell = [&](float v) { return static_cast<int>(v + step.offset); };
+		// The console cuts numbers off, so 39.99999 + 64 is not 104 there, but it can be here.
+		const auto cell = [](float v) { return floorf(v); };
 		if (cell(x) != cell(dot.x) || cell(y) != cell(dot.y) || cell(z) != cell(dot.z))
 			return false;
 		dot.x = x;

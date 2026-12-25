@@ -182,6 +182,12 @@ namespace ps2 {
 		return (GetPose(p).arms * place).GetXYZ();
 	}
 
+	Vector3 Bodies::GetEjectPosition(Player &p) const {
+		return (GetPose(p).arms *
+		        MakeVector3(0.35f, p.GetWeaponType() == SMG_WEAPON ? -0.8f : -0.7f, -0.125f))
+		  .GetXYZ();
+	}
+
 	template <class Fn>
 	void Bodies::ForEachPart(World &world, Player &p, const Parts &parts, Fn draw) const {
 		const Vector3 color = ToColor(p.GetColor()), none = MakeVector3(0, 0, 0);

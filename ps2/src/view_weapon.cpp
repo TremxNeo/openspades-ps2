@@ -105,7 +105,7 @@ namespace ps2 {
 
 	ViewWeapon::ViewWeapon(const Assets &assets, Audio &audio)
 	    : models(new Models(assets)), audio(audio) {
-		viewWeaponOffset = lastFront = muzzle = swing = lastLeftHand = MakeVector3(0, 0, 0);
+		viewWeaponOffset = lastFront = muzzle = eject = swing = lastLeftHand = MakeVector3(0, 0, 0);
 	}
 	ViewWeapon::~ViewWeapon() {}
 
@@ -663,6 +663,7 @@ namespace ps2 {
 		const Matrix4 mat = held * Matrix4::Scale(0.033f);
 		const Matrix4 weapMatrix = pose.eyeMatrix * mat;
 		muzzle = Apply(pose.eyeMatrix * held, 0.f, 0.7f, -0.05f);
+		eject = Apply(pose.eyeMatrix * held, 0.f, -0.1f, -0.05f);
 		pose.renderer->Add(models->rifleBody,
 		                   weapMatrix * Matrix4::Scale(0.5f) * Translate(-0.5f, 0.f, 0.f));
 
@@ -696,6 +697,7 @@ namespace ps2 {
 		const Matrix4 mat = held * Matrix4::Scale(0.033f);
 		const Matrix4 weapMatrix = pose.eyeMatrix * mat;
 		muzzle = Apply(pose.eyeMatrix * held, 0.f, 0.35f, -0.05f);
+		eject = Apply(pose.eyeMatrix * held, 0.f, -0.1f, -0.05f);
 		pose.renderer->Add(models->smgBody, weapMatrix);
 
 		// draw sights

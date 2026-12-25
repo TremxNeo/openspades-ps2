@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "atmosphere.h"
+#include "flashes.h"
 
 using spades::client::GameMap;
 
@@ -47,7 +48,51 @@ namespace ps2 {
 
 	spades::Vector3 SurfaceMap::LightAt(spades::Vector3 position) const {
 		const spades::IntVector3 p = position.Floor();
-		return IsSunny(p.x, p.y, p.z) ? spades::MakeVector3(1.f, 1.f, 1.f) : shade;
+		const spades::Vector3 light =
+		  IsSunny(p.x, p.y, p.z) ? spades::MakeVector3(1.f, 1.f, 1.f) : shade;
+		return flashes ? light + flashes->LightAt(position) : light;
+	}
+
+	bool SurfaceMap::IsVisible(spades::Vector3 eye, spades::Vector3 point) const {
+		// one column of blocks at a time
+		const spades::Vector3 d = point - eye;
+		int x = static_cast<int>(floorf(eye.x)), y = static_cast<int>(floorf(eye.y));
+		const int endX = static_cast<int>(floorf(point.x)), endY = static_cast<int>(floorf(point.y));
+		const int stepX = d.x < 0.f ? -1 : 1, stepY = d.y < 0.f ? -1 : 1;
+		const float perX = d.x != 0.f ? 1.f / fabsf(d.x) : 1e6f;
+		const float perY = d.y != 0.f ? 1.f / fabsf(d.y) : 1e6f;
+		float nextX = (d.x < 0.f ? eye.x - x : x + 1 - eye.x) * perX;
+		float nextY = (d.y < 0.f ? eye.y - y : y + 1 - eye.y) * perY;
+		float t = 0.f;
+		int left = abs(endX - x) + abs(endY - y);
+		if (left > 256)
+			return false;
+		for (;; left--) {
+			const float leave = left > 0 ? std::min(nextX, nextY) : 1.f;
+			if (x >= 0 && y >= 0 && x < 512 && y < 512) {
+				const uint32_t cell = At(x, y);
+				const float z0 = eye.z + d.z * t, z1 = eye.z + d.z * std::min(leave, 1.f);
+				const int low = static_cast<int>(floorf(std::max(z0, z1)));
+				if (low >= Top(cell)) {
+					if (!(cell & Complex))
+						return false;
+					const int high = std::max(static_cast<int>(floorf(std::min(z0, z1))), 0);
+					for (int z = high; z <= std::min(low, 63); z++)
+						if (map.IsSolid(x, y, z))
+							return false;
+				}
+			}
+			if (left <= 0)
+				return true;
+			t = leave;
+			if (nextX < nextY) {
+				nextX += perX;
+				x += stepX;
+			} else {
+				nextY += perY;
+				y += stepY;
+			}
+		}
 	}
 
 	void SurfaceMap::ReadColumn(int x, int y) {

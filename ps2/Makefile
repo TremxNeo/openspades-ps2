@@ -23,7 +23,7 @@ CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
         Client/TCGameMode Core/CP437 Core/DeflateStream \
         json/json_reader json/json_value json/json_writer
 ENET := callbacks compress host list packet peer protocol
-PORT := aim_assist app assets atmosphere audio block_mesh bodies camera controls corpse damage_numbers dots effects flashlights game \
+PORT := aim_assist app assets atmosphere audio block_mesh bodies bricks camera controls corpse damage_numbers dots effects flashes flashlights game \
         hittest_stub horizon hud keyboard lens_flare map_loader map_screen map_wrapper menu messages \
         model network offline_game online_game online_screens pace pie_menu platform_stubs room server_list \
         settings shadow smoothing surface_map tint title_scene ui view_weapon world_view
@@ -62,7 +62,7 @@ EE_LIBS     := -lz -lgskit -ldmakit -laudsrv -lpad -lmc -lnetman -lps2ip -lpatch
 
 all: $(EE_BIN)
 	$(EE_STRIP) --strip-all $(EE_BIN)
-	@$(EE_OBJDUMP) -h $(EE_BIN) | grep -q '\.eh_frame' || \
+	@$(EE_CXX:g++=objdump) -h $(EE_BIN) | grep -q '\.eh_frame' || \
 	  { echo "without .eh_frame every exception would end the program" >&2; exit 1; }
 
 include $(PS2SDK)/samples/Makefile.pref

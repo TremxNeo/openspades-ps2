@@ -79,6 +79,7 @@ namespace ps2 {
 		worldView.reset();
 		surface.reset();
 		flashlights.Clear();
+		flashes.Clear();
 		corpses.Clear();
 		world = std::move(newWorld);
 		watched = -1;
@@ -88,6 +89,7 @@ namespace ps2 {
 		const Handle<GameMap> &map = world->GetMap();
 		surface.reset(new SurfaceMap(*map, world->GetFogColor()));
 		surface->SetSunlight(settings.sunlight);
+		surface->SetFlashes(&flashes);
 		worldView.reset(new WorldView(*map, *surface));
 		numMade = 0;
 		effects.reset(new Effects(*map, *surface));
@@ -424,7 +426,10 @@ namespace ps2 {
 		corpses.Update(dt, *world->GetMap(), world->GetTime(),
 		               MakeVector3(shownFrom.x, shownFrom.y, shownFrom.z));
 		effects->Update(dt);
+		for (const Effects::Noise &noise : effects->GetNoises())
+			audio.Play(noise.sound, noise.place, noise.param);
 		flashlights.Update(dt);
+		flashes.Update(dt);
 		surface->Update();
 		hud->Update(dt, settings.smallMap);
 		fogWait = std::max(fogWait - dt, 0.f);
@@ -434,7 +439,7 @@ namespace ps2 {
 			const Camera cam = GetCamera();
 			const Vector3 eye = MakeVector3(cam.x, cam.y, cam.z);
 			if (settings.lensFlare)
-				lensFlare.Update(dt, eye, surface->HighestZ(), *effects);
+				lensFlare.Update(dt, eye, *surface);
 			audio.SetMap(settings.echo ? world->GetMap().GetPointerOrNull() : nullptr);
 			audio.SetListener(eye, MakeVector3(-sinf(yaw), cosf(yaw), 0.f));
 			return;
@@ -443,7 +448,7 @@ namespace ps2 {
 		Player &player = GetPlayer();
 		viewWeapon->Update(dt, player);
 		if (settings.lensFlare)
-			lensFlare.Update(dt, player.GetEye(), surface->HighestZ(), *effects);
+			lensFlare.Update(dt, player.GetEye(), *surface);
 		// as in ClientPlayer::Update
 		flashlightTime += dt;
 		const Vector3 lag = player.GetFront() - flashlightFront;
@@ -507,6 +512,7 @@ namespace ps2 {
 	void Game::PlayerMadeFootstep(Player &p) {
 		if (p.GetWade()) {
 			PlayRandom(SoundId::Wade1, 4, p.GetOrigin());
+			effects->Ripple(OnWater(p));
 			return;
 		}
 		PlayRandom(SoundId::Footstep1, 8, p.GetOrigin());
@@ -515,11 +521,20 @@ namespace ps2 {
 			PlayRandom(SoundId::Run1, 12, p.GetOrigin(), Volume(sprint));
 	}
 
+	Vector3 Game::OnWater(Player &p) {
+		const Vector3 at = p.GetPosition();
+		return MakeVector3(at.x, at.y, 62.9f);
+	}
+
 	void Game::PlayerJumped(Player &p) {
+		if (p.GetWade())
+			effects->Ripple(OnWater(p));
 		audio.Play(p.GetWade() ? SoundId::WaterJump : SoundId::Jump, p.GetOrigin());
 	}
 
 	void Game::PlayerLanded(Player &p, bool hurt) {
+		if (p.GetWade())
+			effects->Splash(OnWater(p), .5f);
 		audio.Play(hurt          ? SoundId::FallHurt
 		           : p.GetWade() ? SoundId::WaterLand
 		                         : SoundId::Land,
@@ -527,7 +542,16 @@ namespace ps2 {
 	}
 
 	void Game::PlayerFiredWeapon(Player &p) {
-		if (IsLocal(p)) {
+		const bool local = IsLocal(p);
+		const Vector3 muzzle = local ? viewWeapon->GetMuzzlePosition() : bodies.GetMuzzle(p);
+		// `Client::MuzzleFire`
+		if ((muzzle - p.GetEye()).GetLength() < 3.f && effects->IsNear(muzzle))
+			flashes.Add(muzzle, 5.f, .8f, .08f);
+		// a shotgun keeps the shell until it is loaded again
+		if (p.GetWeaponType() != SHOTGUN_WEAPON)
+			effects->EjectCasing(local ? viewWeapon->GetEjectPosition() : bodies.GetEjectPosition(p), p,
+			                     local);
+		if (local) {
 			fireVibration = 1.f;
 			muzzleFlash = 0.05f;
 			// a shot sounds different under a roof
@@ -536,7 +560,6 @@ namespace ps2 {
 		}
 		// `ThirdPerson.as` of each gun
 		bodies.WeaponFired(p);
-		const Vector3 muzzle = bodies.GetMuzzle(p);
 		const SoundParam param = Volume(20.f);
 		switch (p.GetWeaponType()) {
 			case RIFLE_WEAPON: audio.Play(SoundId::RifleFire, muzzle, param); break;
@@ -640,10 +663,11 @@ namespace ps2 {
 	void Game::BulletHitBlock(Vector3 hitPos, IntVector3 block, IntVector3 normal) {
 		const Vector3 position = hitPos + MakeVector3(normal) * .05f;
 		if (block.z == 63) {
-			effects->Splash(position);
+			effects->Splash(position, .6f);
 			PlayRandom(SoundId::ImpactWater1, 4, position, Volume(2.f));
 		} else {
 			effects->BlockFragments(position, GetBlockColor(block));
+			effects->Sparks(position, MakeVector3(normal));
 			audio.Play(SoundId::ImpactBlock, position, Volume(2.f));
 			PlayRandom(SoundId::Ricochet1, 4, position, Volume(2.f));
 		}
@@ -651,11 +675,13 @@ namespace ps2 {
 	void Game::GrenadeExploded(const Grenade &grenade) {
 		const Vector3 p = grenade.GetPosition();
 		if (p.z > 63.f) {
-			effects->Splash(MakeVector3(p.x, p.y, 62.9f));
+			effects->Splash(MakeVector3(p.x, p.y, 62.9f), 3.f);
 			audio.Play(SoundId::GrenadeWaterExplode, p, Volume(10.f));
 			return;
 		}
 		effects->Explosion(p);
+		if (effects->IsNear(p))
+			flashes.Add(p, 10.f, 2.f, .4f);
 		corpses.Blast(p);
 		audio.Play(SampleRandomInt(0, 1) ? SoundId::GrenadeExplode1 : SoundId::GrenadeExplode2, p,
 		           Volume(30.f, 5.f));
@@ -866,16 +892,23 @@ namespace ps2 {
 		if (local)
 			AddBlockCursor(renderer);
 		Solids solids = renderer.Get();
-		effects->AddDots(solids);
+		effects->AddPieces(solids);
 		gfx.Scene(worldView->GetScene(), solids);
 		renderer.Clear();
 		if (flashlight && local && !flashlights.IsDark(local->GetId()))
 			DrawFlashlight(gfx, cam);
-		flashlights.Draw(gfx, cam, *world, atmosphere, local ? local->GetId() : -1);
+		static std::vector<SolidVertex> lit;
+		lit.clear();
+		flashes.AddTriangles(lit, *world->GetMap(), *surface, cam, atmosphere, gfx.CanHideLight());
+		flashlights.AddTriangles(lit, cam, *world, atmosphere, local ? local->GetId() : -1,
+		                         gfx.CanHideLight());
+		if (!lit.empty())
+			gfx.Shine(lit.data(), static_cast<int>(lit.size()));
+		flashlights.DrawLamps(gfx, cam, *world, atmosphere);
 		effects->DrawSmoke(gfx, cam, atmosphere);
 
 		if (local) {
-			renderer.SetLight(heldLight);
+			renderer.SetLight(heldLight + flashes.LightAt(viewWeapon->GetMuzzlePosition()) * .5f);
 			renderer.SetDepth(ModelRenderer::HeldDepth);
 			viewWeapon->Draw(renderer, *local);
 			DrawMuzzleFlash(gfx, cam);

@@ -22,6 +22,7 @@
 #include "camera.h"
 #include "controls.h"
 #include "effects.h"
+#include "flashes.h"
 #include "flashlights.h"
 #include "gfx.h"
 #include "hud.h"
@@ -176,11 +177,14 @@ namespace ps2 {
 		/** The same for each block around the one where a grenade was. */
 		void BlastFragments(spades::IntVector3 center);
 		uint32_t GetBlockColor(spades::IntVector3 block);
+		/** Where a player who wades stands on the map, but on the water. */
+		static spades::Vector3 OnWater(spades::client::Player &player);
 		void PlayRandom(SoundId first, int count, spades::Vector3 position,
 		                SoundParam param = SoundParam());
 
 		void SwitchFlashlight(bool on, bool audible);
 		Flashlights flashlights;
+		Flashes flashes;
 
 		float yaw = 0.f, pitch = 0.f;
 		/** Where the camera is while nobody is watched. */

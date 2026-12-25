@@ -95,6 +95,8 @@ SOUNDS = [
     ("RifleAmbienceLarge", "Weapons/Rifle/V2AmbienceLarge", 2.2),
     ("RifleRaise", "Weapons/Rifle/RaiseLocal", 1),
     ("RifleReload", "Weapons/Rifle/ReloadLocal", 2.4),
+    ("RifleShell", "Weapons/Rifle/ShellDrop1", .5),
+    ("SmgShell", "Weapons/SMG/ShellDrop1", .5),
     *[(f"SmgFire{i}", f"Weapons/SMG/V2Local{i}", 1.2) for i in range(1, 5)],
     ("SmgAmbienceSmall", "Weapons/SMG/V2AmbienceSmall1", 1.5),
     ("SmgAmbienceLarge", "Weapons/SMG/V2AmbienceLarge1", 2),
