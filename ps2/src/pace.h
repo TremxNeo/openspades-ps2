@@ -5,9 +5,10 @@
 
 namespace ps2 {
 	/**
-	 * How fast time really passes. In an emulator that cannot keep up, everything becomes
-	 * slow motion, and the console's own clock with it, so the game would not notice. But a
-	 * server sends the time of its clock along with its packets.
+	 * How much time the game lets pass. In an emulator that cannot keep up, everything
+	 * becomes slow motion, and with fast-forward everybody else does. The console's own
+	 * clock goes along with that, so the game would not notice. But a server sends the time
+	 * of its clock along with its packets, and online, that is the one that counts.
 	 */
 	class Pace {
 	public:
@@ -16,8 +17,13 @@ namespace ps2 {
 		 * again after 65535. `connection` is another number for each server.
 		 */
 		void Add(unsigned connection, uint16_t server, uint32_t own);
-		/** Forgets what is too old. Has to come once per frame. */
-		void Update(uint32_t own);
+		/**
+		 * Has to come once per frame. Returns how many seconds should pass in the game after
+		 * `elapsed` seconds of the own clock, which now says `own`: never more than `most`.
+		 * With a server, they do not add up to more than what passes there, apart from
+		 * `Slack` and `Drift`.
+		 */
+		float Advance(float elapsed, uint32_t own, float most);
 
 		/**
 		 * Seconds that pass while the own clock counts one: 1 on a console, or if there is
@@ -25,11 +31,28 @@ namespace ps2 {
 		 */
 		float Get() const { return pace > 1.08f || pace < 0.92f ? pace : 1.f; }
 
+		/**
+		 * How many seconds the game can be ahead of the server until it slows down, and when
+		 * it has nearly stopped. Packets that are late look like that, too.
+		 */
+		static constexpr float Slack = 1.f, Limit = 1.5f;
+		/** The part of the time that clocks may differ by for good. */
+		static constexpr float Drift = 0.01f;
+
 	private:
 		bool known = false;
 		unsigned connection = 0;
 		uint16_t lastServer = 0;
 		uint32_t lastOwn = 0;
 		float pace = 1.f;
+		/** What `pace` is made from: since when, the server's time since then, and the last result. */
+		uint32_t since = 0;
+		float passed = 0.f, lastChange = 0.f;
+		/** The server's time since its last packet, as far as one can tell. */
+		float unheard = 0.f;
+		/** How many of them in a row were late. */
+		int numLate = 0;
+		/** How far the game is ahead of the server, and the least that this has been. */
+		float lead = 0.f, leastLead = 0.f;
 	};
 } // namespace ps2

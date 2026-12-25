@@ -37,6 +37,8 @@ namespace ps2 {
 		int samples = 1;
 		/** Faces that nobody drew: too close, but in a batch that does not say so. */
 		int missingFaces = 0;
+		/** Counts what is wrong with the map in `Scene`, without drawing it. */
+		bool onlyCheck = false;
 		/** Batches that the DMA controller and VIF1 cannot take, see `BlockBatch`. */
 		int wrongPairs = 0;
 		/** Models that are too close or too far beside the picture for VU1. */

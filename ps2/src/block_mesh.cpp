@@ -219,11 +219,22 @@ namespace ps2 {
 	}
 
 	void BlockMesh::Store(Chunk &chunk) {
+		constexpr int NumBands = 64 / BandSize;
 		uint32_t size = 0;
 		for (int i = 0; i < NumBlockSides; i++) {
+			uint16_t inBand[NumBands] = {};
+			for (const BlockFace &face : lists[i])
+				inBand[face.z / BandSize]++;
+			// The DMA controller takes them in pairs. A face from another step does not do for
+			// that: nobody would look whether the GS can draw it.
+			uint16_t sum = 0;
+			for (int band = 0; band < NumBands; band++) {
+				chunk.above[i][band] = sum;
+				sum += (inBand[band] + 1) & ~1;
+			}
 			chunk.first[i] = size;
-			chunk.count[i] = static_cast<uint16_t>(lists[i].size());
-			size += (lists[i].size() + 1) & ~1U;
+			chunk.count[i] = sum;
+			size += sum;
 		}
 		// The DMA controller takes 16 bytes at a time, and VIF1 reads what is left of
 		// the last ones as commands. 0 does nothing.
@@ -233,20 +244,15 @@ namespace ps2 {
 			throw std::bad_alloc();
 		std::memset(static_cast<void *>(chunk.faces), 0, chunk.bytes);
 		for (int i = 0; i < NumBlockSides; i++) {
-			constexpr int NumBands = 64 / BandSize;
-			uint16_t(&above)[NumBands] = chunk.above[i];
-			uint16_t next[NumBands] = {};
-			for (const BlockFace &face : lists[i])
-				next[face.z / BandSize]++;
-			uint16_t sum = 0;
-			for (int band = 0; band < NumBands; band++) {
-				above[band] = sum;
-				sum += next[band];
-				next[band] = above[band];
-			}
+			uint16_t next[NumBands];
+			std::copy(chunk.above[i], chunk.above[i] + NumBands, next);
 			BlockFace *const out = chunk.faces + chunk.first[i];
 			for (const BlockFace &face : lists[i])
 				out[next[face.z / BandSize]++] = face;
+			// the last one a second time, where there is an odd number of them
+			for (const uint16_t end : next)
+				if (end & 1)
+					out[end] = out[end - 1];
 		}
 		chunk.outdated = false;
 		totalBytes += chunk.bytes;

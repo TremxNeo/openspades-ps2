@@ -160,11 +160,8 @@ namespace ps2 {
 				const int i = static_cast<int>(side);
 				if (!faced || !chunk.count[i])
 					return;
-				// only whole pairs of faces, see `BlockBatch`
-				const int first = chunk.above[i][from] & ~1,
-				          end = to < NumBands
-				                  ? std::min<int>((chunk.above[i][to] + 1) & ~1, chunk.count[i])
-				                  : chunk.count[i];
+				const int first = chunk.above[i][from],
+				          end = to < NumBands ? chunk.above[i][to] : chunk.count[i];
 				if (first < end)
 					list.push_back({chunk.faces + chunk.first[i] + first, end - first, side, near, x0,
 					                y0, spread, top + ViewH * 0.5f, bottom + ViewH * 0.5f});

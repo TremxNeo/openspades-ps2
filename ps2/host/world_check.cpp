@@ -105,30 +105,146 @@ namespace {
 		Check(changed > 10000 && wrong == 0, "digging and building shows, near and far");
 	}
 
-	void CheckPace() {
+	/** One face that the GS cannot draw as it is can end up all over the picture. */
+	void CheckFaces(HostGfx &gfx) {
+		View view(MakeMaze());
+		gfx.missingFaces = gfx.wrongPairs = 0;
+		gfx.onlyCheck = true;
+		srand(11);
+		for (int i = 0; i < 3000; i++) {
+			// a walk, so that not everything has to be made each time
+			const float x = 60.f + static_cast<float>(i % 1000) * 0.13f, y = 200.f + rand() % 100 * 0.1f;
+			view.Look(x, y, 2.3f + (rand() % 3 ? 0.f : 20.f), rand() % 628 * 0.01f,
+			          (rand() % 280 - 140) * 0.01f, 2);
+			gfx.Scene(view.world->GetScene(), Solids());
+		}
+		gfx.onlyCheck = false;
+		std::printf("     faces out of the GS's reach: %d\n", gfx.missingFaces);
+		Check(gfx.missingFaces == 0 && gfx.wrongPairs == 0, "VU1 only gets faces that the GS can draw");
+		gfx.missingFaces = gfx.wrongPairs = 0;
+	}
+
+	/** A game and a server that is somewhere else, with everything that can happen between them. */
+	struct Match {
 		Pace pace;
-		uint32_t own = 5000;
-		uint16_t server = 60000; // it soon starts again at 0
-		const auto run = [&](float speed, int packets, unsigned connection = 1) {
-			for (int i = 0; i < packets; i++) {
-				own += 400;
-				server += static_cast<uint16_t>(400 / speed + (i % 3 - 1) * 30);
-				pace.Update(own);
-				pace.Add(connection, server, own);
+		/** What has really passed, for the console's clock, and in the game, in seconds. */
+		double now = 0., own = 100., game = 0.;
+		/** How long a packet takes, and up to how much longer. */
+		double delay = 0.05, jitter = 0.02;
+		/** The server says something this often. */
+		double interval = 0.5;
+		unsigned connection = 1;
+		/** Since `Start`: how far the game was ahead at most, and the pace of its slowest second. */
+		double ahead = 0., slowest = 1.;
+
+		void Start() { game = now, ahead = 0., slowest = 1.; }
+		/** `speed` is that of the emulator: 1 for a console. */
+		void Run(double seconds, double speed) {
+			const double end = now + seconds;
+			double second = now, inSecond = 0.;
+			while (now < end) {
+				if (now >= next) {
+					onWay.push_back({now + delay + jitter * (rand() % 1000) * 0.001, now});
+					next = now + interval;
+				}
+				for (std::size_t i = 0; i < onWay.size();) {
+					if (onWay[i].arrives > now) {
+						i++;
+						continue;
+					}
+					// this one starts somewhere, and goes around after 65535
+					pace.Add(connection, static_cast<uint16_t>(static_cast<int64_t>(onWay[i].sent * 1000.) + 60000),
+					         Milliseconds());
+					onWay.erase(onWay.begin() + static_cast<std::ptrdiff_t>(i));
+				}
+				const double frame = 1. / 60.;
+				const double step = pace.Advance(static_cast<float>(frame), Milliseconds(), 0.1f);
+				own += frame;
+				now += frame / speed;
+				game += step;
+				inSecond += step;
+				ahead = std::max(ahead, game - now);
+				if (now - second >= 1.) {
+					slowest = std::min(slowest, inSecond / (now - second));
+					second = now;
+					inSecond = 0.;
+				}
 			}
+		}
+
+	private:
+		struct Packet {
+			double arrives, sent;
 		};
-		run(1.f, 60);
-		Check(pace.Get() == 1.f, "a console does not take anything for slow motion");
-		run(0.4f, 60);
-		Check(std::fabs(pace.Get() - 2.5f) < 0.2f, "an emulator at 40% speed is noticed");
-		run(1.f, 60);
-		Check(pace.Get() == 1.f, "and that it is fast again");
-		run(0.5f, 60);
-		run(1.f, 1, 2);
-		Check(pace.Get() == 1.f, "another server starts from the beginning");
-		run(0.5f, 60, 2);
-		pace.Update(own + 30000);
-		Check(pace.Get() == 1.f, "and nothing is made up without a server");
+		std::vector<Packet> onWay;
+		double next = 0.;
+		uint32_t Milliseconds() const { return static_cast<uint32_t>(own * 1000.); }
+	};
+
+	void CheckPace() {
+		srand(3);
+		{
+			Match m;
+			m.Run(120., 1.);
+			std::printf("     a console: %.2f s ahead after 2 minutes, slowest second %.2f\n", m.game - m.now,
+			            m.slowest);
+			Check(m.pace.Get() == 1.f && m.slowest > 0.99 && std::fabs(m.game - m.now) < 0.1,
+			      "a console does not take anything for slow motion");
+			m.jitter = 0.4;
+			m.Start();
+			m.Run(300., 1.);
+			std::printf("     a bad network: %.2f s ahead after 5 minutes, slowest second %.2f\n",
+			            m.game - m.now, m.slowest);
+			Check(m.slowest > 0.9 && std::fabs(m.game - m.now) < 1., "nor on a bad network");
+			// nothing comes for 3 seconds, and then all at once; and later everything takes longer
+			m.jitter = 0.05;
+			m.Start();
+			for (int i = 0; i < 5; i++) {
+				m.delay = 3.;
+				m.Run(0.6, 1.);
+				m.delay = 0.05;
+				m.Run(10., 1.);
+			}
+			m.delay = 0.7;
+			m.Run(60., 1.);
+			std::printf("     hiccups: %.2f s ahead, slowest second %.2f\n", m.game - m.now, m.slowest);
+			Check(m.slowest > 0.9 && std::fabs(m.game - m.now) < 1., "and hiccups do not slow it down");
+			m.interval = 1000.;
+			m.Run(40., 1.);
+			Check(m.pace.Get() == 1.f, "nothing is made up without a server");
+		}
+		{
+			Match m;
+			m.Run(20., 0.4);
+			Check(std::fabs(m.pace.Get() - 2.5f) < 0.2f, "an emulator at 40% speed is noticed");
+			m.Start();
+			m.Run(30., 0.4);
+			std::printf("     40%% speed: %.2f s ahead after 30 s\n", m.game - m.now);
+			Check(std::fabs(m.game - m.now) < 2., "and the game goes as fast as the server");
+			m.Run(20., 1.);
+			Check(m.pace.Get() == 1.f, "and that it is fast again");
+			m.Run(20., 0.5);
+			m.connection = 2;
+			m.Run(0.6, 1.);
+			Check(m.pace.Get() == 1.f, "another server starts from the beginning");
+		}
+		for (const double speed : {1.05, 1.3, 2., 3., 5.}) {
+			// fast-forward, all the time and then only now and then
+			Match m;
+			m.Run(10., 1.);
+			m.Start();
+			m.Run(60., speed);
+			const double most = m.ahead, after = m.game - m.now;
+			m.Start();
+			for (int i = 0; i < 20; i++) {
+				m.Run(1.5, speed);
+				m.Run(3., 1.);
+			}
+			std::printf("     %.2f times as fast: at most %.2f s ahead, %.2f after a minute; now and then: %.2f, %.2f\n",
+			            speed, most, after, m.ahead, m.game - m.now);
+			Check(most < 4. && after < 2.5 && m.ahead < 5. && m.game - m.now < 3.,
+			      "fast-forward does not make the game faster online");
+		}
 	}
 
 	void CheckSmoothing() {
@@ -310,6 +426,7 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	CheckSmoothing();
 	CheckShadow();
 	CheckRooms();
+	CheckFaces(gfx);
 
 	spades::MemoryStream stream(reinterpret_cast<const char *>(vxl.data()), vxl.size());
 	const std::size_t memory = check::freeMemory;

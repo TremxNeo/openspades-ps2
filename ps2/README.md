@@ -197,7 +197,10 @@ Written for the PS2, in `ps2/src/`:
 - `pace.cpp`: an emulator that cannot keep up runs in slow motion, together with the
   console's clock. Online, the game compares that clock with the server's. Then it
   moves on by the time that has really passed, and the FPS counter shows how many
-  pictures there really are in a second.
+  pictures there really are in a second. It works the other way, too: an emulator's
+  fast-forward does not make anybody faster online. For the first moment after it has
+  been switched on, the game can get a few seconds ahead of the server, and then waits
+  for it. Lost and late packets change next to nothing.
 - `tools/make_vu_program.py`: writes the programs for the vector unit VU1, which turns
   those faces, and players and what they hold, into polygons while the CPU does
   something else.

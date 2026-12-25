@@ -246,11 +246,10 @@ int main() {
 			u32 ownTime;
 			if (Ps2TakeServerTime(&connection, &serverTime, &ownTime))
 				pace.Add(connection, serverTime, ownTime);
-			pace.Update(static_cast<u32>(last / (kBUSCLK / 1000)));
 
 			// As on the desktop, the game moves on by the time that has really passed,
 			// or turning and walking would look uneven. Only long frames are split.
-			const float time = std::min(elapsed * pace.Get(), 0.1f);
+			const float time = pace.Advance(elapsed, static_cast<u32>(last / (kBUSCLK / 1000)), 0.1f);
 			const int steps = static_cast<int>(time * 30.f) + 1;
 			for (int i = 0; i < steps; i++)
 				app->Update(time / steps, pad);

@@ -142,7 +142,8 @@ namespace ps2 {
 				const int low = k & 1, high = k >> 1;
 				const spades::Vector3 v = seen[k] = cam.ToView(spades::MakeVector3(
 				  cam.x + at[along ? low : high][0], cam.y + at[along ? 0 : low][1], at[high][2]));
-				if (NeedsClipping(v.x * scaleX, v.y * scaleY, v.z)) {
+				// nobody but the CPU looks at faces that are not `near`, and it does so for 720p
+				if (NeedsClipping(v.x * scaleX, v.y * scaleY * (batch.near ? 1.f : MostLines), v.z)) {
 					bad = true;
 					continue;
 				}
@@ -158,6 +159,8 @@ namespace ps2 {
 					missingFaces++;
 				continue;
 			}
+			if (onlyCheck)
+				continue;
 			const Atmosphere &air = *scene.atmosphere;
 			const Atmosphere::Seen *const table = batch.side == BlockSide::Water ? air.water
 			                                      : batch.side == BlockSide::Top ? air.ground

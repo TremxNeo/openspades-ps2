@@ -48,7 +48,7 @@ namespace ps2 {
 			uint16_t count[NumBlockSides] = {};
 			/**
 			 * The faces of a side are sorted by how high they start, in steps of `BandSize`
-			 * blocks. This is how many there are above each step.
+			 * blocks. This is how many there are above each step, always an even number.
 			 */
 			uint16_t above[NumBlockSides][64 / BandSize];
 			/** z of its highest block. */
