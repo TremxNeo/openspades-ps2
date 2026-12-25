@@ -432,6 +432,35 @@ int main(int argc, char **argv) {
 		const float aimed = turned(1.f, 0.f, ButtonL2, 0.2f);
 		std::printf("     aiming, full %.1f\n", aimed);
 		Check(aimed < fast * 0.6f, "aiming turns more slowly");
+
+		// an enemy right there, who does not fall down
+		s.Respawn();
+		s.Idle(1.f);
+		s.game->Render(s.gfx); // how thick the fog is
+		const spades::Vector3 there = s.P().GetEye() + s.P().GetFront() * 2.f;
+		auto withEnemy = [&](float rx, int frames) {
+			const spades::Vector3 before = s.P().GetFront();
+			PadState pad;
+			pad.rx = rx;
+			for (int i = 0; i < frames; i++) {
+				s.game->GetWorld().GetPlayer(1)->SetPosition(there);
+				s.game->Update(1.f / 60.f, pad);
+			}
+			return std::acos(std::min(1.f, spades::Vector3::Dot(before, s.P().GetFront()))) * 57.3f;
+		};
+		spades::client::World &world = s.game->GetWorld();
+		world.SetPlayer(1, std::unique_ptr<Player>(new Player(
+		                     world, 1, RIFLE_WEAPON, 1, there, spades::IntVector3(0, 200, 0))));
+		const float still = withEnemy(0.f, 30);
+		const float helped = withEnemy(0.6f, 6);
+		withEnemy(-0.6f, 6);
+		s.settings.aimAssist = false;
+		const float alone = withEnemy(0.6f, 6);
+		s.settings.aimAssist = true;
+		world.SetPlayer(1, nullptr);
+		std::printf("     on an enemy: %.2f degrees, without help %.2f\n", helped, alone);
+		Check(still < 0.01f, "an enemy does not pull the view");
+		Check(helped > alone * 0.55f && helped < alone * 0.8f, "but slows the stick down");
 		s.Idle(0.6f);
 
 		// the same at every frame rate

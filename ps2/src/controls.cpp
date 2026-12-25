@@ -16,7 +16,11 @@ namespace ps2 {
 		/** Radians per second with the stick at the edge. */
 		constexpr float YawSpeed = 2.7f, PitchSpeed = 1.9f;
 		/** Turning around gets this much faster while the stick stays at the edge. */
-		constexpr float YawBoost = 2.f, BoostTime = 0.3f;
+		constexpr float YawBoost = 2.6f, BoostTime = 0.3f;
+		/** The view through the sights, which are for small movements. */
+		constexpr float AimingSpeed = 0.85f;
+		/** How much slower it gets at most while the crosshair is on an enemy. */
+		constexpr float AssistStrength = 0.4f;
 
 		constexpr float JumpMemory = 0.12f;
 
@@ -35,7 +39,7 @@ namespace ps2 {
 		jumpAge = 1.f;
 	}
 
-	Controls::Turn Controls::Look(const PadState &pad, float zoom, float dt) {
+	Controls::Turn Controls::Look(const PadState &pad, float zoom, float assist, float dt) {
 		const float tilt = sqrtf(pad.rx * pad.rx + pad.ry * pad.ry);
 		if (tilt <= LookDeadZone) {
 			edgeTime = 0.f;
@@ -44,14 +48,15 @@ namespace ps2 {
 		// The whole stick has one dead zone and one curve. With one for each axis,
 		// slanted movements would bend towards the axes.
 		const float t = std::min((tilt - LookDeadZone) / (LookEdge - LookDeadZone), 1.f);
-		const float speed = t * (0.2f + 0.8f * t);
+		// fine near the centre, where one follows somebody, and all of the speed at the edge
+		const float speed = t * (0.1f + t * (0.4f + t * 0.5f));
 		const float x = Straighten(pad.rx / tilt), y = Straighten(pad.ry / tilt);
 
 		const bool aiming = zoom > 1.01f;
 		edgeTime = t >= 1.f && !aiming ? std::min(edgeTime + dt, BoostTime) : 0.f;
 
-		const float scale =
-		  SpeedFactor(aiming ? settings.aimSpeed : settings.lookSpeed) / zoom * dt;
+		const float scale = SpeedFactor(aiming ? settings.aimSpeed : settings.lookSpeed) *
+		                    (aiming ? AimingSpeed : 1.f) / zoom * (1.f - AssistStrength * assist) * dt;
 		Turn turn;
 		turn.yaw = x * (speed * YawSpeed + edgeTime / BoostTime * YawBoost) * scale;
 		turn.pitch = y * speed * PitchSpeed * scale;

@@ -21,6 +21,7 @@ namespace ps2 {
 
 			LookSpeed,
 			AimSpeed,
+			Assist,
 			LookUpDown,
 			Crouch,
 			Speed,
@@ -53,7 +54,8 @@ namespace ps2 {
 		constexpr Page OfflinePage = {"GAME", {Close, Gun, Respawn, Buttons, Gap, LeaveOffline}};
 		constexpr Page OnlinePage = {"GAME", {Close, TeamAndGun, Buttons, Gap, LeaveServer}};
 		constexpr Page ControlsPage = {
-		  "CONTROLS", {LookSpeed, AimSpeed, LookUpDown, Crouch, Gap, Speed, Damage, Walls, Gap, Save}};
+		  "CONTROLS", {LookSpeed, AimSpeed, Assist, LookUpDown, Crouch, Gap,
+		               Speed, Damage, Walls, Gap, Save}};
 		constexpr Page GraphicsPage = {"GRAPHICS",
 		                               {VideoMode, Shape, Smoothing, Distance, Field, Gap,
 		                                Sunlight, Fog, Water, Glow, Flare, Blur, Gap, Save}};
@@ -88,6 +90,7 @@ namespace ps2 {
 				case LeaveServer: return "Leave the server";
 				case LookSpeed: return "Look speed";
 				case AimSpeed: return "Aiming speed";
+				case Assist: return "Aim assist";
 				case LookUpDown: return "Look up / down";
 				case Crouch: return "Crouch";
 				case Speed: return "FPS counter";
@@ -122,6 +125,7 @@ namespace ps2 {
 					const std::string gun = Settings::GunNames[s.nextGun];
 					return s.nextGun == s.gun ? gun : gun + ", next life";
 				}
+				case Assist: return onOff(s.aimAssist);
 				case LookUpDown: return s.invertLook ? "Inverted" : "Normal";
 				case Crouch: return s.holdToCrouch ? "Hold Circle" : "Press Circle";
 				case Speed: return onOff(s.showSpeed);
@@ -213,6 +217,7 @@ namespace ps2 {
 		switch (GetItem(shown, line)) {
 			case LookSpeed: adjust(settings.lookSpeed); break;
 			case AimSpeed: adjust(settings.aimSpeed); break;
+			case Assist: flip(settings.aimAssist); break;
 			case LookUpDown: flip(settings.invertLook); break;
 			case Crouch: flip(settings.holdToCrouch); break;
 			case Speed: flip(settings.showSpeed); break;

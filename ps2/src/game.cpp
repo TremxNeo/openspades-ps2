@@ -100,6 +100,7 @@ namespace ps2 {
 		yaw = atan2f(front.y, front.x);
 		pitch = asinf(std::max(-1.f, std::min(front.z, 1.f)));
 		controls.Reset();
+		aimAssist.Reset();
 		watched = -1;
 		wantsReload = false;
 		if (player.IsSpectator())
@@ -179,7 +180,13 @@ namespace ps2 {
 			ChooseColor(dt, pad, pressed);
 			look.rx = look.ry = 0.f;
 		}
-		const Controls::Turn turn = controls.Look(look, viewWeapon->GetZoom(player), dt);
+		const float zoom = viewWeapon->GetZoom(player);
+		float assist = 0.f;
+		if (settings.aimAssist && player.GetTool() == Player::ToolWeapon)
+			assist = aimAssist.Update(dt, *world, player, player.GetFront(), zoom, atmosphere);
+		else
+			aimAssist.Reset();
+		const Controls::Turn turn = controls.Look(look, zoom, assist, dt);
 		yaw += turn.yaw;
 		pitch = std::max(-MaxPitch, std::min(pitch + turn.pitch, MaxPitch));
 		player.SetOrientation(Direction(yaw, pitch));
@@ -309,7 +316,7 @@ namespace ps2 {
 
 	/** As in `Client::UpdateLocalSpectator`, but it goes through walls. */
 	void Game::MoveCamera(float dt, const PadState &pad) {
-		const Controls::Turn turn = controls.Look(pad, 1.f, dt);
+		const Controls::Turn turn = controls.Look(pad, 1.f, 0.f, dt);
 		yaw += turn.yaw;
 		pitch = std::max(-MaxPitch, std::min(pitch + turn.pitch, MaxPitch));
 		if (GetWatchedPlayer())

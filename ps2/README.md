@@ -106,12 +106,18 @@ While you watch others online, L1 and R1 choose whom.
 L1 and R1 turn the pages of the menu. **Save settings** on each page writes them to
 a memory card, as `SYS-CONF/OPENSPADES.CNF`. Nothing is written without that.
 
-The page "Controls" has the speed of looking and aiming, inverted looking, and
-holding or pressing to crouch. As in the desktop version, another gun is for the
+The page "Controls" has the speed of looking and aiming, the aim assist, inverted
+looking, and holding or pressing to crouch. As in the desktop version, another gun is for the
 next life. D-pad left and right choose it on the screen that you see after dying,
 too. Three more switches are there: the FPS counter, the numbers for hits, and "Echo and
 walls", which makes sounds echo in rooms and tunnels, and dull when they come from
 behind something.
+
+**Aim assist** is on unless you switch it off, online as well: others there have a mouse.
+The view turns up to 40% more slowly while the crosshair passes over an enemy. That is
+all. It never turns the view, follows anybody or shoots, and it only knows enemies that
+you can see yourself, not those behind walls or in thick fog. A server may have a rule
+against any help with aiming. Ask there, or switch it off.
 
 The page "Graphics":
 
@@ -194,6 +200,8 @@ Written for the PS2, in `ps2/src/`:
   Neighbouring blocks of the same colour share a face, except close to the eye.
 - `horizon.cpp`: leaves out what is behind hills and walls. It goes outwards from the
   eye in 64 directions and remembers how high the ground hides everything behind it.
+- `aim_assist.cpp`: how close the crosshair is to an enemy that one can see. What it does
+  is in `Controls::Look`: the stick turns the view more slowly.
 - `pace.cpp`: an emulator that cannot keep up runs in slow motion, together with the
   console's clock. Online, the game compares that clock with the server's. Then it
   moves on by the time that has really passed, and the FPS counter shows how many

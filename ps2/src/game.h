@@ -14,6 +14,7 @@
 #include <Client/IWorldListener.h>
 #include <Client/World.h>
 
+#include "aim_assist.h"
 #include "assets.h"
 #include "atmosphere.h"
 #include "audio.h"
@@ -170,6 +171,7 @@ namespace ps2 {
 		MapScreen mapScreen;
 		Menu menu;
 		Controls controls;
+		AimAssist aimAssist;
 		/** Seconds since the player died, for the camera. */
 		float deadTime = 0.f;
 

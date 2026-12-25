@@ -9,9 +9,13 @@
 #include <memory>
 
 #include <Client/GameMap.h>
+#include <Client/GameProperties.h>
+#include <Client/Player.h>
+#include <Client/World.h>
 #include <Core/MemoryStream.h>
 #include <Core/VoxelModel.h>
 
+#include "../src/aim_assist.h"
 #include "../src/pace.h"
 #include "../src/shadow.h"
 #include "../src/smoothing.h"
@@ -276,6 +280,84 @@ namespace {
 	}
 
 	/** Compares the shadow of a box with following the sun's rays through the map. */
+	/** Only for enemies that one can see, and only while the crosshair is close to them. */
+	void CheckAimAssist() {
+		using spades::Vector3;
+		using spades::client::Player;
+		using spades::client::World;
+		auto map = spades::Handle<GameMap>::New();
+		World world(std::make_shared<spades::client::GameProperties>(
+		  spades::ProtocolVersion::v075));
+		world.SetMap(map);
+		const Vector3 eye = MakeVector3(100.5f, 100.5f, 30.5f);
+		auto put = [&](int id, int team, Vector3 at) {
+			world.SetPlayer(id, std::unique_ptr<Player>(new Player(
+			                      world, id, RIFLE_WEAPON, team, at, spades::IntVector3(0, 0, 0))));
+			world.GetPlayer(id)->SetPosition(at);
+		};
+		put(0, 0, eye);
+		std::unique_ptr<Atmosphere> air(new Atmosphere());
+		air->Set(Atmosphere::Style(), spades::IntVector3(120, 150, 170), Distance);
+		// looking this many blocks beside and below their eyes
+		auto on = [&](Vector3 at, float beside, float below, float zoom = 1.f) {
+			AimAssist assist;
+			const Vector3 front = (at + MakeVector3(0, beside, below) - eye).Normalize();
+			float amount = 0.f;
+			for (int i = 0; i < 20; i++)
+				amount = assist.Update(1.f / 60.f, world, *world.GetPlayer(0), front, zoom, *air);
+			return amount;
+		};
+		const Vector3 at = eye + MakeVector3(20, 0, 0);
+		put(1, 1, at);
+		Check(on(at, 0.f, 0.f) == 1.f && on(at, 0.f, 1.f) == 1.f && on(at, 0.3f, 2.f) == 1.f,
+		      "aiming is slower on an enemy, from head to foot");
+		Check(on(at, 1.f, 1.f) == 0.f && on(at, -1.f, 1.f) == 0.f && on(at, 0.f, -1.1f) == 0.f &&
+		        on(at, 0.f, 3.2f) == 0.f,
+		      "but not beside one");
+		const Vector3 above = eye + MakeVector3(3, 0, 12);
+		put(1, 1, above);
+		Check(on(above, 0.f, 0.f) == 1.f && on(above, 0.f, 2.f) == 1.f && on(above, 2.f, 0.f) == 0.f,
+		      "the same from high above");
+		put(1, 1, at);
+		put(0, 1, eye);
+		Check(on(at, 0.f, 0.f) == 0.f, "nor on somebody of the same team");
+		put(0, 0, eye);
+
+		// a wall up to the neck, and then one that hides all of the enemy
+		for (int y = 95; y < 106; y++)
+			for (int z = 31; z < 40; z++)
+				map->Set(110, y, z, true, 0xff808080, true);
+		Check(on(at, 0.f, 0.f) == 1.f && on(at, 0.f, 1.5f) == 0.f,
+		      "of somebody behind a low wall, only the head counts");
+		for (int y = 95; y < 106; y++)
+			for (int z = 25; z < 31; z++)
+				map->Set(110, y, z, true, 0xff808080, true);
+		const Vector3 across = eye + MakeVector3(12, 12, 0);
+		put(1, 1, across);
+		const float open = on(across, 0.f, 0.f);
+		for (int z = 25; z < 40; z++)
+			for (int i = 0; i < 4; i++)
+				map->Set(109 + (i & 1), 109 + (i >> 1), z, true, 0xff808080, true);
+		const float closed = on(across, 0.f, 0.f);
+		put(1, 1, at);
+		Check(on(at, 0.f, 0.f) == 0.f && on(at, 0.f, 1.f) == 0.f && open == 1.f && closed == 0.f,
+		      "nobody is felt through a wall");
+
+		std::printf("     in the fog:");
+		float last = 1.f;
+		bool less = true;
+		for (int far = 20; far < 140; far += 20) {
+			const Vector3 there = eye + MakeVector3(0, static_cast<float>(far), 0);
+			put(1, 1, there);
+			const float amount = on(there, 0.f, 0.f);
+			std::printf(" %d blocks %.2f (%.2f seen)", far, amount, air->GetFog(static_cast<float>(far)).g);
+			less = less && amount <= last;
+			last = amount;
+		}
+		std::printf("\n");
+		Check(less && last == 0.f, "nor in the fog");
+	}
+
 	void CheckRooms() {
 		// ground at 60, and in it a tunnel, 5 blocks wide and 4 high, and a hall
 		auto map = spades::Handle<GameMap>::New();
@@ -426,6 +508,7 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	CheckSmoothing();
 	CheckShadow();
 	CheckRooms();
+	CheckAimAssist();
 	CheckFaces(gfx);
 
 	spades::MemoryStream stream(reinterpret_cast<const char *>(vxl.data()), vxl.size());

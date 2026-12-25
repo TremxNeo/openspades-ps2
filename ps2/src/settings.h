@@ -12,6 +12,8 @@ namespace ps2 {
 		enum { MaxSpeed = 10 };
 		/** 1 to `MaxSpeed`. */
 		int lookSpeed = 5, aimSpeed = 5;
+		/** Whether the view turns more slowly while the crosshair is on an enemy. */
+		bool aimAssist = true;
 		bool invertLook = false;
 		bool holdToCrouch = false;
 
