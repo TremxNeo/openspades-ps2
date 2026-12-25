@@ -33,5 +33,10 @@ protected:
 	void Start(ps2::SoundId id, float gain, float pan) override { log.push_back({id, gain, pan}); }
 };
 
+void CheckApp(const std::vector<unsigned char> &vxl, const ps2::Assets &assets, ps2::HostGfx &gfx,
+              const std::string &out);
+/** These need a private test server. */
+void CheckAppOnline(const std::vector<unsigned char> &vxl, const ps2::Assets &assets,
+                    ps2::HostGfx &gfx, const std::string &out);
 int CheckOnline(const char *address, const ps2::Assets &assets, ps2::HostGfx &gfx,
                 const std::string &out);

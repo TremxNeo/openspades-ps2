@@ -630,14 +630,15 @@ namespace ps2 {
 		UploadImage(pixels, spareBase, PictureWidth / 64, GS_PSM_CT32, PictureWidth, lines,
 		            lines * (PictureWidth / 4), false);
 		const u64 setup[][2] = {
-		  // 256 texels wide, colours as they are
-		  {GS_SETREG_TEX0(spareBase, PictureWidth / 64, GS_PSM_CT32, 8, spareLinesLog2, 0, 1, 0, 0,
+		  // 256 texels wide, colours and alpha as they are
+		  {GS_SETREG_TEX0(spareBase, PictureWidth / 64, GS_PSM_CT32, 8, spareLinesLog2, 1, 1, 0, 0,
 		                  0, 0, 0),
 		   GS_TEX0_1},
+		  {Blend, GS_ALPHA_1},
 		  {Bilinear, GS_TEX1_1},
 		  {DepthAlways, GS_TEST_1},
 		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
-		  {Prim(PrimTriangle, true, false, true), GS_PRIM},
+		  {Prim(PrimTriangle, true, true, true), GS_PRIM},
 		};
 		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
 		state = State::Other;

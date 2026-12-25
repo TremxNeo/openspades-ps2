@@ -29,7 +29,7 @@ namespace ps2 {
 	protected:
 		// Game
 		void StepWorld(float dt) override;
-		void UpdateWithoutWorld(float dt) override;
+		void UpdateWithoutWorld(float dt, const MenuInput::Buttons &) override;
 		void DrawWithoutWorld(Gfx &) override;
 		bool UpdateScreens(float dt, const MenuInput::Buttons &) override;
 		void DrawScreens(Gfx &) override;
@@ -76,7 +76,6 @@ namespace ps2 {
 	private:
 		std::string serverName, endReason;
 		std::unique_ptr<spades::client::NetClient> net;
-		std::function<void()> redraw;
 		/** How much of the map is unpacked, or negative. */
 		float unpacked = -1.f;
 		double lastRedraw = 0.;

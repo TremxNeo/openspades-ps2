@@ -1,7 +1,7 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 //
 // Two players join a server and play with each other. For a private test server
-// only: `ps2/build/host online <address> <assets.bin> <out-dir>`.
+// only: `ps2/build/host <map.vxl> <assets.bin> <out-dir> <address>`.
 
 #include <algorithm>
 #include <cmath>
@@ -272,12 +272,13 @@ int CheckOnline(const char *address, const Assets &assets, HostGfx &gfx, const s
 		idle(0.3f);
 		save(b, "online_carrier");
 		const Vector3 base = ctf.GetTeam(0).basePos;
+		const int score = ctf.GetTeam(0).score;
 		standAt(a, base.x + 6.f, base.y);
 		idle(0.5f);
 		aim(a, [&] { return base; }, 4.f);
 		save(a, "online_base");
 		standAt(a, base.x, base.y);
-		Check(wait(4.f, [&] { return ctf.GetTeam(0).score == 1; }), "and brought home");
+		Check(wait(4.f, [&] { return ctf.GetTeam(0).score == score + 1; }), "and brought home");
 		idle(0.3f);
 		save(a, "online_captured");
 	}

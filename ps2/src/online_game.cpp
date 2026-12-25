@@ -51,7 +51,8 @@ namespace ps2 {
 	                       Settings &settings, const Assets &assets, Audio &audio,
 	                       std::function<void()> redraw)
 	    : Game(Menu::Context::Online, settings, assets, audio), serverName(serverName),
-	      redraw(std::move(redraw)), chosenTeam(0), sentFront(MakeVector3(0, 0, 0)) {
+	      chosenTeam(0), sentFront(MakeVector3(0, 0, 0)) {
+		this->redraw = std::move(redraw);
 		onMapProgress = [this](float done) {
 			unpacked = done;
 			net->KeepAlive();
@@ -97,10 +98,11 @@ namespace ps2 {
 
 #pragma mark - Before the match
 
-	void OnlineGame::UpdateWithoutWorld(float dt) {
+	void OnlineGame::UpdateWithoutWorld(float dt, const MenuInput::Buttons &buttons) {
 		time += dt;
 		unpacked = -1.f;
-		Receive();
+		if (Receive() && (buttons.pressed & ButtonCircle))
+			request = Request::Leave;
 	}
 
 	void OnlineGame::DrawWithoutWorld(Gfx &gfx) {

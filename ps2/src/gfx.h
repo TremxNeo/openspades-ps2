@@ -137,7 +137,8 @@ namespace ps2 {
 		/** Mixes `strength` of the last frame into this one. */
 		virtual void Trail(float strength) = 0;
 		/**
-		 * Triangles from a picture of `PictureWidth` texels per line. It must stay as it
+		 * Triangles from a picture of `PictureWidth` texels per line, blended by its
+		 * alpha (0x80 covers what is behind). It must stay as it
 		 * is until the next frame is complete. It is best to have triangles with the
 		 * same lines together, and no triangle may use more than 128 lines.
 		 */

@@ -103,17 +103,16 @@ namespace {
 } // namespace
 
 int main(int argc, char **argv) {
-	const bool online = argc == 5 && std::string(argv[1]) == "online";
-	if (argc != 4 && !online) {
-		std::fprintf(stderr, "usage: host <map.vxl> <assets.bin> <out-dir>\n"
-		                     "       host online <address> <assets.bin> <out-dir>\n");
+	if (argc != 4 && argc != 5) {
+		std::fprintf(stderr, "usage: host <map.vxl> <assets.bin> <out-dir> [address of a private "
+		                     "test server]\n");
 		return 2;
 	}
-	const std::vector<unsigned char> pack = ReadFile(argv[argc - 2]);
+	const std::vector<unsigned char> vxl = ReadFile(argv[1]), pack = ReadFile(argv[2]);
 	const Assets assets(pack.data(), pack.size());
 
 	Session s;
-	s.out = argv[argc - 1];
+	s.out = argv[3];
 	{
 		const Assets::Blob sheet = assets.GetSheet();
 		const uint32_t *palette =
@@ -123,10 +122,14 @@ int main(int argc, char **argv) {
 			pixels[i] = palette[sheet.data[i]];
 		s.gfx.SetSheet(pixels, SheetSize, SheetSize);
 	}
-	if (online)
-		return CheckOnline(argv[2], assets, s.gfx, s.out) ? 1 : 0;
+	if (argc == 5) {
+		CheckAppOnline(vxl, assets, s.gfx, s.out);
+		CheckOnline(argv[4], assets, s.gfx, s.out);
+		std::printf("%d failure(s)\n", failures);
+		return failures ? 1 : 0;
+	}
+	CheckApp(vxl, assets, s.gfx, s.out);
 
-	const std::vector<unsigned char> vxl = ReadFile(argv[1]);
 	s.game.reset(new OfflineGame(vxl.data(), vxl.size(), s.settings, assets, s.audio));
 
 	// --- moving -----------------------------------------------------------------

@@ -20,15 +20,16 @@ CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
         Core/Math Core/Exception Core/IStream Core/MemoryStream Core/RandomAccessAdaptor \
         Core/VoxelModel \
         Client/NetClient Client/GameProperties Client/IGameMode Client/CTFGameMode \
-        Client/TCGameMode Core/CP437 Core/DeflateStream
+        Client/TCGameMode Core/CP437 Core/DeflateStream \
+        json/json_reader json/json_value json/json_writer
 ENET := callbacks compress host list packet peer protocol
-PORT := assets atmosphere block_mesh bodies camera controls effects game hittest_stub hud keyboard \
+PORT := app assets atmosphere block_mesh bodies camera controls effects game hittest_stub hud keyboard \
         lens_flare map_loader map_screen map_wrapper menu messages model network offline_game online_game online_screens \
-        platform_stubs settings surface_map tint ui view_weapon world_view
+        platform_stubs server_list settings surface_map tint title_scene ui view_weapon world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
 CXXSTD := -std=gnu++17 -fsingle-precision-constant
-INCS   := -Isrc/stubs -I$(SRC) -Isrc -I$(BUILD)/gen -I$(SRC)/ENet/include
+INCS   := -Isrc/stubs -I$(SRC) -Isrc -I$(BUILD)/gen -I$(SRC)/ENet/include -I$(SRC)/json/include
 GEN    := $(BUILD)/gen/assets.bin
 
 ifeq ($(filter host,$(MAKECMDGOALS)),)

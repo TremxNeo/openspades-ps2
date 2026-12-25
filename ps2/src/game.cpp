@@ -56,9 +56,19 @@ namespace ps2 {
 	      grenadeModel(assets.GetModel(ModelId::Grenade)), heldLight(MakeVector3(1, 1, 1)),
 	      flashlightFront(MakeVector3(1, 0, 0)) {}
 
-	Game::~Game() { ReplaceWorld(nullptr); }
+	Game::~Game() {
+		redraw = nullptr;
+		ReplaceWorld(nullptr);
+	}
 
 	void Game::ReplaceWorld(std::unique_ptr<World> newWorld) {
+		if (IsReady() && redraw) {
+			// the last pictures of it may still be on their way to the TV
+			hidden = true;
+			for (int i = 0; i < 3; i++)
+				redraw();
+			hidden = false;
+		}
 		if (world)
 			world->SetListener(nullptr);
 		// all of these look at the old map
@@ -328,7 +338,7 @@ namespace ps2 {
 		const MenuInput::Buttons buttons = menuInput.Update(dt, pad);
 		hudState.padConnected = pad.connected;
 		if (!IsReady()) {
-			UpdateWithoutWorld(dt);
+			UpdateWithoutWorld(dt, buttons);
 			return;
 		}
 
@@ -757,7 +767,7 @@ namespace ps2 {
 	}
 
 	void Game::Render(Gfx &gfx) {
-		if (!IsReady()) {
+		if (!IsReady() || hidden) {
 			DrawWithoutWorld(gfx);
 			return;
 		}

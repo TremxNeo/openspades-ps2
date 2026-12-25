@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <exception>
 #include <memory>
+#include <string>
 
 #include <debug.h>
 #include <iopcontrol.h>
@@ -18,12 +19,15 @@
 #include <sifrpc.h>
 #include <timer.h>
 
+#include "app.h"
 #include "assets.h"
 #include "audio_ps2.h"
-#include "game.h"
 #include "gfx_ps2.h"
-#include "hud.h"
+#include "memory_card.h"
+#include "network_ps2.h"
 #include "platform.h"
+#include "settings.h"
+#include "ui.h"
 
 extern "C" {
 extern unsigned char map_vxl[];
@@ -117,18 +121,41 @@ namespace {
 	}
 
 	void ShowLoading(ps2::Ps2Gfx &gfx, bool progressive, const char *what) {
-		const uint32_t white = ps2::RGBA(128, 128, 128), grey = ps2::RGBA(80, 80, 80);
-		const char *mode = progressive ? "480p. Hold Triangle at the start for interlaced."
-		                               : "Interlaced";
+		using namespace ps2;
+		const float center = ViewW * 0.5f;
 		gfx.Begin();
-		gfx.Rect(0, 0, ps2::ViewW, ps2::ViewH, ps2::RGBA(0, 0, 0));
-		ps2::DrawText(gfx, (ps2::ViewW - ps2::TextWidth("OpenSpades")) / 2, ps2::ViewH * 0.4f,
-		              "OpenSpades", white);
-		ps2::DrawText(gfx, (ps2::ViewW - ps2::TextWidth(what)) / 2, ps2::ViewH * 0.4f + 24.f, what,
-		              grey);
-		ps2::DrawText(gfx, (ps2::ViewW - ps2::TextWidth(mode)) / 2, ps2::ViewH * 0.4f + 60.f, mode,
-		              grey);
+		gfx.Rect(0, 0, ViewW, ViewH, RGBA(0, 0, 0));
+		DrawTextCentered(gfx, center, 236.f, what, colors::Grey);
+		DrawTextCentered(gfx, center, 272.f,
+		                 progressive ? "Hold Triangle at the start for interlaced video."
+		                             : "Interlaced",
+		                 colors::Grey);
 		gfx.End();
+	}
+
+	// next to uLaunchELF's settings
+	constexpr const char *SettingsFolder = "SYS-CONF", *SettingsName = "OPENSPADES.CNF";
+
+	/** From either memory card. Without them, everything stays as it is. */
+	void LoadSettings(ps2::Settings &settings) {
+		const std::string path = std::string(SettingsFolder) + "/" + SettingsName;
+		char text[1024];
+		for (int port = 0; port < 2; port++) {
+			const int size = ps2::ReadCardFile(port, path.c_str(), text, sizeof(text));
+			if (size > 0) {
+				ps2::ReadSettings(text, size, settings);
+				return;
+			}
+		}
+	}
+
+	std::string SaveSettings(const ps2::Settings &settings) {
+		const std::string text = ps2::WriteSettings(settings);
+		for (int port = 0; port < 2; port++)
+			if (ps2::WriteCardFile(port, SettingsFolder, SettingsName, text.data(), text.size()))
+				return port == 0 ? "Saved to the memory card in slot 1."
+				                 : "Saved to the memory card in slot 2.";
+		return "Nothing was saved. Is there a memory card with some space left?";
 	}
 
 	/**
@@ -172,13 +199,17 @@ namespace {
 
 int main() {
 	StartIop();
-	const bool progressive = !WantsInterlaced();
-	const ps2::Settings::Video video = progressive ? ps2::Settings::Video::Progressive480
-	                                               : ps2::Settings::Video::Interlaced480;
+	const bool interlaced = WantsInterlaced();
 
 	try {
+		ps2::Settings settings;
+		LoadSettings(settings);
+		if (interlaced)
+			settings.video = ps2::Settings::Video::Interlaced480;
+		const bool progressive = settings.video != ps2::Settings::Video::Interlaced480;
+
 		const ps2::Assets assets(asset_pack, size_asset_pack);
-		std::unique_ptr<ps2::Ps2Gfx> gfx(new ps2::Ps2Gfx(video));
+		std::unique_ptr<ps2::Ps2Gfx> gfx(new ps2::Ps2Gfx(settings.video));
 		gfx->Begin();
 		gfx->SetSheet(assets);
 		gfx->Rect(0, 0, ps2::ViewW, ps2::ViewH, ps2::RGBA(0, 0, 0));
@@ -187,16 +218,26 @@ int main() {
 		ShowLoading(*gfx, progressive, "Loading sounds...");
 		std::unique_ptr<ps2::Ps2Audio> audio(new ps2::Ps2Audio());
 		const bool sound = audio->Init(assets);
+		// The network's threads have to come first, or it would never start. audsrv
+		// changes this too, so it has to be after that.
+		ChangeThreadPriority(GetThreadId(), 0x70);
+		std::unique_ptr<ps2::Ps2Network> network(new ps2::Ps2Network());
 
-		ShowLoading(*gfx, progressive, "Loading the map...");
-		std::unique_ptr<ps2::Game> game(new ps2::Game(map_vxl, size_map_vxl, assets, *audio));
+		std::unique_ptr<ps2::App> app;
+		ps2::App::Hooks hooks;
+		hooks.redraw = [&] {
+			gfx->Begin();
+			app->Render(*gfx);
+			gfx->End();
+		};
+		hooks.save = [&] { return SaveSettings(settings); };
+		app.reset(new ps2::App(map_vxl, size_map_vxl, settings, assets, *audio, *network, hooks));
+		app->Start();
 		if (!sound || audio->GetError()[0])
-			game->ShowNotice(audio->GetError());
-
-		game->GetSettings().video = video;
+			app->Tell(audio->GetError());
 
 		SmoothingControl smoothing;
-		ps2::Settings::Video shownVideo = video;
+		ps2::Settings::Video shownVideo = settings.video;
 		u64 last = GetTimerSystemTime();
 		float elapsed = 1.f / 60.f;
 		float second = 0.f;
@@ -210,36 +251,36 @@ int main() {
 			const float time = std::min(elapsed, 0.1f);
 			const int steps = static_cast<int>(time * 30.f) + 1;
 			for (int i = 0; i < steps; i++)
-				game->Update(time / steps, pad);
+				app->Update(time / steps, pad);
 
-			const bool newMode = game->GetSettings().video != shownVideo;
+			const bool newMode = settings.video != shownVideo;
 			if (newMode) {
-				shownVideo = game->GetSettings().video;
+				shownVideo = settings.video;
 				gfx->SetVideo(shownVideo);
 			}
 			gfx->Begin();
 			if (newMode) {
 				gfx->SetSheet(assets);
-				game->RefreshPictures();
+				app->RefreshPictures();
 			}
-			const int wanted = ps2::Settings::Samples[game->GetSettings().smoothing];
+			const int wanted = ps2::Settings::Samples[settings.smoothing];
 			gfx->SetSamples(wanted ? wanted : smoothing.GetSamples());
-			game->Render(*gfx);
+			app->Render(*gfx);
 			gfx->End();
 
 			const u64 now = GetTimerSystemTime();
 			elapsed =
 			  static_cast<float>(static_cast<u32>(now - last)) / static_cast<float>(kBUSCLK);
 			last = now;
-			if (game->IsWorldShown())
+			if (app->IsWorldShown())
 				smoothing.Update(elapsed - gfx->GetWaitTime(), gfx->GetDrawTime(), elapsed);
 
 			frames++;
 			second += elapsed;
 			if (second >= 1.f) {
-				game->SetSpeed(static_cast<int>(frames / second + 0.5f),
-				               smoothing.GetGameTime() * 1000.f,
-				               smoothing.GetDrawTime() * 1000.f, gfx->GetSamples());
+				app->SetSpeed(static_cast<int>(frames / second + 0.5f),
+				              smoothing.GetGameTime() * 1000.f, smoothing.GetDrawTime() * 1000.f,
+				              gfx->GetSamples());
 				frames = 0;
 				second = 0.f;
 			}

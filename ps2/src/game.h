@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -86,6 +87,9 @@ namespace ps2 {
 		Hud::State hudState;
 		Request request = Request::None;
 
+		/** Shows a new picture, with `Render`, before the game goes on. */
+		std::function<void()> redraw;
+
 		Game(Menu::Context context, Settings &settings, const Assets &assets, Audio &audio);
 
 		/** Forgets everything about the old one, which may be the last. */
@@ -115,7 +119,7 @@ namespace ps2 {
 		// --- for the one who decides what happens ------------------------------------
 		virtual void StepWorld(float dt) = 0;
 		/** While there is no world to show. */
-		virtual void UpdateWithoutWorld(float) {}
+		virtual void UpdateWithoutWorld(float, const MenuInput::Buttons &) {}
 		virtual void DrawWithoutWorld(Gfx &) {}
 		/**
 		 * Screens of its own, on top of everything. While one is open, the player
@@ -192,6 +196,8 @@ namespace ps2 {
 
 	private:
 		std::unique_ptr<WorldView> worldView;
+		/** The world is about to go, and must not be drawn any more. */
+		bool hidden = false;
 		Model grenadeModel;
 		LensFlare lensFlare;
 		Atmosphere atmosphere;

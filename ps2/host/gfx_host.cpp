@@ -162,9 +162,10 @@ namespace ps2 {
 				const float u = wa * a.u + wb * b.u + wc * c.u - 0.5f;
 				const float v = wa * a.v + wb * b.v + wc * c.v - 0.5f;
 				const int iu = (int)std::floor(u), iv = (int)std::floor(v);
-				color[y * Width + x] =
-				  Mix(Mix(texel(iu, iv), texel(iu + 1, iv), u - iu),
-				      Mix(texel(iu, iv + 1), texel(iu + 1, iv + 1), u - iu), v - iv);
+				const uint32_t c = Mix(Mix(texel(iu, iv), texel(iu + 1, iv), u - iu),
+				                       Mix(texel(iu, iv + 1), texel(iu + 1, iv + 1), u - iu), v - iv);
+				uint32_t &p = color[y * Width + x];
+				p = (Mix(p, c, (c >> 24) / 128.f) & 0xffffffU) | 0x80000000U;
 			});
 		}
 	}
