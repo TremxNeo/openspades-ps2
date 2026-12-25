@@ -39,7 +39,7 @@ namespace ps2 {
 		float GetVibration() const { return vibration; }
 
 		void DrawSolid(ModelRenderer &renderer, const Camera &cam);
-		void DrawSmoke(Gfx &gfx, const Camera &cam) const;
+		void DrawSmoke(Gfx &gfx, const Camera &cam, const Atmosphere &atmosphere) const;
 
 		/** True if no block is between the two points. */
 		bool IsVisible(spades::Vector3 eye, spades::Vector3 point) const;

@@ -8,6 +8,7 @@
 #include <Core/VoxelModel.h>
 
 #include "assets.h"
+#include "atmosphere.h"
 #include "camera.h"
 #include "gfx.h"
 
@@ -42,7 +43,10 @@ namespace ps2 {
 	/** Collects model faces as triangles for `Gfx::Triangles`. */
 	class ModelRenderer {
 	public:
-		explicit ModelRenderer(const Camera &cam);
+		ModelRenderer(const Camera &cam, const Atmosphere &atmosphere);
+
+		/** For what is added next, for each colour. */
+		void SetLight(spades::Vector3 l) { light = l; }
 
 		/** `matrix` places the model in the world. */
 		void Add(const Model &model, const spades::Matrix4 &matrix,
@@ -56,6 +60,8 @@ namespace ps2 {
 
 	private:
 		const Camera cam;
+		const Atmosphere &atmosphere;
+		spades::Vector3 light = spades::MakeVector3(1.f, 1.f, 1.f);
 		static std::vector<SolidVertex> triangles;
 	};
 } // namespace ps2

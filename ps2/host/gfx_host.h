@@ -13,6 +13,7 @@ namespace ps2 {
 		enum { Width = 640, Height = 448 };
 
 		HostGfx();
+		/** Starts a new frame. */
 		void Clear();
 		/** The picture sheet: 32-bit colour in GS order, alpha 0..0x80. */
 		void SetSheet(std::vector<uint32_t> pixels, int width, int height);
@@ -25,13 +26,15 @@ namespace ps2 {
 		           uint32_t color) override;
 		void ImageQuad(const float (&xy)[8], float u, float v, float uw, float vh, uint32_t color,
 		               bool additive) override;
+		void Glow(float strength) override;
+		void Trail(float strength) override;
 		void Minimap(const uint16_t *pixels, bool changed, float x, float y) override;
 
 		uint32_t At(int x, int y) const { return color[y * Width + x]; }
 		bool Save(const std::string &path) const;
 
 	private:
-		std::vector<uint32_t> color;
+		std::vector<uint32_t> color, previous;
 		std::vector<float> depth;
 		std::vector<uint32_t> sheet;
 		int sheetWidth = 0, sheetHeight = 0;

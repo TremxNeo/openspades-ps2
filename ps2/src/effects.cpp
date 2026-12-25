@@ -356,19 +356,22 @@ namespace ps2 {
 	void Effects::DrawSolid(ModelRenderer &renderer, const Camera &cam) {
 		lastEye = MakeVector3(cam.x, cam.y, cam.z);
 		for (const auto &f : falling)
-			if (IsVisible(lastEye, f->matrix.GetOrigin()))
+			if (IsVisible(lastEye, f->matrix.GetOrigin())) {
+				renderer.SetLight(surface.LightAt(f->matrix.GetOrigin()));
 				renderer.Add(*f->model, f->matrix);
+			}
 		for (const Fragment &f : fragments) {
 			const Vector3 v = cam.ToView(f.position);
 			if (v.z < 0.2f || fabsf(v.x) > v.z * cam.tanX * 1.2f ||
 			    fabsf(v.y) > v.z * cam.tanY * 1.2f || !IsVisible(lastEye, f.position))
 				continue;
+			renderer.SetLight(surface.LightAt(f.position));
 			renderer.AddDot(f.position, f.radius * 2.f,
 			                WithAlpha(f.color, std::min(f.timeLeft, 1.f)));
 		}
 	}
 
-	void Effects::DrawSmoke(Gfx &gfx, const Camera &cam) const {
+	void Effects::DrawSmoke(Gfx &gfx, const Camera &cam, const Atmosphere &atmosphere) const {
 		for (const Smoke &s : smoke) {
 			const Vector3 v = cam.ToView(s.position);
 			if (v.z < 0.5f || !IsVisible(lastEye, s.position))
@@ -381,9 +384,16 @@ namespace ps2 {
 				continue;
 			const float alpha =
 			  s.opacity * std::min(1.f, (s.lifeTime - s.age) / s.fadeTime);
-			const uint32_t color =
-			  RGBA(static_cast<uint32_t>(s.r * 128.f), static_cast<uint32_t>(s.g * 128.f),
-			       static_cast<uint32_t>(s.b * 128.f), static_cast<uint32_t>(alpha * 128.f));
+			const Vector3 light =
+			  s.glow ? MakeVector3(1.f, 1.f, 1.f) : surface.LightAt(s.position);
+			uint32_t color =
+			  RGBA(static_cast<uint32_t>(s.r * light.x * 255.f),
+			       static_cast<uint32_t>(s.g * light.y * 255.f),
+			       static_cast<uint32_t>(s.b * light.z * 255.f), static_cast<uint32_t>(alpha * 128.f));
+			if (!s.glow)
+				color = atmosphere.Fog(color, sqrtf(v.x * v.x + v.z * v.z));
+			// a picture's colours count from 0 to 0x80
+			color = (color & 0xff000000U) | ((color >> 1) & 0x7f7f7fU);
 			const float xy[8] = {x - w, y - h, x + w, y - h, x - w, y + h, x + w, y + h};
 			gfx.ImageQuad(xy, BallRect.x, BallRect.y, BallRect.w, BallRect.h, color, s.glow);
 		}

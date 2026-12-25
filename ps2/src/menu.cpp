@@ -13,34 +13,34 @@ namespace ps2 {
 			AimSpeed,
 			LookUpDown,
 			Crouch,
+			Speed,
+			Respawn,
+			Close,
+			// the second page
 			VideoMode,
 			Shape,
 			Detail,
 			Distance,
 			Field,
-			Speed,
-			Respawn,
-			Close,
+			Sunlight,
+			Fog,
+			Water,
+			Glow,
+			Flare,
+			Blur,
 			NumItems
 		};
+		constexpr int NumPages = 2;
+		/** The first item of each page. */
+		constexpr int FirstItems[NumPages + 1] = {LookSpeed, VideoMode, NumItems};
+		const char *const PageNames[NumPages] = {"CONTROLS", "GRAPHICS"};
 
-		struct Row {
-			const char *name;
-			/** Shown above the item. */
-			const char *heading;
-		};
-		const Row Rows[NumItems] = {{"Look speed", "CONTROLS"},
-		                            {"Aiming speed", nullptr},
-		                            {"Look up / down", nullptr},
-		                            {"Crouch", nullptr},
-		                            {"Video mode", "GRAPHICS"},
-		                            {"Screen shape", nullptr},
-		                            {"Detail", nullptr},
-		                            {"View distance", nullptr},
-		                            {"Field of view", nullptr},
-		                            {"FPS counter", nullptr},
-		                            {"Respawn", ""},
-		                            {"Back to the game", nullptr}};
+		const char *const Names[NumItems] = {
+		  "Look speed",    "Aiming speed", "Look up / down",   "Crouch",        "FPS counter",
+		  "Respawn",       "Back to the game",
+		  "Video mode",    "Screen shape", "Detail",           "View distance", "Field of view",
+		  "Sun and shade", "Fog",          "Water",            "Glow",          "Lens flare",
+		  "Motion blur"};
 
 		const char *const VideoNames[Settings::NumVideoModes] = {"480i (interlaced)", "480p",
 		                                                         "720p"};
@@ -49,6 +49,8 @@ namespace ps2 {
 		constexpr float ConfirmTime = 12.f;
 
 		constexpr float Left = 28.f, Width = 344.f, RowHeight = 21.f;
+		/** There is a gap above this one. */
+		constexpr int GapAbove[NumPages] = {Respawn, Sunlight};
 
 		/** The value of an item in words. */
 		void Describe(int item, const Settings &s, char (&text)[24]) {
@@ -66,6 +68,12 @@ namespace ps2 {
 					std::snprintf(text, sizeof(text), "%d", Settings::Fields[s.field]);
 					return;
 				case Speed: word = s.showSpeed ? "On" : "Off"; break;
+				case Sunlight: word = s.sunlight ? "Shadows" : "Simple"; break;
+				case Fog: word = s.naturalFog ? "Natural" : "Simple"; break;
+				case Water: word = s.waves ? "Waves" : "Simple"; break;
+				case Glow: word = s.glow ? "On" : "Off"; break;
+				case Flare: word = s.lensFlare ? "On" : "Off"; break;
+				case Blur: word = s.motionBlur ? "On" : "Off"; break;
 			}
 			std::snprintf(text, sizeof(text), "%s", word);
 		}
@@ -84,7 +92,8 @@ namespace ps2 {
 		}
 		if (pressed & ButtonStart) {
 			open = !open;
-			selected = 0;
+			page = 0;
+			selected = FirstItems[page];
 			return Action::None;
 		}
 		if (!open)
@@ -94,10 +103,16 @@ namespace ps2 {
 			return Action::None;
 		}
 
+		if (pressed & (ButtonL1 | ButtonR1)) {
+			page = (page + 1) % NumPages;
+			selected = FirstItems[page];
+			return Action::None;
+		}
+		const int first = FirstItems[page], count = FirstItems[page + 1] - first;
 		if (repeated & ButtonUp)
-			selected = (selected + NumItems - 1) % NumItems;
+			selected = first + (selected - first + count - 1) % count;
 		if (repeated & ButtonDown)
-			selected = (selected + 1) % NumItems;
+			selected = first + (selected - first + 1) % count;
 
 		const bool confirm = (pressed & ButtonCross) != 0;
 		// only the speeds follow a held button
@@ -128,6 +143,12 @@ namespace ps2 {
 			case Distance: choose(settings.distance, Settings::NumDistances); break;
 			case Field: choose(settings.field, Settings::NumFields); break;
 			case Speed: flip(settings.showSpeed); break;
+			case Sunlight: flip(settings.sunlight); break;
+			case Fog: flip(settings.naturalFog); break;
+			case Water: flip(settings.waves); break;
+			case Glow: flip(settings.glow); break;
+			case Flare: flip(settings.lensFlare); break;
+			case Blur: flip(settings.motionBlur); break;
 			case Respawn:
 			case Close:
 				if (confirm) {
@@ -162,23 +183,26 @@ namespace ps2 {
 
 		gfx.SetSqueeze(squeeze, 0.f);
 		// at the side, so that the effect of a setting can be seen
-		const float height = (NumItems + 3) * RowHeight + 40.f;
+		const float height =
+		  (FirstItems[page + 1] - FirstItems[page] + 2) * RowHeight + 46.f;
 		float y = (ViewH - height) * 0.5f;
 		gfx.Rect(Left, y, Width, height, black);
 		y += 10.f;
-		for (int i = 0; i < NumItems; i++) {
-			if (Rows[i].heading) {
-				if (i > 0)
-					y += RowHeight * 0.5f;
-				DrawText(gfx, Left + 12.f, y, Rows[i].heading, grey);
-				if (Rows[i].heading[0])
-					y += RowHeight;
-			}
+		float x = Left + 12.f;
+		for (int i = 0; i < NumPages; i++) {
+			DrawText(gfx, x, y, PageNames[i], i == page ? white : grey);
+			x += TextWidth(PageNames[i]) + 20.f;
+		}
+		DrawText(gfx, Left + Width - 12.f - TextWidth("L1 / R1"), y, "L1 / R1", grey);
+		y += RowHeight + 6.f;
+		for (int i = FirstItems[page]; i < FirstItems[page + 1]; i++) {
+			if (i == GapAbove[page])
+				y += RowHeight * 0.5f;
 			const uint32_t color = i == selected ? yellow : white;
 			if (i == selected)
 				gfx.Rect(Left + 6.f, y - 2.f, Width - 12.f, RowHeight - 1.f,
 				         RGBA(128, 128, 128, 28));
-			DrawText(gfx, Left + 18.f, y, Rows[i].name, color);
+			DrawText(gfx, Left + 18.f, y, Names[i], color);
 
 			const float valueX = Left + 164.f;
 			if (i == LookSpeed || i == AimSpeed) {

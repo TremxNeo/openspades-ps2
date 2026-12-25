@@ -19,7 +19,7 @@ PAK   ?= $(RES)/pak000-Nonfree.pak
 CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
         Core/Math Core/Exception Core/IStream Core/MemoryStream Core/RandomAccessAdaptor \
         Core/VoxelModel
-PORT := assets camera controls effects game hud map_screen map_wrapper menu hittest_stub model \
+PORT := assets atmosphere camera controls effects game hud map_screen map_wrapper menu hittest_stub lens_flare model \
         platform_stubs surface_map tint view_weapon world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG

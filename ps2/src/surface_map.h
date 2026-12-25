@@ -1,10 +1,13 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 #pragma once
 
+#include <bitset>
 #include <cstdint>
+#include <vector>
 
 #include <Client/GameMap.h>
 #include <Client/IGameMapListener.h>
+#include <Core/Math.h>
 
 namespace ps2 {
 	/**
@@ -14,10 +17,15 @@ namespace ps2 {
 	 * of them per frame, and the EE's data cache is only 8 KiB, so the columns are
 	 * stored in 4x4 tiles: a tile is one 64-byte cache line, whichever way the
 	 * walk goes. Reading `GameMap` directly misses the cache on almost every step.
+	 *
+	 * The colours can have sunlight, shadows and corner shading in them. That is
+	 * only worked out again where blocks change.
 	 */
 	class SurfaceMap : public spades::client::IGameMapListener {
 	public:
 		enum : uint32_t {
+			/** The sun does not reach the top block. */
+			Shaded = 1U << 24,
 			/** The column has gaps below its top block; ask `GameMap` for the details. */
 			Complex = 1U << 25,
 			ColorMask = 0x00ffffffU,
@@ -26,7 +34,7 @@ namespace ps2 {
 			MaskY = 0x007f3U,
 		};
 
-		explicit SurfaceMap(spades::client::GameMap &map);
+		SurfaceMap(spades::client::GameMap &map, spades::IntVector3 fogColor);
 		~SurfaceMap();
 		SurfaceMap(const SurfaceMap &) = delete;
 		void operator=(const SurfaceMap &) = delete;
@@ -62,14 +70,47 @@ namespace ps2 {
 			return color & ColorMask;
 		}
 
+		/** Goes over the whole map, which takes about a second. */
+		void SetSunlight(bool on);
+		/** Whether the sun reaches a place. It does everywhere without `SetSunlight`. */
+		inline bool IsSunny(int x, int y, int z) const {
+			return sunEnd[((x & 511) << 9) + ((y - z) & 511)] >= z;
+		}
+		/** Light at any place, for each colour. */
+		spades::Vector3 LightAt(spades::Vector3 position) const;
+		/** Finishes the corner shading around changed blocks, some of it each time. */
+		void Update();
+
 		void GameMapChanged(int x, int y, int z, spades::client::GameMap *) override;
 
 	private:
+		enum { SkySteps = 16 };
+
 		spades::client::GameMap &map;
 		int highestZ;
 		uint32_t waterColor;
+		bool sunlight = false;
+
+		/**
+		 * Sun rays go one block down for each block towards +y. This is the z where
+		 * each of them ends, by x and by the y where it comes in (64 if it does not).
+		 * The same as `GLMapShadowRenderer`'s texture.
+		 */
+		uint8_t sunEnd[512 * 512];
+		/** Light on a top without and with sun, by how much of the sky it sees. */
+		uint8_t light[2][SkySteps + 1][3];
+		spades::Vector3 shade;
+		/** By distance and height of a wall, how much of the sky it hides (of 32). */
+		uint8_t hidden[3][16];
+
+		/** Columns whose neighbours need new corner shading. */
+		std::vector<uint32_t> changed;
+		std::bitset<512 * 512> isChanged;
+
 		uint32_t cells[512 * 512] __attribute__((aligned(64)));
 
-		void Rebuild(int x, int y);
+		void ReadColumn(int x, int y);
+		void TraceSun(int x, int start, int z);
+		void Light(int x, int y);
 	};
 } // namespace ps2

@@ -99,7 +99,10 @@ namespace ps2 {
 		faces.shrink_to_fit();
 	}
 
-	ModelRenderer::ModelRenderer(const Camera &cam) : cam(cam) { triangles.clear(); }
+	ModelRenderer::ModelRenderer(const Camera &cam, const Atmosphere &atmosphere)
+	    : cam(cam), atmosphere(atmosphere) {
+		triangles.clear();
+	}
 
 	void ModelRenderer::Add(const Model &model, const Matrix4 &matrix, Vector3 customColor) {
 		// model axes and origin in camera space
@@ -118,21 +121,27 @@ namespace ps2 {
 		                             static_cast<uint32_t>(customColor.z * 255.f));
 		const ViewClipper clipper(cam, NearClip);
 		const float scaleX = ViewW * 0.5f / cam.tanX, scaleY = ViewH * 0.5f / cam.tanY;
+		const Vector3 away = matrix.GetOrigin() - eye;
+		const float distance = sqrtf(away.x * away.x + away.y * away.y);
 
 		for (int direction = 0; direction < 6; direction++) {
 			const int axis = direction >> 1;
 			const int uAxis = (axis + 1) % 3, vAxis = (axis + 2) % 3;
 			const float sign = (direction & 1) ? 1.f : -1.f;
 			// brightness as in SWModelRenderer: light from above and one side
-			const Vector3 light = MakeVector3(0.f, -0.707f, -0.707f);
+			const Vector3 sun = MakeVector3(0.f, -0.707f, -0.707f);
 			const Vector3 &normal = worldAxes[axis];
-			const int bright = static_cast<int>(
-			  192.f + 62.f * sign * Vector3::Dot(normal, light) / normal.GetLength());
+			const float bright =
+			  192.f + 62.f * sign * Vector3::Dot(normal, sun) / normal.GetLength();
+			const uint32_t red = static_cast<uint32_t>(bright * light.x),
+			               green = static_cast<uint32_t>(bright * light.y),
+			               blue = static_cast<uint32_t>(bright * light.z);
 			auto shade = [&](uint32_t color) {
 				if (color == 0)
 					color = custom;
-				return 0x80000000U | (((color & 0xff00ff) * bright >> 8) & 0xff00ff) |
-				       (((color & 0x00ff00) * bright >> 8) & 0x00ff00);
+				return atmosphere.Fog(RGBA((color & 0xff) * red >> 8, ((color >> 8) & 0xff) * green >> 8,
+				                           ((color >> 16) & 0xff) * blue >> 8),
+				                      distance);
 			};
 			uint32_t lastColor = 0, lastShade = shade(0);
 
@@ -190,6 +199,11 @@ namespace ps2 {
 		const float w = std::max(size * 0.5f * q * (ViewW * 0.5f) / cam.tanX, 1.f);
 		const float h = std::max(size * 0.5f * q * (ViewH * 0.5f) / cam.tanY, 1.f);
 		const float depth = q * NearClip;
+		color = atmosphere.Fog(RGBA(static_cast<uint32_t>((color & 0xff) * light.x),
+		                            static_cast<uint32_t>(((color >> 8) & 0xff) * light.y),
+		                            static_cast<uint32_t>(((color >> 16) & 0xff) * light.z),
+		                            color >> 24),
+		                       sqrtf(v.x * v.x + v.z * v.z));
 		const SolidVertex corners[4] = {{x - w, y - h, depth, color},
 		                                {x + w, y - h, depth, color},
 		                                {x - w, y + h, depth, color},

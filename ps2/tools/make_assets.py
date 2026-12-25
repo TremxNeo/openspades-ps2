@@ -250,6 +250,17 @@ def make_sheet(sources):
     ring = Image.merge("RGBA", (Image.new("L", ring.size, 255), Image.new("L", ring.size, 0),
                                 Image.new("L", ring.size, 0), Image.fromarray(level)))
     rect("HurtRingRect", sheet.add(ring))
+    # the same for what a lens makes of the sun
+    for name, path in (("FlareRingRect", "1.png"), ("FlareSpotRect", "2.png"),
+                       ("FlareCircleRect", "3.png"), ("FlareStarRect", "4.jpg")):
+        flare = sources.image(f"Gfx/LensFlare/{path}").resize((32, 32), Image.LANCZOS)
+        color = numpy.asarray(flare)[:, :, :3].astype(numpy.float32)
+        level = color.max(axis=2)
+        color = color * 255 / numpy.maximum(level, 1)[:, :, None]
+        # their backgrounds are not quite black
+        level = numpy.maximum(level - 32, 0) * 255 / 223
+        flare = numpy.dstack([color, level]).round().astype(numpy.uint8)
+        rect(name, sheet.add(Image.fromarray(flare, "RGBA")))
     # somewhere fully white, for plain shapes
     rect("WhiteRect", sheet.add(Image.new("RGBA", (4, 4), (255, 255, 255, 255))))
     return sheet, out

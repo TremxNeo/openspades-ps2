@@ -38,9 +38,19 @@ namespace ps2 {
 		           uint32_t color) override;
 		void ImageQuad(const float (&xy)[8], float u, float v, float uw, float vh, uint32_t color,
 		               bool additive) override;
+		void Glow(float strength) override;
+		void Trail(float strength) override;
 		void Minimap(const uint16_t *pixels, bool changed, float x, float y) override;
 
 	private:
+		/** A picture in VRAM that can be drawn to and read from. */
+		struct Buffer {
+			/** In units of 8 KiB. */
+			u32 page;
+			/** In units of 64 pixels. */
+			int stride;
+			int width, height;
+		};
 		/** What the GS registers are set up for. */
 		enum class State { None, Rect, Image, Other };
 
@@ -78,6 +88,17 @@ namespace ps2 {
 		u64 *AddSprite(State s, int words);
 		void WorldPart(const uint32_t *pixels, int firstLine, int lines,
 		               const WorldVertex *vertices, int count);
+		Buffer GetFrame(int index) const {
+			return {gs->ScreenBuffer[index] / 8192, gs->Width / 64, gs->Width, gs->Height};
+		}
+		/**
+		 * Stretches one buffer over another. `alpha` (0x80 = 1) is how much of it to
+		 * mix in, and the offsets are in texels of `from`.
+		 */
+		void Stretch(const Buffer &to, const Buffer &from, float offsetX, float offsetY,
+		             u32 alpha);
+		/** Draws to the picture of this frame again. */
+		void ReturnToFrame();
 		/** Prepares the part of the picture from line `y` for depth-tested triangles. */
 		void StartBand(int y);
 		void UploadImage(const void *data, u32 base, int bufferWidth, int format, int width,

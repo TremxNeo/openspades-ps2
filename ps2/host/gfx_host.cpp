@@ -51,6 +51,7 @@ namespace ps2 {
 
 	void HostGfx::Clear() {
 		SetSqueeze(1.f, 0.f);
+		previous = color;
 		std::fill(color.begin(), color.end(), 0x80000000U);
 	}
 	void HostGfx::SetSheet(std::vector<uint32_t> pixels, int width, int height) {
@@ -147,6 +148,53 @@ namespace ps2 {
 				          Blend(x, y, Modulate(p, tint), additive);
 			          });
 		}
+	}
+
+	void HostGfx::Glow(float strength) {
+		// the same steps as in `Ps2Gfx::Glow`
+		struct Level {
+			int width, height;
+			std::vector<uint32_t> pixels;
+		};
+		std::vector<Level> levels;
+		auto texel = [](const Level &l, int x, int y) {
+			return l.pixels[std::max(0, std::min(l.height - 1, y)) * l.width +
+			                std::max(0, std::min(l.width - 1, x))];
+		};
+		auto sample = [&](const Level &l, float x, float y) {
+			x -= 0.5f;
+			y -= 0.5f;
+			const int ix = (int)std::floor(x), iy = (int)std::floor(y);
+			return Mix(Mix(texel(l, ix, iy), texel(l, ix + 1, iy), x - ix),
+			           Mix(texel(l, ix, iy + 1), texel(l, ix + 1, iy + 1), x - ix), y - iy);
+		};
+		Level full{Width, Height, color};
+		for (const Level *from = &full; levels.size() < 5;) {
+			Level half{from->width / 2, from->height / 2, {}};
+			for (int y = 0; y < half.height; y++)
+				for (int x = 0; x < half.width; x++)
+					half.pixels.push_back(sample(*from, x * 2 + 1.f, y * 2 + 1.f));
+			levels.push_back(std::move(half));
+			from = &levels.back();
+		}
+		for (int i = 3; i >= 1; i--) {
+			const float part = std::sqrt((4.f - i) / (5.f - i));
+			for (int y = 0; y < levels[i].height; y++)
+				for (int x = 0; x < levels[i].width; x++) {
+					uint32_t &p = levels[i].pixels[y * levels[i].width + x];
+					p = Mix(p, sample(levels[i + 1], x * 0.5f + 0.25f, y * 0.5f + 0.25f), part);
+				}
+		}
+		for (int y = 0; y < Height; y++)
+			for (int x = 0; x < Width; x++) {
+				uint32_t &p = color[y * Width + x];
+				p = Mix(p, sample(levels[1], x * 0.25f + 0.125f, y * 0.25f + 0.125f), strength);
+			}
+	}
+
+	void HostGfx::Trail(float strength) {
+		for (std::size_t i = 0; i < color.size(); i++)
+			color[i] = Mix(color[i], previous[i], strength);
 	}
 
 	void HostGfx::Minimap(const uint16_t *pixels, bool, float x, float y) {

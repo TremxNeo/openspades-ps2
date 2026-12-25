@@ -13,12 +13,14 @@
 #include <Client/World.h>
 
 #include "assets.h"
+#include "atmosphere.h"
 #include "audio.h"
 #include "camera.h"
 #include "controls.h"
 #include "effects.h"
 #include "gfx.h"
 #include "hud.h"
+#include "lens_flare.h"
 #include "map_screen.h"
 #include "menu.h"
 #include "settings.h"
@@ -59,6 +61,13 @@ namespace ps2 {
 		std::unique_ptr<Effects> effects;
 		std::unique_ptr<Hud> hud;
 		std::unique_ptr<Model> grenadeModel;
+		LensFlare lensFlare;
+		Atmosphere atmosphere;
+		/** What `atmosphere` was made for. */
+		Atmosphere::Style style;
+		int shownDistance = 0;
+		/** The light on what the player holds. */
+		spades::Vector3 heldLight;
 		Hud::State hudState;
 
 		float yaw = 0.f, pitch = 0.f;
@@ -80,6 +89,7 @@ namespace ps2 {
 		spades::Vector3 blastPosition;
 
 		void Spawn();
+		void PrepareAtmosphere(const Camera &cam);
 		void SelectColor(int index);
 		void SelectTool(int step);
 		void SelectWeapon(int step);

@@ -51,7 +51,7 @@ namespace ps2 {
 	} // namespace
 
 	Game::Game(const unsigned char *vxl, std::size_t size, const Assets &assets, Audio &audio)
-	    : audio(audio), blastPosition(MakeVector3(0, 0, 0)) {
+	    : audio(audio), heldLight(MakeVector3(1, 1, 1)), blastPosition(MakeVector3(0, 0, 0)) {
 		auto properties =
 		  std::make_shared<spades::client::GameProperties>(spades::ProtocolVersion::v075);
 		world.reset(new World(properties));
@@ -59,7 +59,9 @@ namespace ps2 {
 		spades::MemoryStream stream(reinterpret_cast<const char *>(vxl), size);
 		Handle<GameMap> map{GameMap::Load(&stream), false};
 		TintGreyMap(*map);
-		surface.reset(new SurfaceMap(*map));
+		const IntVector3 fogColor = IntVector3::Make(128, 232, 255);
+		surface.reset(new SurfaceMap(*map, fogColor));
+		surface->SetSunlight(settings.sunlight);
 		worldView.reset(new WorldView());
 		effects.reset(new Effects(*map, *surface));
 		hud.reset(new Hud(*surface));
@@ -67,7 +69,7 @@ namespace ps2 {
 		grenadeModel.reset(new Model(assets.GetModel(ModelId::Grenade)));
 
 		world->SetMap(map);
-		world->SetFogColor(IntVector3::Make(128, 232, 255));
+		world->SetFogColor(fogColor);
 		world->GetTeam(0).color = IntVector3::Make(0, 0, 255);
 		world->GetTeam(1).color = IntVector3::Make(0, 255, 0);
 		world->GetPlayerPersistent(0).name = "PS2";
@@ -309,7 +311,11 @@ namespace ps2 {
 
 		viewWeapon->Update(dt, player);
 		effects->Update(dt);
+		surface->Update();
 		hud->Update(dt);
+		if (settings.lensFlare)
+			lensFlare.Update(dt, player.GetEye(), surface->HighestZ(), *effects);
+		heldLight += (surface->LightAt(player.GetEye()) - heldLight) * std::min(dt * 8.f, 1.f);
 		fireVibration = std::max(fireVibration - dt * 10.f, 0.f);
 		muzzleFlash = std::max(muzzleFlash - dt, 0.f);
 		audio.SetListener(player.GetEye(), player.GetRight());
@@ -609,6 +615,7 @@ namespace ps2 {
 			if (position.z > 63.f || cam.ToView(position).z < 0.f ||
 			    !effects->IsVisible(eye, position))
 				continue;
+			renderer.SetLight(surface->LightAt(position));
 			renderer.Add(*grenadeModel, Matrix4::Translate(position) *
 			                              g->GetOrientation().ToRotationMatrix() *
 			                              Matrix4::Scale(0.03f));
@@ -630,6 +637,22 @@ namespace ps2 {
 		              RGBA(128, 96, 48, 0x80), true);
 	}
 
+	void Game::PrepareAtmosphere(const Camera &cam) {
+		const IntVector3 fogColor = world->GetFogColor();
+		const int distance = Settings::Distances[settings.distance];
+		Atmosphere::Style wanted;
+		wanted.sunlight = settings.sunlight;
+		wanted.fog = settings.naturalFog;
+		wanted.water = settings.waves;
+		if (!(wanted == style) || distance != shownDistance) {
+			surface->SetSunlight(wanted.sunlight);
+			atmosphere.Set(wanted, fogColor, distance);
+			style = wanted;
+			shownDistance = distance;
+		}
+		atmosphere.SetWater(style, fogColor, distance, 63.f - cam.z);
+	}
+
 	void Game::Render(Gfx &gfx, int detail) {
 		Player &player = GetPlayer();
 		if (mapScreen.IsOpen()) {
@@ -641,22 +664,31 @@ namespace ps2 {
 		if (settings.detail != 0)
 			detail = Settings::DetailLines[settings.detail];
 
-		worldView->Render(*world->GetMap(), *surface, cam, world->GetFogColor(),
-		                  Settings::Distances[settings.distance], detail);
+		PrepareAtmosphere(cam);
+		worldView->Render(*world->GetMap(), *surface, cam, atmosphere, world->GetFogColor(),
+		                  shownDistance, detail, style.water ? world->GetTime() : -1.f);
 		worldView->Draw(gfx);
 
-		ModelRenderer renderer(cam);
+		ModelRenderer renderer(cam, atmosphere);
 		effects->DrawSolid(renderer, cam);
 		AddGrenades(renderer, cam);
 		AddBlockCursor(renderer);
 		renderer.Flush(gfx);
-		effects->DrawSmoke(gfx, cam);
+		effects->DrawSmoke(gfx, cam, atmosphere);
 
 		if (player.IsAlive()) {
+			renderer.SetLight(heldLight);
 			viewWeapon->Draw(renderer, player, world->GetTime());
 			DrawMuzzleFlash(gfx, cam);
 			renderer.Flush(gfx);
 		}
+
+		if (settings.glow)
+			gfx.Glow(0.25f);
+		if (settings.lensFlare)
+			lensFlare.Draw(gfx, cam);
+		if (settings.motionBlur)
+			gfx.Trail(0.4f);
 
 		hudState.detail = detail;
 		hudState.aimDownState = viewWeapon->GetAimDownState();

@@ -13,11 +13,13 @@
 #include <Client/GameMap.h>
 #include <Client/Player.h>
 #include <Client/Weapon.h>
+#include <Core/MemoryStream.h>
 
 #include "../src/game.h"
 #include "gfx_host.h"
 
 using namespace ps2;
+using spades::client::GameMap;
 using spades::client::Player;
 
 namespace {
@@ -470,7 +472,7 @@ int main(int argc, char **argv) {
 		Check(settings.lookSpeed == 7, "the menu changes the look speed");
 		s.Tap(ButtonLeft);
 		s.Tap(ButtonLeft);
-		select(4);
+		s.Tap(ButtonR1);
 		s.Tap(ButtonRight);
 		Check(settings.video == Settings::Video::Progressive720, "the menu changes the video mode");
 		s.Save("menu_confirm");
@@ -481,6 +483,19 @@ int main(int argc, char **argv) {
 		s.Idle(12.5f);
 		Check(settings.video == Settings::Video::Progressive720, "cross keeps the video mode");
 		s.Save("menu_wide");
+		select(5);
+		for (bool Settings::*effect : {&Settings::sunlight, &Settings::naturalFog, &Settings::waves,
+		                               &Settings::glow, &Settings::lensFlare}) {
+			s.Tap(ButtonRight);
+			Check(!(settings.*effect), "the menu switches an effect off");
+			select(1);
+		}
+		s.Tap(ButtonRight);
+		Check(settings.motionBlur, "the menu switches motion blur on");
+		s.Save("menu_simple");
+		settings.sunlight = settings.naturalFog = settings.waves = settings.glow =
+		  settings.lensFlare = true;
+		settings.motionBlur = false;
 		s.Tap(ButtonCircle);
 		s.Save("wide");
 		s.Tap(ButtonUp);
@@ -505,6 +520,42 @@ int main(int argc, char **argv) {
 		s.Tap(ButtonRight);
 		Check(s.P().GetWeaponType() != RIFLE_WEAPON, "the d-pad is back to changing guns");
 		settings = Settings();
+	}
+
+	// --- light ----------------------------------------------------------------------
+	{
+		spades::MemoryStream stream(reinterpret_cast<const char *>(vxl.data()), vxl.size());
+		const spades::Handle<GameMap> map{GameMap::Load(&stream), false};
+		const auto fogColor = spades::IntVector3::Make(128, 232, 255);
+		std::unique_ptr<SurfaceMap> changed(new SurfaceMap(*map, fogColor));
+		changed->SetSunlight(true);
+		std::srand(2);
+		for (int i = 0; i < 4000; i++) {
+			// towers, holes and tunnels close to each other, across the edge of the map
+			const int x = (std::rand() % 24 - 12) & 511, y = (std::rand() % 24 - 12) & 511;
+			const int z = 20 + std::rand() % 43;
+			map->Set(x, y, z, std::rand() % 3 == 0, 0x64336699U);
+			changed->Update();
+		}
+		for (int i = 0; i < 1000; i++)
+			changed->Update();
+		std::unique_ptr<SurfaceMap> fresh(new SurfaceMap(*map, fogColor));
+		fresh->SetSunlight(true);
+		int different = 0, wrong = 0, shaded = 0;
+		for (int x = 0; x < 512; x++)
+			for (int y = 0; y < 512; y++) {
+				const uint32_t cell = fresh->At(x, y);
+				different += changed->At(x, y) != cell;
+				bool sunny = true;
+				for (int k = 1; k <= SurfaceMap::Top(cell); k++)
+					if (map->IsSolidWrapped(x, y - k, SurfaceMap::Top(cell) - k))
+						sunny = false;
+				wrong += sunny != !(cell & SurfaceMap::Shaded);
+				shaded += !sunny;
+			}
+		std::printf("     %d columns in the shadow\n", shaded);
+		Check(different == 0, "light follows digging and building");
+		Check(wrong == 0, "shadows are where something is in the way of the sun");
 	}
 
 	// --- the view -------------------------------------------------------------------

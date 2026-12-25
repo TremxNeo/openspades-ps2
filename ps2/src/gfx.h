@@ -63,6 +63,13 @@ namespace ps2 {
 		/** The same with free corners: top left, top right, bottom left, bottom right. */
 		virtual void ImageQuad(const float (&xy)[8], float u, float v, float uw, float vh,
 		                       uint32_t color, bool additive) = 0;
+		/**
+		 * Lets bright parts of the picture so far shine over their surroundings: mixes
+		 * it with a very blurred copy, of which there is `strength` (0 to 1).
+		 */
+		virtual void Glow(float strength) = 0;
+		/** Mixes `strength` of the last frame into this one. */
+		virtual void Trail(float strength) = 0;
 		/** The minimap window, `MinimapSize` pixels square. */
 		virtual void Minimap(const uint16_t *pixels, bool changed, float x, float y) = 0;
 

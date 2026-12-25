@@ -6,6 +6,7 @@
 
 #include <Client/GameMap.h>
 
+#include "atmosphere.h"
 #include "camera.h"
 #include "gfx.h"
 #include "surface_map.h"
@@ -32,11 +33,12 @@ namespace ps2 {
 
 		/**
 		 * `detail` is how many lines a level view gets. More is sharper and slower.
-		 * Nothing is drawn beyond `fogDistance`.
+		 * Nothing is drawn beyond `fogDistance`. Water has no waves if `waveTime` is
+		 * negative.
 		 */
 		void Render(const spades::client::GameMap &map, const SurfaceMap &surface,
-		            const Camera &cam, spades::IntVector3 fogColor, float fogDistance,
-		            int detail);
+		            const Camera &cam, const Atmosphere &atmosphere,
+		            spades::IntVector3 fogColor, float fogDistance, int detail, float waveTime);
 		void Draw(Gfx &gfx) const;
 
 		/** The buffer that the GS is not reading, for `Rows` x `MaxLines` pixels of any kind. */

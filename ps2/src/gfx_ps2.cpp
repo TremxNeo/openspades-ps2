@@ -520,6 +520,98 @@ namespace ps2 {
 		*cursor++ = 0;
 	}
 
+	void Ps2Gfx::Stretch(const Buffer &to, const Buffer &from, float offsetX, float offsetY,
+	                     u32 alpha) {
+		// wide shapes go in strips, to stay within the GS's page buffer
+		constexpr int StripWidth = 64;
+		if (!HasRoom(64 + to.width / StripWidth * 6))
+			return;
+		const u64 setup[][2] = {
+		  {0, GS_TEXFLUSH},
+		  {GS_SETREG_FRAME(to.page, to.stride, GS_PSM_CT32, 0), GS_FRAME_1},
+		  {GS_SETREG_SCISSOR(0, to.width - 1, 0, to.height - 1), GS_SCISSOR_1},
+		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
+		  {DepthAlways, GS_TEST_1},
+		  // 1024x1024 texels, colours as they are, not beyond the edges
+		  {GS_SETREG_TEX0(from.page * 32, from.stride, GS_PSM_CT32, 10, 10, 0, 1, 0, 0, 0, 0, 0),
+		   GS_TEX0_1},
+		  {GS_SETREG_CLAMP(2, 2, 0, from.width - 1, 0, from.height - 1), GS_CLAMP_1},
+		  {Bilinear, GS_TEX1_1},
+		  {Blend, GS_ALPHA_1},
+		  {Prim(PrimSprite, true, alpha < 0x80, true), GS_PRIM},
+		  {0x808080U | (alpha << 24), GS_RGBAQ},
+		};
+		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
+
+		const float scaleU = static_cast<float>(from.width) / to.width;
+		const u32 top = static_cast<u32>(static_cast<int>(offsetY * 16.f)) << 16;
+		const u32 bottom =
+		  static_cast<u32>(static_cast<int>((offsetY + from.height) * 16.f)) << 16;
+		constexpr u32 Origin = 2048 * 16;
+		const int strips = (to.width + StripWidth - 1) / StripWidth;
+		*cursor++ = GifTag(strips, FormatRegisterList, 4);
+		*cursor++ = RegUv | (RegXyz2 << 4) | (RegUv << 8) | (RegXyz2 << 12);
+		for (int i = 0; i < strips; i++) {
+			const int left = i * StripWidth, right = std::min(left + StripWidth, to.width);
+			*cursor++ = top | static_cast<u32>(static_cast<int>((offsetX + left * scaleU) * 16.f));
+			*cursor++ = (Origin + left * 16) | (Origin << 16);
+			*cursor++ =
+			  bottom | static_cast<u32>(static_cast<int>((offsetX + right * scaleU) * 16.f));
+			*cursor++ = (Origin + right * 16) | (static_cast<u64>(Origin + to.height * 16) << 16);
+		}
+		state = State::Other;
+		gifTag = nullptr;
+	}
+
+	void Ps2Gfx::ReturnToFrame() {
+		const Buffer frame = GetFrame(drawBuffer);
+		const u64 setup[][2] = {
+		  {0, GS_TEXFLUSH},
+		  {GS_SETREG_FRAME(frame.page, frame.stride, GS_PSM_CT32, 0), GS_FRAME_1},
+		  {GS_SETREG_SCISSOR(0, frame.width - 1, 0, frame.height - 1), GS_SCISSOR_1},
+		  {GS_SETREG_CLAMP(1, 1, 0, 0, 0, 0), GS_CLAMP_1},
+		};
+		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
+	}
+
+	void Ps2Gfx::Glow(float strength) {
+		// The world picture has been used up by now, so there is room in its place.
+		// As in GLBloomFilter: halve the picture a few times, then put the small ones
+		// on top of the larger ones again, which gives a wide and smooth blur.
+		constexpr int Levels = 4;
+		const u32 page = worldBase / 32;
+		const Buffer levels[Levels] = {{page, 3, 160, 112},
+		                               {page + 12, 2, 80, 56},
+		                               {page + 16, 1, 40, 28},
+		                               {page + 17, 1, 20, 14}};
+		const Buffer frame = GetFrame(drawBuffer);
+
+		// The filter reads 2x2 pixels at a time, so it takes a few turns to read all.
+		const int columns = 2, rows = frame.height > 480 ? 3 : 2;
+		const float stepY = static_cast<float>(frame.height) / levels[0].height / rows;
+		int turn = 0;
+		for (int i = 0; i < rows; i++)
+			for (int j = 0; j < columns; j++)
+				Stretch(levels[0], frame, 1.f + j * 2.f, (i + 0.5f) * stepY, 0x80 / ++turn);
+
+		for (int i = 1; i < Levels; i++)
+			Stretch(levels[i], levels[i - 1], 1.f, 1.f, 0x80);
+		// how much of the smaller ones: sqrt(n / (n + 1))
+		static const u32 parts[Levels] = {0, 0x5b, 0x68, 0x6f};
+		for (int i = 1; i < Levels; i++)
+			Stretch(levels[Levels - 1 - i], levels[Levels - i], 0.25f, 0.25f, parts[i]);
+
+		Stretch(frame, levels[0], 0.125f, 56.f / frame.height,
+		        static_cast<u32>(strength * 128.f));
+		ReturnToFrame();
+	}
+
+	void Ps2Gfx::Trail(float strength) {
+		Stretch(GetFrame(drawBuffer), GetFrame(drawBuffer ^ 1), 0.5f, 0.5f,
+		        static_cast<u32>(strength * 128.f));
+		ReturnToFrame();
+	}
+
 	void Ps2Gfx::Minimap(const uint16_t *pixels, bool changed, float x, float y) {
 		constexpr int quadwords = MinimapSize * MinimapSize / 8;
 		if (!HasRoom(quadwords * 2 + 64))

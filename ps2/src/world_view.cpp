@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <malloc.h>
 #include <new>
 
@@ -60,9 +61,14 @@ namespace ps2 {
 			return base + static_cast<int>((lowest.u >> 23) & 0xff) - 127;
 		}
 
-		/** Everything that stays the same for all lines of a frame. */
+		/**
+		 * Everything that stays the same for all lines of a frame. It is read all
+		 * the time, so it goes into the EE's 16 KiB of scratchpad memory, which is as
+		 * fast as the data cache and leaves that to the map.
+		 */
 		struct FrameInfo {
 			const GameMap *map;
+			const SurfaceMap *surface;
 			const uint32_t *cells;
 			float x, y, z;
 			int startX, startY;
@@ -70,23 +76,29 @@ namespace ps2 {
 			float topDz;
 			/** Bit z is set if the bottom of a block at z is above the eye. */
 			uint64_t aboveEye;
-			uint32_t fogRedBlue, fogGreen, sky, water;
-			float fogDistance, fogPerBlock;
+			uint32_t sky, water;
+			float fogDistance;
 			/** Height of each z above (-) or below (+) the eye, and its inverse. */
 			float dz[65], invDz[65];
 			/** Slope of the ray through the middle of each row. */
 			float slope[WorldView::Rows];
 
-			/** `shade` is in quarters (4 = full), `t` the horizontal distance. */
-			inline uint32_t Shade(uint32_t color, int shade, float t) const {
-				// linear fog, as in SWRenderer::ApplyFog
-				int fog = static_cast<int>(t * fogPerBlock);
-				if (fog > 256)
-					fog = 256;
-				const uint32_t keep = static_cast<uint32_t>((256 - fog) * shade) >> 2;
-				const uint32_t rb = (color & 0x00ff00ffU) * keep + fogRedBlue * fog;
-				const uint32_t g = (color & 0x0000ff00U) * keep + fogGreen * fog;
-				return 0x80000000U | ((rb >> 8) & 0x00ff00ffU) | ((g >> 8) & 0x0000ff00U);
+			Atmosphere air;
+			/** How far waves tilt the water, for 32x32 columns. */
+			uint8_t waves[1024];
+
+			/** `index` as in `SurfaceMap::Cells`. */
+			inline int WaveAt(uint32_t index) const {
+				return waves[(index & 127U) | ((index >> 4) & 0x380U)];
+			}
+			inline uint32_t Shade(uint32_t color, int level, float t) const {
+				return air.Shade(color, level, t);
+			}
+			/** The top of a column, or anything else that lies flat. */
+			inline uint32_t ShadeTop(uint32_t color, int z_, float t, uint32_t index) const {
+				if (z_ == 63)
+					return air.ShadeWater(color, t, WaveAt(index));
+				return air.Shade(color, Atmosphere::Top, t);
 			}
 
 			/** Row where the ray towards height `z` at distance `t` falls. */
@@ -99,6 +111,34 @@ namespace ps2 {
 				return s * rowScale + rowOffset;
 			}
 		};
+
+		static_assert(sizeof(FrameInfo) <= 16384, "too big for the scratchpad");
+#ifdef _EE
+		inline FrameInfo &GetFrameInfo() { return *reinterpret_cast<FrameInfo *>(0x70000000); }
+#else
+		inline FrameInfo &GetFrameInfo() {
+			static FrameInfo info;
+			return info;
+		}
+#endif
+
+		/** Three waves that cross each other, 0 to `WaveExtra` / 2. */
+		void MakeWaves(uint8_t (&waves)[1024], float time) {
+			static int8_t sine[256];
+			if (!sine[64])
+				for (int i = 0; i < 256; i++)
+					sine[i] = static_cast<int8_t>(sinf(i * (2.f * Pi / 256.f)) * 42.f);
+			const int phase0 = static_cast<int>(time * 40.f), phase1 = static_cast<int>(time * 61.f),
+			          phase2 = static_cast<int>(time * 97.f);
+			for (int i = 0; i < 1024; i++) {
+				// the reverse of `WaveAt`; the steps make the pattern repeat after 32
+				const int x = ((i >> 2) & 3) | ((i >> 5) & 0x1c), y = (i & 3) | ((i >> 2) & 0x1c);
+				const int sum = sine[(x * 16 + y * 8 + phase0) & 255] +
+				                sine[(y * 32 - x * 8 + phase1) & 255] +
+				                sine[(x * 48 - y * 40 + phase2) & 255];
+				waves[i] = static_cast<uint8_t>((sum + 128) >> 4);
+			}
+		}
 
 		inline float Inverse(float t) { return 1.f / (t > NearClip ? t : NearClip); }
 
@@ -169,12 +209,33 @@ namespace ps2 {
 				}
 			}
 
+			/**
+			 * The light on a side face. The one that faces the sun can have a shadow on
+			 * it. The top block has its own light in its colour already.
+			 */
+			int SideLevel(uint32_t cell, bool top, bool foot, bool facesSun, uint32_t index,
+			              int z) const {
+				if (top)
+					return (cell & SurfaceMap::Shaded) ? Atmosphere::ShadedSide
+					       : facesSun                 ? Atmosphere::SunnySide
+					                                  : Atmosphere::Side;
+				if (facesSun &&
+				    f.surface->IsSunny(SurfaceMap::XOf(index), SurfaceMap::YOf(index), z))
+					return Atmosphere::SunnySide;
+				return foot ? Atmosphere::Foot : Atmosphere::Side;
+			}
+
 			/** A column with gaps, or next to one: draw each visible face. */
-			void DrawComplex(int mx, int my, uint64_t previous, float t0, float t1, float inv0,
-			                 float inv1, int sideShade) {
+			void DrawComplex(uint32_t index, uint32_t cell, uint64_t previous, float t0, float t1,
+			                 float inv0, float inv1, bool facesSun) {
 				const GameMap &map = *f.map;
+				const int mx = SurfaceMap::XOf(index), my = SurfaceMap::YOf(index);
 				const uint64_t solid = map.GetSolidMapWrapped(mx, my);
-				auto color = [&](int z) { return SurfaceMap::ShownColor(map.GetColor(mx, my, z)); };
+				const int top = SurfaceMap::Top(cell);
+				auto color = [&](int z) {
+					return z == top ? cell & SurfaceMap::ColorMask
+					                : SurfaceMap::ShownColor(map.GetColor(mx, my, z));
+				};
 				if (!solid)
 					return;
 
@@ -184,8 +245,11 @@ namespace ps2 {
 					const int from = Edge(f.Row(z, t0, inv0));
 					if (from >= spans[count - 1].hi)
 						break;
-					Cover(from, Edge(f.Row(z + 1, t0, inv0)),
-					      [&] { return f.Shade(color(z), sideShade, t0); });
+					Cover(from, Edge(f.Row(z + 1, t0, inv0)), [&] {
+						const bool foot = ((previous >> z) >> 1) & 1;
+						return f.Shade(color(z),
+						               SideLevel(cell, z == top, foot, facesSun, index, z), t0);
+					});
 				}
 
 				const float middle = (t0 + t1) * 0.5f;
@@ -193,26 +257,32 @@ namespace ps2 {
 				for (uint64_t tops = solid & ~(solid << 1); tops; tops &= tops - 1) {
 					const int z = CountTrailingZeros(tops);
 					if (f.dz[z] > 0.f)
-						Cover(Edge(f.Row(z, t1, inv1)), Edge(f.Row(z, t0, inv0)),
-						      [&] { return f.Shade(color(z), 4, middle); });
+						Cover(Edge(f.Row(z, t1, inv1)), Edge(f.Row(z, t0, inv0)), [&] {
+							if (z == top || f.surface->IsSunny(mx, my, z))
+								return f.ShadeTop(color(z), z, middle, index);
+							return f.Shade(color(z), Atmosphere::Foot, middle);
+						});
 				}
 
 				// ceilings above the eye, lowest first
 				uint64_t bottoms = solid & ~(solid >> 1) & f.aboveEye;
 				if (bottoms) {
+					auto raw = [&](int z) {
+						return SurfaceMap::ShownColor(map.GetColor(mx, my, z));
+					};
 					int found[32], n = 0;
 					for (; bottoms; bottoms &= bottoms - 1)
 						found[n++] = CountTrailingZeros(bottoms);
 					while (n--) {
 						const int z = found[n];
 						Cover(Edge(f.Row(z + 1, t0, inv0)), Edge(f.Row(z + 1, t1, inv1)),
-						      [&] { return f.Shade(color(z), 2, middle); });
+						      [&] { return f.Shade(raw(z), Atmosphere::Ceiling, middle); });
 					}
 				}
 			}
 
 			/** Beyond the edge of the map there is only water. */
-			void DrawOpenWater() {
+			void DrawOpenWater(float dirX, float dirY) {
 				const float depth = f.dz[63];
 				if (depth <= 0.f)
 					return;
@@ -223,7 +293,10 @@ namespace ps2 {
 						if (slope * f.fogDistance <= depth)
 							return;
 						const float t = depth / slope;
-						pixels[span.hi - 1] = f.Shade(f.water, 4, t);
+						const uint32_t index =
+						  SurfaceMap::IndexX(static_cast<int>(f.x + dirX * t) + 1024) +
+						  SurfaceMap::IndexY(static_cast<int>(f.y + dirY * t) + 1024);
+						pixels[span.hi - 1] = f.ShadeTop(f.water, 63, t, index);
 					}
 				}
 			}
@@ -291,6 +364,7 @@ namespace ps2 {
 								side = Edge(f.Row(top, t0, inv0));
 								if (side < lo)
 									side = lo;
+								const bool facesSun = !steppedX && south;
 								uint32_t color = cell & SurfaceMap::ColorMask;
 								int from = side;
 								for (int z = top; from < hi; z++) {
@@ -305,8 +379,10 @@ namespace ps2 {
 											color = SurfaceMap::ShownColor(
 											  f.map->GetColor(SurfaceMap::XOf(ix),
 											                  SurfaceMap::YOf(iy), z));
-										Fill(pixels, from, to,
-										     f.Shade(color, (steppedX || !south) ? 3 : 4, t0));
+										const int level =
+										  SideLevel(cell, z == top, z + 1 >= neighbour, facesSun,
+										            ix + iy, z);
+										Fill(pixels, from, to, f.Shade(color, level, t0));
 										from = to;
 									}
 								}
@@ -319,8 +395,8 @@ namespace ps2 {
 									far = lo;
 								if (far < hi) {
 									Fill(pixels, far, hi,
-									     f.Shade(cell & SurfaceMap::ColorMask, 4,
-									             (t0 + t1) * 0.5f));
+									     f.ShadeTop(cell & SurfaceMap::ColorMask, top,
+									                (t0 + t1) * 0.5f, ix + iy));
 									hi = far;
 								}
 							}
@@ -338,8 +414,8 @@ namespace ps2 {
 								           ? f.map->GetSolidMapWrapped(mx + (east ? -1 : 1), my)
 								           : f.map->GetSolidMapWrapped(mx, my + (south ? -1 : 1));
 							spans[count - 1].hi = hi;
-							DrawComplex(mx, my, before, t0, t1, Inverse(t0), Inverse(t1),
-							            (steppedX || !south) ? 3 : 4);
+							DrawComplex(ix + iy, cell, before, t0, t1, Inverse(t0), Inverse(t1),
+							            !steppedX && south);
 							if (!count)
 								return;
 							lo = spans[count - 1].lo;
@@ -367,7 +443,7 @@ namespace ps2 {
 
 				spans[count - 1].hi = hi;
 				if (t0 >= exit)
-					DrawOpenWater();
+					DrawOpenWater(dirX, dirY);
 				for (int i = 0; i < count; i++)
 					Fill(pixels, spans[i].lo, spans[i].hi, f.sky);
 			}
@@ -466,12 +542,19 @@ namespace ps2 {
 	}
 
 	void WorldView::Render(const GameMap &map, const SurfaceMap &surface, const Camera &cam,
-	                       IntVector3 fogColor, float fogDistance, int detail) {
+	                       const Atmosphere &atmosphere, IntVector3 fogColor, float fogDistance,
+	                       int detail, float waveTime) {
 		NextBuffer();
 		ChooseLines(cam, detail);
 
-		FrameInfo f;
+		FrameInfo &f = GetFrameInfo();
+		std::memcpy(&f.air, &atmosphere, sizeof(f.air));
+		if (waveTime >= 0.f)
+			MakeWaves(f.waves, waveTime);
+		else
+			std::memset(f.waves, 0, sizeof(f.waves));
 		f.map = &map;
+		f.surface = &surface;
 		f.cells = surface.Cells();
 		f.x = cam.x;
 		f.y = cam.y;
@@ -483,13 +566,10 @@ namespace ps2 {
 		for (int r = 0; r < Rows; r++)
 			f.slope[r] = SlopeAt((r + 0.5f) / rowScale + rowBase);
 		f.fogDistance = fogDistance;
-		f.fogPerBlock = 256.f / fogDistance;
 		f.aboveEye = 0;
 		for (int z = 0; z < 63 && z + 1 < cam.z; z++)
 			f.aboveEye |= 1ULL << z;
-		f.fogRedBlue = static_cast<uint32_t>(fogColor.x) | (static_cast<uint32_t>(fogColor.z) << 16);
-		f.fogGreen = static_cast<uint32_t>(fogColor.y) << 8;
-		f.sky = 0x80000000U | f.fogRedBlue | f.fogGreen;
+		f.sky = RGBA(fogColor.x, fogColor.y, fogColor.z);
 		f.water = surface.WaterColor();
 		for (int z = 0; z <= 64; z++) {
 			float dz = z - cam.z;

@@ -24,6 +24,10 @@ namespace ps2 {
 		int distance = 2;
 		/** Index into `Fields`. */
 		int field = 1;
+		/** Things from the desktop version. Without them it is like its software renderer. */
+		bool sunlight = true, naturalFog = true, waves = true;
+		/** Drawn by the GS on its own, after the rest. */
+		bool glow = true, lensFlare = true, motionBlur = false;
 		bool showSpeed = true;
 
 		enum class SmallMap { Near, Far, Off };

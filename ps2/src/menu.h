@@ -6,7 +6,7 @@
 #include "settings.h"
 
 namespace ps2 {
-	/** What the START button opens: the settings, and respawning. */
+	/** What the START button opens: two pages of settings, and respawning. */
 	class Menu {
 	public:
 		enum class Action { None, Respawn };
@@ -19,7 +19,7 @@ namespace ps2 {
 
 	private:
 		bool open = false;
-		int selected = 0;
+		int page = 0, selected = 0;
 		/**
 		 * Seconds left to say that the new video mode shows a picture. After that
 		 * the old one comes back, because the TV may not support the new one.
