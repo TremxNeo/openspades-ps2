@@ -205,19 +205,18 @@ namespace ps2 {
 	}
 
 	void HostGfx::Shine(const SolidVertex *vertices, int count) {
-		const std::vector<uint32_t> before = this->color;
 		for (int i = 0; i + 2 < count; i += 3) {
 			const SolidVertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
 			Rasterize(a.x, a.y, b.x, b.y, c.x, c.y, [&](int x, int y, float wa, float wb, float wc) {
 				const int at = y * Width + x;
-				if (!(before[at] >> 24) ||
+				if (!(this->color[at] >> 24) ||
 				    (hidesLight && a.depth * wa + b.depth * wb + c.depth * wc <= depth[at]))
 					return;
-				uint32_t out = before[at] & 0xff000000U;
+				uint32_t out = this->color[at] & 0xff000000U;
 				for (int k = 0; k < 24; k += 8) {
 					const auto part = [k](uint32_t v) { return static_cast<float>((v >> k) & 255U); };
 					const float light = part(a.color) * wa + part(b.color) * wb + part(c.color) * wc;
-					const float sum = part(this->color[at]) + part(before[at]) * light / 128.f;
+					const float sum = part(this->color[at]) * (1.f + light / 128.f);
 					out |= (uint32_t)std::min(sum, 255.f) << k;
 				}
 				this->color[at] = out;

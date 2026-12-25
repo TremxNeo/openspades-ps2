@@ -37,7 +37,7 @@ namespace ps2 {
 		 * The map is not as flat as the triangles. So these are a little closer to the eye than
 		 * they should be: by this part of the distance, and at most so many blocks.
 		 */
-		constexpr float LiftPart = 0.12f, MostLift = 1.5f;
+		constexpr float LiftPart = 0.25f, MostLift = 3.f;
 		/** The lamp is on the forehead. */
 		constexpr float LampAhead = 0.45f, LampUp = 0.15f;
 
@@ -152,9 +152,9 @@ namespace ps2 {
 	}
 
 	void Flashlights::AddTriangles(const Light &light, const Beam &beam, const Camera &cam,
-	                               const Atmosphere &atmosphere) {
+	                               const Atmosphere &atmosphere, float strength) {
 		Corner corners[NumPoints];
-		const float strength = Strength * (1.f - expf(light.age * -5.f));
+		strength *= 1.f - expf(light.age * -5.f);
 		for (int i = 0; i < NumPoints; i++) {
 			const Vector3 v = cam.ToView(light.points[i]);
 			const Vector3 way = MakeVector3(cam.x, cam.y, cam.z) - light.points[i];
@@ -184,6 +184,16 @@ namespace ps2 {
 				projected[i] = {ViewW * 0.5f + p.right * q * scaleX, ViewH * 0.5f + p.down * q * scaleY,
 				                std::min(WorldDepth / closer, 1.f), color};
 			}
+			// Between a wall and the ground in front of it, triangles hang in the air. Leave out
+			// what one sees from behind or from the side, or it would be bright lines.
+			float area = 0.f, length = 0.f;
+			for (int i = 0; i < n; i++) {
+				const SolidVertex &p = projected[i], &q = projected[(i + 1) % n];
+				area += q.x * p.y - p.x * q.y;
+				length = std::max(length, fabsf(q.x - p.x) + fabsf(q.y - p.y));
+			}
+			if (area < length * 6.f)
+				return;
 			for (int i = 2; i < n; i++) {
 				triangles.push_back(projected[0]);
 				triangles.push_back(projected[i - 1]);
@@ -314,7 +324,19 @@ namespace ps2 {
 				if (wall.hit && (wall.hitPos - eye).GetLength() < way.GetLength() - MostLift)
 					continue;
 			}
-			AddTriangles(light, GetBeam(light.player), cam, atmosphere);
+			// The GS multiplies the picture with one light after the other. Those that shine on
+			// the same place get weaker, so that it is as if they were added.
+			constexpr float Near = 10.f;
+			float together = 1.f;
+			for (int j = 0; j < nearest; j++) {
+				const Light &other = lights[places[j].light];
+				const Vector3 apart = other.points[other.brightest] - light.points[light.brightest];
+				if (j != i && other.bright[other.brightest] > 0.f)
+					together += std::max(1.f - apart.GetLength() / Near, 0.f);
+			}
+			const float most = Strength * light.bright[light.brightest];
+			AddTriangles(light, GetBeam(light.player), cam, atmosphere,
+			             Strength * (powf(1.f + together * most, 1.f / together) - 1.f) / most);
 		}
 		gfx.Shine(triangles.data(), static_cast<int>(triangles.size()));
 

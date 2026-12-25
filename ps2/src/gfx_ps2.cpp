@@ -771,25 +771,70 @@ namespace ps2 {
 	}
 
 	void Ps2Gfx::Shine(const SolidVertex *vertices, int count) {
-		constexpr int MostVertices = 32766; // of one GIF tag, and whole triangles
+		constexpr int MostVertices = 32766, StripWidth = 64; // of one GIF tag, and whole triangles
 		count = std::min(count, +MostVertices);
-		if (count <= 0 || !HasRoom(64 + count * 3))
+		if (count <= 0 || !HasRoom(256 + count * 6))
 			return;
-		// the sky has no alpha, but every block a little
-		constexpr u64 Opaque = GS_SETREG_TEST(1, 6, 0, 0, 0, 0, 0, 0);
-		ReadFrame((CanHideLight() ? DepthNearer : DepthAlways) | Opaque,
-		          GS_SETREG_ALPHA(0, 2, 2, 1, 0x80), PrimTriangle);
-		*cursor++ = GifTag(count, FormatRegisterList, 3);
-		*cursor++ = RegSt | (RegRgbaq << 4) | (RegXyz2 << 8);
-		u64 *out = cursor;
+		float left = ViewW, top = ViewH, right = 0.f, bottom = 0.f;
 		for (const SolidVertex *v = vertices, *end = vertices + count; v != end; v++) {
-			*out++ = FrameTexel(v->x, v->y);
-			*out++ = v->color | (static_cast<u64>(FloatBits(1.f)) << 32);
-			*out++ = At(v->x, v->y, static_cast<u32>(v->depth * ZMax));
+			left = std::min(left, v->x);
+			top = std::min(top, v->y);
+			right = std::max(right, v->x);
+			bottom = std::max(bottom, v->y);
 		}
-		if (count & 1)
-			*out++ = 0; // whole quadwords only
-		cursor = out;
+		const Buffer frame = GetFrame(drawBuffer);
+		const int firstX = static_cast<int>(std::max(left, 0.f)) / StripWidth * StripWidth,
+		          lastX = static_cast<int>(ceilf(std::min(right, ViewW)));
+		const int firstY = static_cast<int>(std::max(top, 0.f) * scaleY),
+		          lastY = std::min(static_cast<int>(ceilf(bottom * scaleY)), frame.height);
+		if (firstX >= lastX || firstY >= lastY)
+			return;
+
+		// The sky has no alpha, but every block a little. The highest bit of it tells them apart
+		// from here on.
+		ReadFrame(DepthAlways | GS_SETREG_TEST(1, 5, 0x80 + 6, 0, 0, 0, 0, 0), Blend, PrimSprite);
+		const u64 mark[][2] = {
+		  {GS_SETREG_FRAME(frame.page, frame.stride, GS_PSM_CT32, 0) | (0x00ffffffULL << 32),
+		   GS_FRAME_1},
+		  {GS_SETREG_TEX0(frame.page * 32, frame.stride, GS_PSM_CT32, 10, 10, 1, 2, 0, 0, 0, 0, 0),
+		   GS_TEX0_1},
+		  {Prim(PrimSprite, true, false, true), GS_PRIM},
+		  {0x80808080U, GS_RGBAQ},
+		};
+		SetRegisters(mark, sizeof(mark) / sizeof(mark[0]));
+		*cursor++ = GifTag((lastX - firstX + StripWidth - 1) / StripWidth, FormatRegisterList, 4);
+		*cursor++ = RegUv | (RegXyz2 << 4) | (RegUv << 8) | (RegXyz2 << 12);
+		for (int x = firstX; x < lastX; x += StripWidth)
+			for (int end = 0; end < 2; end++) {
+				const float px = static_cast<float>(x + end * StripWidth),
+				            py = static_cast<float>(end ? lastY : firstY);
+				*cursor++ = Texel(px, py);
+				*cursor++ = Position(px, py, 0);
+			}
+
+		// Lights lie on top of each other, so they cannot read the picture as a texture. The GS
+		// can only multiply what is there with an alpha, which makes it one color at a time.
+		const u64 lit = GS_SETREG_TEST(0, 0, 0, 0, 1, 1, 0, 0) |
+		                (CanHideLight() ? DepthNearer : DepthAlways);
+		for (int part = 0; part < 24; part += 8) {
+			const u64 setup[][2] = {
+			  {GS_SETREG_FRAME(frame.page, frame.stride, GS_PSM_CT32, 0) |
+			     (static_cast<u64>(~(0xffU << part)) << 32),
+			   GS_FRAME_1},
+			  {lit, GS_TEST_1},
+			  {GS_SETREG_ALPHA(1, 2, 0, 1, 0), GS_ALPHA_1},
+			  {Prim(PrimTriangle, false, true, false) | PrimGouraud, GS_PRIM},
+			};
+			SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
+			*cursor++ = GifTag(count, FormatRegisterList, 2);
+			*cursor++ = RegRgbaq | (RegXyz2 << 4);
+			u64 *out = cursor;
+			for (const SolidVertex *v = vertices, *end = vertices + count; v != end; v++) {
+				*out++ = static_cast<u64>((v->color >> part) & 255U) << 24;
+				*out++ = At(v->x, v->y, static_cast<u32>(v->depth * ZMax));
+			}
+			cursor = out;
+		}
 		ReturnToFrame();
 	}
 

@@ -75,7 +75,7 @@ namespace ps2 {
 		static void Measure(Light &light, const Beam &beam, const spades::client::GameMap &map,
 		                    spades::Vector3 lamp, spades::Vector3 front);
 		static void AddTriangles(const Light &light, const Beam &beam, const Camera &cam,
-		                         const Atmosphere &atmosphere);
+		                         const Atmosphere &atmosphere, float strength);
 		static void DrawLamp(Gfx &gfx, const Camera &cam, Light &light, const Beam &beam,
 		                     const spades::client::GameMap &map, const Atmosphere &atmosphere,
 		                     spades::Vector3 lamp, spades::Vector3 front, float dt);
