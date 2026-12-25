@@ -158,13 +158,23 @@ namespace ps2 {
 						case BlockSide::Bottom: if (z + 1.f >= cam.z) return; break;
 						default: if (z <= cam.z) return;
 					}
+					// the axis that the face looks along
+					const int across = side == BlockSide::West || side == BlockSide::East     ? 0
+					                   : side == BlockSide::North || side == BlockSide::South ? 1
+					                                                                          : 2;
 					Corner polygon[MaxClipped];
 					bool needed = false;
 					for (int i = 0; i < 4; i++) {
 						const auto &corner = FaceCorners[static_cast<int>(side)][i];
+						// VU1 rounds a little differently. A hair more covers the gaps
+						// where its faces meet these.
+						const auto place = [&](int axis) {
+							constexpr float More = 0.001f;
+							return axis == across ? corner[axis] : corner[axis] ? 1.f + More : -More;
+						};
 						const spades::Vector3 v = cam.ToView(spades::MakeVector3(
-						  static_cast<float>(x + corner[0]), static_cast<float>(y + corner[1]),
-						  static_cast<float>(z + corner[2])));
+						  static_cast<float>(x) + place(0), static_cast<float>(y) + place(1),
+						  static_cast<float>(z) + place(2)));
 						polygon[i] = {v.x, v.y, v.z, 0.f, 0.f};
 						if (NeedsClipping(v.x * scaleX, v.y * scaleY * MostLines, v.z, 1.05f))
 							needed = true;
