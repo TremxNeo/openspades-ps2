@@ -12,6 +12,7 @@
 #include <Client/Weapon.h>
 
 #include "assets.h"
+#include "controls_screen.h"
 
 #include "ui.h"
 
@@ -598,44 +599,17 @@ namespace ps2 {
 	}
 
 	void Hud::DrawHelp(Gfx &gfx, const State &state) {
-		static const char *const lines[][2] = {
-		  {"Left stick", "Move (push lightly to walk quietly)"},
-		  {"Right stick", "Look"},
-		  {"R2", "Shoot, dig, throw"},
-		  {"L2", "Place a block, aim, dig down"},
-		  {"L1 / R1", "Previous / next item"},
-		  {"Cross", "Jump"},
-		  {"Circle", "Crouch"},
-		  {"L3", "Sprint"},
-		  {"R3", "Quick messages, online"},
-		  {"Square", "Reload, or copy a block's colour"},
-		  {"Triangle", "Spade / block"},
-		  {"D-pad up", "Map"},
-		  {"D-pad left", "Small map: near, far, off"},
-		  {"D-pad right", "Flashlight"},
-		  {"D-pad down", "Block colour (hold: right stick)"},
-		  {"R2 + block", "Hold and move to build a line"},
-		  {"Start", "Settings"},
-		  {"Select", "Close this list"},
-		};
-		constexpr int count = sizeof(lines) / sizeof(lines[0]);
-		const float w = 410.f, h = (count + 3) * LineHeight + 28.f;
-		const float x = (ViewW - w) * 0.5f, y = (ViewH - h) * 0.5f;
-		gfx.Rect(x, y, w, h, RGBA(0, 0, 0, 90));
-		for (int i = 0; i < count; i++) {
-			DrawText(gfx, x + 16.f, y + 10.f + i * LineHeight, lines[i][0], Tint(1.f, 1.f, .5f));
-			DrawText(gfx, x + 116.f, y + 10.f + i * LineHeight, lines[i][1], White);
-		}
+		DrawControls(gfx, state.wide, state.online);
 		char text[64];
 		std::snprintf(text, sizeof(text), "Game %d.%d ms, graphics %d.%d ms, %d x smoothing",
 		              static_cast<int>(state.gameTime), static_cast<int>(state.gameTime * 10.f) % 10,
 		              static_cast<int>(state.drawTime), static_cast<int>(state.drawTime * 10.f) % 10,
 		              state.samples);
-		DrawText(gfx, x + 16.f, y + 14.f + count * LineHeight, text, Tint(.7f, .7f, .7f));
+		DrawTextCentered(gfx, ViewW * .5f, ControlsEnd, text, colors::Grey);
 		std::snprintf(text, sizeof(text), "Map: %d faces, %d parts made per second", state.numFaces,
 		              state.numMade);
-		DrawText(gfx, x + 16.f, y + 14.f + (count + 1) * LineHeight, text, Tint(.7f, .7f, .7f));
+		DrawTextCentered(gfx, ViewW * .5f, ControlsEnd + 16.f, text, colors::Grey);
 		std::snprintf(text, sizeof(text), "Memory: %d KB left", state.freeMemory);
-		DrawText(gfx, x + 16.f, y + 14.f + (count + 2) * LineHeight, text, Tint(.7f, .7f, .7f));
+		DrawTextCentered(gfx, ViewW * .5f, ControlsEnd + 32.f, text, colors::Grey);
 	}
 } // namespace ps2

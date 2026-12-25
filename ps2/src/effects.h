@@ -53,6 +53,13 @@ namespace ps2 {
 
 		/** Whether it is worth it to show something small there. */
 		bool IsNear(spades::Vector3 origin) const;
+		/**
+		 * How many seconds the CPU has worked on the last picture. If there is little time left,
+		 * less of everything gets thrown around.
+		 */
+		void SetBusy(float seconds);
+		/** 1 usually, and less if the CPU is busy. */
+		float GetPlenty() const { return plenty; }
 
 		/** What to hear since the last `Update`. */
 		struct Noise {
@@ -108,7 +115,11 @@ namespace ps2 {
 		spades::AABB3 gone;
 		bool isGone = false;
 		unsigned int smokeTurn = 0;
-		float vibration = 0.f;
+		float vibration = 0.f, plenty = 1.f;
+		/** The part of `count` that there is time for. */
+		int Some(int count) const {
+			return static_cast<int>(static_cast<float>(count) * plenty + .99f);
+		}
 		spades::Vector3 lastEye;
 
 		struct Shower {

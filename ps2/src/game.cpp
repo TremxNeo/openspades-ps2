@@ -547,7 +547,8 @@ namespace ps2 {
 		const bool local = IsLocal(p);
 		const Vector3 muzzle = local ? viewWeapon->GetMuzzlePosition() : bodies.GetMuzzle(p);
 		// `Client::MuzzleFire`
-		if ((muzzle - p.GetEye()).GetLength() < 3.f && effects->IsNear(muzzle))
+		if ((muzzle - p.GetEye()).GetLength() < 3.f && effects->IsNear(muzzle) &&
+		    (local || SampleRandomFloat() <= effects->GetPlenty()))
 			flashes.Add(muzzle, 5.f, .8f, .08f);
 		// a shotgun keeps the shell until it is loaded again
 		if (p.GetWeaponType() != SHOTGUN_WEAPON)

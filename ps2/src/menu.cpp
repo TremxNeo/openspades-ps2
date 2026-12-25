@@ -86,7 +86,7 @@ namespace ps2 {
 				case Gun: return "Gun";
 				case Respawn: return "Respawn";
 				case TeamAndGun: return "Team and gun";
-				case Buttons: return "Button list";
+				case Buttons: return "Controls";
 				case LeaveOffline: return "Main menu";
 				case LeaveServer: return "Leave the server";
 				case LookSpeed: return "Look speed";

@@ -273,6 +273,7 @@ int main() {
 			elapsed =
 			  static_cast<float>(static_cast<u32>(now - last)) / static_cast<float>(kBUSCLK);
 			last = now;
+			app->SetBusy(elapsed - gfx->GetWaitTime());
 			if (app->IsWorldShown())
 				smoothing->Update(elapsed - gfx->GetWaitTime(), gfx->GetDrawTime(), elapsed,
 				                  gfx->GetNumFaces(), pace.Get());

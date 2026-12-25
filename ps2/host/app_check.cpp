@@ -183,6 +183,13 @@ void CheckApp(const std::vector<unsigned char> &vxl, const Assets &assets, HostG
 
 	c.Tap(ButtonDown, 2);
 	c.Tap(ButtonCross);
+	c.Save("title_controls");
+	c.settings.wideScreen = true;
+	c.Save("title_controls_wide");
+	c.settings.wideScreen = false;
+	c.Tap(ButtonCircle);
+	c.Tap(ButtonDown);
+	c.Tap(ButtonCross);
 	c.Save("title_settings");
 	c.Tap(ButtonR1, 2);
 	c.Tap(ButtonCross);

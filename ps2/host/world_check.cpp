@@ -493,6 +493,16 @@ namespace {
 		for (const Dot &d : dots())
 			floating += d.gravity == 0.f && d.x >= 28.f && d.x < 36.f && d.y >= 28.f && d.y < 36.f;
 		Check(floating == 0, "and fall on when the ground is gone");
+		for (int i = 0; i < 200; i++)
+			effects->Update(1.f / 60.f);
+		for (int i = 0; i < 20; i++)
+			effects->SetBusy(.016f);
+		effects->BlockDestroyFragments(spades::IntVector3::Make(20, 20, 38), 0x808080);
+		const std::size_t few = dots().size();
+		for (int i = 0; i < 100; i++)
+			effects->SetBusy(.009f);
+		effects->BlockDestroyFragments(spades::IntVector3::Make(20, 20, 38), 0x808080);
+		Check(few < 5 && dots().size() == few + 11, "there are fewer while the console is busy");
 		for (int i = 0; i < 20; i++)
 			effects->Explosion(MakeVector3(30.f, 30.f, 38.f));
 		for (int i = 0; i < 40; i++)

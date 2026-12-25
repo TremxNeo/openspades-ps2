@@ -6,6 +6,7 @@
 #include <exception>
 #include <vector>
 
+#include "controls_screen.h"
 #include "offline_game.h"
 #include "online_game.h"
 
@@ -159,6 +160,7 @@ namespace ps2 {
 						menu.SetOpen(true);
 						screen = Screen::Settings;
 						break;
+					case ItemControls: screen = Screen::Controls; break;
 					case ItemCredits: screen = Screen::Credits; break;
 				}
 				break;
@@ -187,6 +189,7 @@ namespace ps2 {
 					screen = Screen::Main;
 				break;
 			}
+			case Screen::Controls:
 			case Screen::Credits:
 				if (buttons.pressed)
 					screen = Screen::Main;
@@ -214,6 +217,10 @@ namespace ps2 {
 				case Screen::Main: DrawMain(gfx); break;
 				case Screen::Servers: servers.Draw(gfx, settings.IsWide()); break;
 				case Screen::Settings: menu.Draw(gfx, settings); break;
+				case Screen::Controls:
+					DrawControls(gfx, settings.IsWide(), true);
+					DrawTextCentered(gfx, center, ControlsEnd + 28.f, "Circle: back", Grey);
+					break;
 				case Screen::Credits: DrawCredits(gfx); break;
 			}
 			gfx.SetSqueeze(settings.IsWide() ? WideSqueeze : 1.f, center);
@@ -226,13 +233,13 @@ namespace ps2 {
 	}
 
 	void App::DrawMain(Gfx &gfx) {
-		static const char *const names[NumItems] = {"Servers", "Play offline", "Settings",
+		static const char *const names[NumItems] = {"Servers", "Play offline", "Controls", "Settings",
 		                                            "Credits"};
 		const float center = ViewW * 0.5f;
 		DrawLogo(gfx, assets, center, 80.f, 330.f, settings.IsWide());
 		gfx.SetSqueeze(settings.IsWide() ? WideSqueeze : 1.f, center);
 		constexpr float W = 220.f, RowHeight = 30.f;
-		float y = 222.f;
+		float y = 212.f;
 		gfx.Rect(center - W * 0.5f, y - 10.f, W, NumItems * RowHeight + 16.f, Panel);
 		for (int i = 0; i < NumItems; i++) {
 			if (i == item)

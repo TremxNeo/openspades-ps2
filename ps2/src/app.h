@@ -53,6 +53,11 @@ namespace ps2 {
 			if (game)
 				game->SetSpeed(framesPerSecond, gameTime, drawTime, samples, numFaces);
 		}
+		/** How many seconds the CPU has worked on the last picture. */
+		void SetBusy(float seconds) {
+			if (game)
+				game->SetBusy(seconds);
+		}
 		/** Something that the player should know. */
 		void Tell(const std::string &text) { message = text; }
 
@@ -60,8 +65,8 @@ namespace ps2 {
 		Game *GetGame() { return game.get(); }
 
 	private:
-		enum class Screen { Main, Servers, Settings, Credits };
-		enum Item { ItemServers, ItemOffline, ItemSettings, ItemCredits, NumItems };
+		enum class Screen { Main, Servers, Settings, Controls, Credits };
+		enum Item { ItemServers, ItemOffline, ItemControls, ItemSettings, ItemCredits, NumItems };
 		/** What the keyboard is for. */
 		enum class Typing { Name, Address };
 

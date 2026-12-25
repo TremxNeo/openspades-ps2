@@ -72,6 +72,11 @@ namespace ps2 {
 			if (hud)
 				hud->ShowAlert(text, type, 6.f);
 		}
+		/** See `Effects::SetBusy`. */
+		void SetBusy(float seconds) {
+			if (effects)
+				effects->SetBusy(seconds);
+		}
 		/** For display only. The times are in milliseconds per frame. */
 		void SetSpeed(int framesPerSecond, float gameTime, float drawTime, int samples,
 		              int numFaces) {

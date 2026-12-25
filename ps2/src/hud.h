@@ -62,7 +62,7 @@ namespace ps2 {
 			bool showSpeed = true;
 			/** The picture is shown on a 16:9 screen. */
 			bool wide = false;
-			bool showHelp = false;
+			bool showHelp = false, online = false;
 			/** There is chat where alerts are otherwise. */
 			bool chatShown = false;
 			/** What is said at the start. */

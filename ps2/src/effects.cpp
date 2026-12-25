@@ -91,8 +91,17 @@ namespace ps2 {
 		return f;
 	}
 
+	void Effects::SetBusy(float seconds) {
+		// of the 1/60 s for each picture
+		constexpr float Much = .0133f, Fine = .0115f;
+		if (seconds > Much)
+			plenty = std::max(plenty * .85f, .25f);
+		else if (seconds < Fine)
+			plenty = std::min(plenty + .01f, 1.f);
+	}
+
 	void Effects::Throw(const Shower &shower, Vector3 origin, uint32_t color, Vector3 towards) {
-		for (int i = 0; i < shower.count; i++) {
+		for (int i = 0; i < Some(shower.count); i++) {
 			const Vector3 dir = RandomDirection() + towards * 0.5f;
 			Dot &f = AddFragment(origin + dir * 0.1f, color, shower.glow);
 			f.velocityX = dir.x * shower.speed;
@@ -211,7 +220,7 @@ namespace ps2 {
 			return;
 		}
 		Throw({3, 7.f, .12f, .08f, 2.f, 0.5f, 1.f}, origin, color, towards);
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0; i < Some(4); i++) {
 			const Vector3 dir = RandomDirection() + towards * .5f;
 			const auto half = [] { return .09f + SampleRandomFloat() * .1f; };
 			bricks.Add(origin + dir * .2f, dir * 6.f, MakeVector3(half(), half(), half()), color,
@@ -324,7 +333,7 @@ namespace ps2 {
 		// with 28 players around, there would soon be nothing else
 		constexpr float CasingDistance = 24.f;
 		if ((origin - lastEye).GetPoweredLength() > CasingDistance * CasingDistance ||
-		    bricks.GetCount() > Bricks::Max * 2 / 3)
+		    bricks.GetCount() > Bricks::Max * 2 / 3 || SampleRandomFloat() > plenty)
 			return;
 		const bool isSmg = p.GetWeaponType() == SMG_WEAPON;
 		const Vector3 front = p.GetFront(), right = p.GetRight(), up = p.GetUp();
@@ -405,7 +414,7 @@ namespace ps2 {
 				break;
 		}
 
-		const int every = static_cast<int>(blocks.size()) / 200 + 1;
+		const int every = static_cast<int>(blocks.size()) / Some(200) + 1;
 		for (const std::vector<IntVector3> &chunk : chunks) {
 			if (falling.size() >= MaxChunks || side >= 96) {
 				// too much to build a model of

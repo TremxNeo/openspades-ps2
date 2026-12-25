@@ -172,6 +172,7 @@ namespace ps2 {
 		for (int i = 0; i < 2; i++)
 			messages.SetTeamColor(i, world->GetTeam(i).color);
 		hudState.hint = "Select: scores and chat   Start: menu";
+		hudState.online = true;
 		freePosition = MakeVector3(256, 256, 4);
 		freeVelocity = MakeVector3(0, 0, 0);
 		yaw = 0.f;
