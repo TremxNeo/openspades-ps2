@@ -30,6 +30,9 @@
 #include "HitTestDebugger.h"
 #include "IGameMode.h"
 #include "IWorldListener.h"
+#ifdef OPENSPADES_PS2
+#include "PS2BlockTable.h"
+#endif
 #include "Player.h"
 #include "Weapon.h"
 #include "World.h"
@@ -153,6 +156,45 @@ namespace spades {
 			blockRegenerationQueueMap.erase(it);
 		}
 
+#ifdef OPENSPADES_PS2
+		static std::vector<std::vector<CellPos>>
+		ClusterizeBlocks(const std::vector<CellPos> &blocks) {
+			PS2BlockTable indices(blocks.size());
+			for (std::size_t i = 0; i < blocks.size(); i++)
+				indices.Add(PS2BlockTable::Pack(blocks[i].x, blocks[i].y, blocks[i].z),
+				            static_cast<int>(i));
+
+			std::vector<std::vector<CellPos>> ret;
+			std::vector<bool> added(blocks.size());
+			for (std::size_t first = 0; first < blocks.size(); first++) {
+				if (added[first])
+					continue;
+				added[first] = true;
+				std::vector<CellPos> outBlocks{blocks[first]};
+				// `outBlocks` is the queue as well
+				for (std::size_t i = 0; i < outBlocks.size(); i++) {
+					const CellPos pos = outBlocks[i];
+					const auto add = [&](int x, int y, int z) {
+						if (x < 0 || y < 0 || z < 0)
+							return;
+						const int index = indices.Get(PS2BlockTable::Pack(x, y, z));
+						if (index < 0 || added[index])
+							return;
+						added[index] = true;
+						outBlocks.push_back(blocks[index]);
+					};
+					add(pos.x - 1, pos.y, pos.z);
+					add(pos.x + 1, pos.y, pos.z);
+					add(pos.x, pos.y - 1, pos.z);
+					add(pos.x, pos.y + 1, pos.z);
+					add(pos.x, pos.y, pos.z - 1);
+					add(pos.x, pos.y, pos.z + 1);
+				}
+				ret.push_back(std::move(outBlocks));
+			}
+			return ret;
+		}
+#else
 		static std::vector<std::vector<CellPos>>
 		ClusterizeBlocks(const std::vector<CellPos> &blocks) {
 			std::unordered_map<CellPos, bool, CellPosHash> blockMap;
@@ -225,6 +267,7 @@ namespace spades {
 
 			return ret;
 		}
+#endif
 
 		void World::ApplyBlockActions() {
 			for (const auto &creation : createdBlocks) {
