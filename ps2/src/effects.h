@@ -33,12 +33,17 @@ namespace ps2 {
 		void BlockDestroyFragments(spades::IntVector3 block, uint32_t color);
 		void Explosion(spades::Vector3 origin);
 		void Splash(spades::Vector3 origin);
+		/** Somebody was hit. */
+		void Blood(spades::Vector3 origin);
+		/** The trail of a bullet, which has `speed` blocks per second. */
+		void Tracer(spades::Vector3 from, spades::Vector3 to, float speed);
 		void Fall(const std::vector<spades::IntVector3> &blocks);
 
 		/** How hard explosions shake the camera now, 0 to 1. */
 		float GetVibration() const { return vibration; }
 
 		void DrawSolid(ModelRenderer &renderer, const Camera &cam);
+		void DrawTrails(ModelRenderer &renderer);
 		void DrawSmoke(Gfx &gfx, const Camera &cam, const Atmosphere &atmosphere) const;
 
 		/** True if no block is between the two points. */
@@ -57,14 +62,22 @@ namespace ps2 {
 			float r, g, b, opacity;
 			bool glow;
 		};
+		struct Trail {
+			spades::Vector3 from, direction;
+			float length, speed;
+			/** How far the bullet is, and whether that has been shown. */
+			float position;
+			bool shown;
+		};
 		struct FallingBlock;
 
-		enum { MaxFragments = 128, MaxSmoke = 32 };
+		enum { MaxFragments = 128, MaxSmoke = 32, MaxTrails = 32 };
 
 		spades::client::GameMap &map;
 		const SurfaceMap &surface;
 		std::vector<Fragment> fragments;
 		std::vector<Smoke> smoke;
+		std::vector<Trail> trails;
 		std::vector<std::unique_ptr<FallingBlock>> falling;
 		std::size_t oldestFragment = 0;
 		float vibration = 0.f;

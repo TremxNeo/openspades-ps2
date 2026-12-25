@@ -19,7 +19,6 @@ namespace ps2 {
 		constexpr float YawBoost = 2.f, BoostTime = 0.3f;
 
 		constexpr float JumpMemory = 0.12f;
-		constexpr float RepeatDelay = 0.35f, RepeatInterval = 0.09f;
 
 		/** Steps 1 to 10; 5 is normal speed. */
 		float SpeedFactor(int step) { return powf(1.18f, static_cast<float>(step - 5)); }
@@ -34,19 +33,6 @@ namespace ps2 {
 	void Controls::Reset() {
 		sprinting = crouching = walking = false;
 		jumpAge = 1.f;
-	}
-
-	uint32_t Controls::Repeat(const PadState &pad, uint32_t pressed, float dt) {
-		const uint32_t dpad = ButtonLeft | ButtonRight | ButtonUp | ButtonDown;
-		if ((pressed & dpad) || !(pad.buttons & dpad)) {
-			repeatTime = 0.f;
-			return pressed & dpad;
-		}
-		repeatTime += dt;
-		if (repeatTime < RepeatDelay)
-			return 0;
-		repeatTime -= RepeatInterval;
-		return pad.buttons & dpad;
 	}
 
 	Controls::Turn Controls::Look(const PadState &pad, float zoom, float dt) {

@@ -12,13 +12,9 @@
 
 #include <Client/GameMap.h>
 #include <Client/GameMapWrapper.h>
-#include <Client/GameProperties.h>
 #include <Client/Grenade.h>
 #include <Client/Player.h>
 #include <Client/Weapon.h>
-#include <Core/MemoryStream.h>
-
-#include "tint.h"
 
 using spades::Handle;
 using spades::IntVector3;
@@ -37,10 +33,8 @@ using spades::client::World;
 
 namespace ps2 {
 	namespace {
+		constexpr float Pi = static_cast<float>(M_PI);
 		constexpr float MaxPitch = 1.5f; // about 86 degrees
-		// a ledge above the river, facing the southern mountain
-		constexpr float SpawnX = 260.5f, SpawnY = 300.5f, SpawnYaw = 1.25f;
-		constexpr float RespawnTime = 5.f;
 
 		SoundParam Volume(float volume, float referenceDistance = 1.f) {
 			SoundParam param;
@@ -48,72 +42,61 @@ namespace ps2 {
 			param.referenceDistance = referenceDistance;
 			return param;
 		}
+
+		/** Where somebody looks who has turned by `yaw` and `pitch`. */
+		Vector3 Direction(float yaw, float pitch) {
+			return MakeVector3(cosf(yaw) * cosf(pitch), sinf(yaw) * cosf(pitch), sinf(pitch));
+		}
 	} // namespace
 
-	Game::Game(const unsigned char *vxl, std::size_t size, const Assets &assets, Audio &audio)
-	    : audio(audio), heldLight(MakeVector3(1, 1, 1)),
-	      flashlightFront(MakeVector3(1, 0, 0)), blastPosition(MakeVector3(0, 0, 0)) {
-		auto properties =
-		  std::make_shared<spades::client::GameProperties>(spades::ProtocolVersion::v075);
-		world.reset(new World(properties));
+	Game::Game(Menu::Context context, Settings &settings, const Assets &assets, Audio &audio)
+	    : settings(settings), audio(audio), viewWeapon(new ViewWeapon(assets, audio)),
+	      bodies(assets), freePosition(MakeVector3(256, 256, 4)),
+	      freeVelocity(MakeVector3(0, 0, 0)), menu(context), controls(settings),
+	      grenadeModel(assets.GetModel(ModelId::Grenade)), heldLight(MakeVector3(1, 1, 1)),
+	      flashlightFront(MakeVector3(1, 0, 0)) {}
 
-		spades::MemoryStream stream(reinterpret_cast<const char *>(vxl), size);
-		Handle<GameMap> map{GameMap::Load(&stream), false};
-		TintGreyMap(*map);
-		const IntVector3 fogColor = IntVector3::Make(128, 232, 255);
-		surface.reset(new SurfaceMap(*map, fogColor));
+	Game::~Game() { ReplaceWorld(nullptr); }
+
+	void Game::ReplaceWorld(std::unique_ptr<World> newWorld) {
+		if (world)
+			world->SetListener(nullptr);
+		// all of these look at the old map
+		mapScreen.SetOpen(false);
+		hud.reset();
+		effects.reset();
+		worldView.reset();
+		surface.reset();
+		world = std::move(newWorld);
+		watched = -1;
+		if (!world)
+			return;
+
+		const Handle<GameMap> &map = world->GetMap();
+		surface.reset(new SurfaceMap(*map, world->GetFogColor()));
 		surface->SetSunlight(settings.sunlight);
 		worldView.reset(new WorldView(*map, *surface));
 		effects.reset(new Effects(*map, *surface));
 		hud.reset(new Hud(*surface));
-		viewWeapon.reset(new ViewWeapon(assets, audio));
-		grenadeModel.reset(new Model(assets.GetModel(ModelId::Grenade)));
-
-		world->SetMap(map);
-		world->SetFogColor(fogColor);
-		world->GetTeam(0).color = IntVector3::Make(0, 0, 255);
-		world->GetTeam(1).color = IntVector3::Make(0, 255, 0);
-		world->GetPlayerPersistent(0).name = "PS2";
+		shownDistance = 0;
 		world->SetListener(this);
-
-		Spawn();
 	}
 
-	Game::~Game() { world->SetListener(nullptr); }
-
-	Player &Game::GetPlayer() { return world->GetLocalPlayer().value(); }
-
-	void Game::Spawn() {
-		const Handle<GameMap> &map = world->GetMap();
-
-		// highest ground at the spawn column (z grows downwards)
-		int ground = 0;
-		while (ground < 62 && !map->IsSolid((int)SpawnX, (int)SpawnY, ground))
-			ground++;
-
-		static const WeaponType guns[Settings::NumGuns] = {RIFLE_WEAPON, SMG_WEAPON,
-		                                                   SHOTGUN_WEAPON};
-		settings.gun = settings.nextGun;
-		const WeaponType weaponType = guns[settings.gun];
-		std::unique_ptr<Player> player(
-		  new Player(*world, 0, weaponType, 0, MakeVector3(SpawnX, SpawnY, ground - 2.4f),
-		             world->GetTeam(0).color));
-		world->SetPlayer(0, std::move(player));
-		world->SetLocalPlayerIndex(0);
-
-		yaw = SpawnYaw;
-		pitch = 0.15f;
-		GetPlayer().SetOrientation(
-		  MakeVector3(cosf(yaw) * cosf(pitch), sinf(yaw) * cosf(pitch), sinf(pitch)));
-		GetPlayer().SetTool(Player::ToolWeapon);
-		SelectColor(paletteIndex);
-
+	void Game::PlayerAppeared() {
+		Player &player = GetPlayer();
+		const Vector3 front = player.GetFront();
+		yaw = atan2f(front.y, front.x);
+		pitch = asinf(std::max(-1.f, std::min(front.z, 1.f)));
 		controls.Reset();
-		viewWeapon->Reset(GetPlayer());
-		flashlightFront = GetPlayer().GetFront();
+		watched = -1;
+		wantsReload = false;
+		if (player.IsSpectator())
+			return;
+		SelectColor(paletteIndex);
+		viewWeapon->Reset(player);
+		flashlightFront = front;
 		hud->Clear();
 		fireVibration = muzzleFlash = deadTime = 0.f;
-		fallDamage = blastDamage = 0;
 	}
 
 #pragma mark - Controls
@@ -122,9 +105,18 @@ namespace ps2 {
 		paletteIndex = index & 63;
 		hudState.paletteIndex = paletteIndex;
 		GetPlayer().SetHeldBlockColor(Hud::PaletteColor(paletteIndex));
+		ColorSelected();
 	}
 
-	void Game::SelectTool(int step) {
+	void Game::SelectTool(Player::ToolType tool) {
+		Player &player = GetPlayer();
+		if (tool == player.GetTool() || !player.IsToolSelectable(tool))
+			return;
+		player.SetTool(tool);
+		ToolSelected();
+	}
+
+	void Game::SelectNextTool(int step) {
 		Player &player = GetPlayer();
 		int tool = player.GetTool();
 		for (int i = 0; i < 4; i++) {
@@ -132,7 +124,7 @@ namespace ps2 {
 			if (player.IsToolSelectable(static_cast<Player::ToolType>(tool)))
 				break;
 		}
-		player.SetTool(static_cast<Player::ToolType>(tool));
+		SelectTool(static_cast<Player::ToolType>(tool));
 	}
 
 	void Game::ChooseColor(float dt, const PadState &pad, uint32_t pressed) {
@@ -158,14 +150,12 @@ namespace ps2 {
 			row += pad.ry > 0.f ? 1 : -1;
 		SelectColor(((row & 7) << 3) | (column & 7));
 	}
-
 	bool Game::CanUseToolNow() {
 		Player &player = GetPlayer();
 		// not while or right after sprinting, nor while switching tools
 		return player.IsAlive() && viewWeapon->GetSprintState() <= 0.f &&
 		       !player.GetInput().sprint && !viewWeapon->IsChangingTool(player);
 	}
-
 	void Game::HandleInput(float dt, const PadState &pad, uint32_t pressed) {
 		Player &player = GetPlayer();
 		const uint32_t held = pad.buttons;
@@ -179,10 +169,8 @@ namespace ps2 {
 		}
 		const Controls::Turn turn = controls.Look(look, viewWeapon->GetZoom(player), dt);
 		yaw += turn.yaw;
-		pitch += turn.pitch;
-		pitch = std::max(-MaxPitch, std::min(pitch, MaxPitch));
-		player.SetOrientation(
-		  MakeVector3(cosf(yaw) * cosf(pitch), sinf(yaw) * cosf(pitch), sinf(pitch)));
+		pitch = std::max(-MaxPitch, std::min(pitch + turn.pitch, MaxPitch));
+		player.SetOrientation(Direction(yaw, pitch));
 
 		if (pressed & ButtonLeft)
 			settings.ChangeSmallMap(1);
@@ -193,15 +181,16 @@ namespace ps2 {
 		}
 
 		if (pressed & ButtonR1)
-			SelectTool(1);
+			SelectNextTool(1);
 		if (pressed & ButtonL1)
-			SelectTool(3);
+			SelectNextTool(3);
 		if (pressed & ButtonTriangle)
-			player.SetTool(player.GetTool() == Player::ToolSpade ? Player::ToolBlock
-			                                                     : Player::ToolSpade);
+			SelectTool(player.GetTool() == Player::ToolSpade ? Player::ToolBlock
+			                                                 : Player::ToolSpade);
+		Weapon &gun = player.GetWeapon();
 		if (pressed & ButtonSquare) {
 			if (player.GetTool() == Player::ToolWeapon) {
-				player.Reload();
+				wantsReload = true;
 			} else if (player.GetTool() == Player::ToolBlock) {
 				const Handle<GameMap> &map = world->GetMap();
 				auto hit = map->CastRay2(player.GetEye(), player.GetFront(), 128);
@@ -211,6 +200,7 @@ namespace ps2 {
 					player.SetHeldBlockColor(
 					  IntVector3::Make(c & 0xff, (c >> 8) & 0xff, (c >> 16) & 0xff));
 					hudState.paletteIndex = -1;
+					ColorSelected();
 				}
 			}
 		}
@@ -226,24 +216,37 @@ namespace ps2 {
 			weapon = WeaponInput();
 		if (player.GetTool() == Player::ToolWeapon) {
 			// all but the shotgun have to finish reloading first
-			if (player.IsAwaitingReloadCompletion() && !player.GetWeapon().IsReloadSlow())
+			if (player.IsAwaitingReloadCompletion() && !gun.IsReloadSlow())
 				weapon = WeaponInput();
-			if (player.GetWeapon().GetAmmo() == 0) {
+			if (gun.GetAmmo() == 0) {
 				if (weapon.primary && (pressed & ButtonR2)) {
 					PlayerDryFiredWeapon(player);
-					player.Reload();
+					wantsReload = true;
 				}
 				weapon.primary = false;
 			}
 		}
+		wantsReload = wantsReload && player.GetTool() == Player::ToolWeapon &&
+		              gun.GetAmmo() < gun.GetClipSize() && gun.GetStock() > 0 &&
+		              !gun.IsReloading() && !player.IsAwaitingReloadCompletion();
+		// a server might cancel a reload if aiming ends after it
+		if (wantsReload)
+			weapon = WeaponInput();
 
 		player.SetInput(input);
 		player.SetWeaponInput(weapon);
+		InputChanged();
+		if (wantsReload) {
+			player.Reload();
+			ReloadStarted();
+			wantsReload = false;
+		}
 
 		// is the selected tool no longer usable (out of grenades)?
 		if (!player.IsToolSelectable(player.GetTool())) {
 			player.SetWeaponInput(WeaponInput());
-			SelectTool(3);
+			InputChanged();
+			SelectNextTool(3);
 		}
 
 		// say how long the line of blocks is going to be
@@ -263,75 +266,151 @@ namespace ps2 {
 		}
 	}
 
+	Player *Game::GetWatchedPlayer() {
+		if (IsAlive())
+			return GetLocalPlayer();
+		if (watched >= 0) {
+			auto p = world->GetPlayer(static_cast<unsigned int>(watched));
+			if (p && !p->IsSpectator())
+				return &*p;
+			watched = -1;
+		}
+		return IsPlaying() ? GetLocalPlayer() : nullptr;
+	}
+
+	void Game::WatchNext(int step) {
+		const int n = static_cast<int>(world->GetNumPlayerSlots());
+		Player *const local = GetLocalPlayer();
+		int i = watched < 0 ? (step > 0 ? -1 : n) : watched;
+		for (int count = 0; count < n; count++) {
+			i = (i + step + n) % n;
+			auto p = world->GetPlayer(static_cast<unsigned int>(i));
+			// players may only watch their own team
+			if (p && !p->IsSpectator() && p->IsAlive() && &*p != local &&
+			    (!IsPlaying() || p->GetTeamId() == local->GetTeamId())) {
+				watched = i;
+				return;
+			}
+		}
+		watched = -1;
+	}
+
+	/** As in `Client::UpdateLocalSpectator`, but it goes through walls. */
+	void Game::MoveCamera(float dt, const PadState &pad) {
+		const Controls::Turn turn = controls.Look(pad, 1.f, dt);
+		yaw += turn.yaw;
+		pitch = std::max(-MaxPitch, std::min(pitch + turn.pitch, MaxPitch));
+		if (GetWatchedPlayer())
+			return;
+
+		freeVelocity *= powf(.3f, dt);
+		const Vector3 front = Direction(yaw, pitch), up = MakeVector3(0, 0, -1),
+		              right = MakeVector3(-sinf(yaw), cosf(yaw), 0.f);
+		const float speed = ((pad.buttons & (ButtonL3 | ButtonR2)) ? 60.f : 20.f) * dt;
+		const float dead = 0.2f;
+		if (fabsf(pad.ly) > dead)
+			freeVelocity -= front * (pad.ly * speed);
+		if (fabsf(pad.lx) > dead)
+			freeVelocity += right * (pad.lx * speed);
+		if (pad.buttons & ButtonCross)
+			freeVelocity += up * speed;
+		if (pad.buttons & ButtonCircle)
+			freeVelocity -= up * speed;
+		freePosition += freeVelocity * dt;
+		freePosition.x = std::max(0.f, std::min(freePosition.x, 511.9f));
+		freePosition.y = std::max(0.f, std::min(freePosition.y, 511.9f));
+		freePosition.z = std::max(-20.f, std::min(freePosition.z, 62.f));
+	}
+
 	void Game::Update(float dt, const PadState &pad) {
 		const uint32_t pressed = pad.buttons & ~previousButtons;
 		previousButtons = pad.buttons;
+		const MenuInput::Buttons buttons = menuInput.Update(dt, pad);
 		hudState.padConnected = pad.connected;
+		if (!world) {
+			UpdateWithoutWorld(dt);
+			return;
+		}
 
-		const uint32_t repeated = controls.Repeat(pad, pressed, dt);
-
-		if (pressed & ButtonSelect)
-			hudState.showHelp = !hudState.showHelp;
 		// The world goes on behind these screens. The button that closes one is not
 		// for the player either.
-		const bool busy = menu.IsOpen() || mapScreen.IsOpen();
-		if (menu.Update(dt, pressed, repeated, settings) == Menu::Action::Respawn)
-			Spawn();
-		if (menu.IsOpen()) {
+		bool busy = menu.IsOpen() || mapScreen.IsOpen();
+		if (UpdateScreens(dt, buttons)) {
+			busy = true;
 			hudState.showHelp = false;
 			mapScreen.SetOpen(false);
-		} else if (mapScreen.IsOpen()) {
-			if (pressed & (ButtonLeft | ButtonRight))
-				settings.ChangeSmallMap((pressed & ButtonRight) ? 1 : -1);
-			if (pressed & (ButtonUp | ButtonCircle))
-				mapScreen.SetOpen(false);
-		} else if (!busy && (pressed & ButtonUp)) {
-			mapScreen.SetOpen(true);
-		}
-
-		if (GetPlayer().IsAlive()) {
-			if (busy || menu.IsOpen() || mapScreen.IsOpen())
-				HandleInput(dt, PadState(), 0);
-			else
-				HandleInput(dt, pad, pressed);
+			menu.SetOpen(false);
 		} else {
-			if (!busy && !menu.IsOpen() && !mapScreen.IsOpen() &&
-			    (pressed & (ButtonLeft | ButtonRight)))
-				settings.ChooseGun((pressed & ButtonRight) ? 1 : -1);
+			if (pressed & ButtonSelect) {
+				if (hudState.showHelp)
+					hudState.showHelp = false;
+				else if (!busy)
+					SelectPressed();
+			}
+			const Menu::Action action = menu.Update(dt, buttons, settings);
+			if (action != Menu::Action::None)
+				HandleMenu(action);
+			// one of these may have ended everything
+			if (!world)
+				return;
+			if (menu.IsOpen()) {
+				hudState.showHelp = false;
+				mapScreen.SetOpen(false);
+			} else if (mapScreen.IsOpen()) {
+				if (pressed & (ButtonLeft | ButtonRight))
+					settings.ChangeSmallMap((pressed & ButtonRight) ? 1 : -1);
+				if (pressed & (ButtonUp | ButtonCircle))
+					mapScreen.SetOpen(false);
+			} else if (!busy && (pressed & ButtonUp)) {
+				mapScreen.SetOpen(true);
+			}
+			busy = busy || menu.IsOpen() || mapScreen.IsOpen();
+		}
+
+		if (IsAlive()) {
+			HandleInput(dt, busy ? PadState() : pad, busy ? 0 : pressed);
+		} else {
+			MoveCamera(dt, busy ? PadState() : pad);
 			deadTime += dt;
-			if (deadTime > RespawnTime)
-				Spawn();
+			if (!busy)
+				HandleWaiting(pressed);
 		}
 
-		Player &player = GetPlayer();
-		const Vector3 front = player.GetFront();
-		fallSpeed = (player.GetVelocity().z + dt) / (1.f + dt);
-
-		world->Advance(dt);
-
-		// recoil turns the player
-		const Vector3 newFront = player.GetFront();
-		if (newFront.x != front.x || newFront.y != front.y || newFront.z != front.z) {
-			yaw = atan2f(newFront.y, newFront.x);
-			pitch = asinf(std::max(-1.f, std::min(newFront.z, 1.f)));
-			pitch = std::max(-MaxPitch, std::min(pitch, MaxPitch));
+		Vector3 front = MakeVector3(1, 0, 0);
+		if (IsAlive())
+			front = GetPlayer().GetFront();
+		StepWorld(dt);
+		// a server can end a match, too
+		if (!world)
+			return;
+		if (IsAlive()) {
+			// recoil turns the player
+			const Vector3 newFront = GetPlayer().GetFront();
+			if (newFront.x != front.x || newFront.y != front.y || newFront.z != front.z) {
+				yaw = atan2f(newFront.y, newFront.x);
+				pitch = asinf(std::max(-1.f, std::min(newFront.z, 1.f)));
+				pitch = std::max(-MaxPitch, std::min(pitch, MaxPitch));
+			}
 		}
 
-		// a shotgun reload that was cut short by a shot is over as well
-		Weapon &weapon = player.GetWeapon();
-		if (player.IsAwaitingReloadCompletion() && !weapon.IsReloading())
-			player.ReloadDone(weapon.GetAmmo(), weapon.GetStock());
-
-		if (fallDamage > 0)
-			Hurt(fallDamage, KillTypeFall, MakeVector3(0, 0, 0));
-		if (blastDamage > 0)
-			Hurt(blastDamage, KillTypeGrenade, blastPosition);
-		fallDamage = blastDamage = 0;
-
-		viewWeapon->Update(dt, player);
+		bodies.Update(dt, *world);
 		effects->Update(dt);
 		surface->Update();
 		hud->Update(dt);
+		fogWait = std::max(fogWait - dt, 0.f);
+		fireVibration = std::max(fireVibration - dt * 10.f, 0.f);
+		muzzleFlash = std::max(muzzleFlash - dt, 0.f);
+		if (!IsAlive()) {
+			const Camera cam = GetCamera();
+			const Vector3 eye = MakeVector3(cam.x, cam.y, cam.z);
+			if (settings.lensFlare)
+				lensFlare.Update(dt, eye, surface->HighestZ(), *effects);
+			audio.SetListener(eye, MakeVector3(-sinf(yaw), cosf(yaw), 0.f));
+			return;
+		}
+
+		Player &player = GetPlayer();
+		viewWeapon->Update(dt, player);
 		if (settings.lensFlare)
 			lensFlare.Update(dt, player.GetEye(), surface->HighestZ(), *effects);
 		// as in ClientPlayer::Update
@@ -343,130 +422,38 @@ namespace ps2 {
 		                   (player.GetFront() - flashlightFront) * (1.f - expf(-13.8f * dt)))
 		                    .Normalize();
 		heldLight += (surface->LightAt(player.GetEye()) - heldLight) * std::min(dt * 8.f, 1.f);
-		fireVibration = std::max(fireVibration - dt * 10.f, 0.f);
-		muzzleFlash = std::max(muzzleFlash - dt, 0.f);
 		audio.SetListener(player.GetEye(), player.GetRight());
 	}
 
-#pragma mark - What a server does
-
-	void Game::Hurt(int damage, KillType type, Vector3 source) {
-		Player &player = GetPlayer();
-		if (!player.IsAlive())
-			return;
-		const int health = player.GetHealth() - damage;
-		audio.PlayLocal(static_cast<SoundId>(static_cast<int>(SoundId::FleshLocal1) +
-		                                     SampleRandomInt(0, 3)));
-		player.SetHP(std::max(health, 0), type == KillTypeFall ? HurtTypeFall : HurtTypeWeapon,
-		             source);
-		if (health <= 0) {
-			player.KilledBy(type, player, static_cast<int>(RespawnTime));
-			deadTime = 0.f;
-		}
-	}
+#pragma mark - Sounds and effects
 
 	uint32_t Game::GetBlockColor(IntVector3 b) {
 		return world->GetMap()->GetColorWrapped(b.x, b.y, b.z) & 0xffffff;
 	}
 
-	void Game::LocalPlayerBlockAction(IntVector3 pos, BlockActionType type) {
-		Player &player = GetPlayer();
-		const Handle<GameMap> &map = world->GetMap();
-		std::vector<IntVector3> cells;
-
-		switch (type) {
-			case BlockActionCreate: {
-				const bool replace = map->IsSolidWrapped(pos.x, pos.y, pos.z);
-				world->CreateBlock(pos, player.GetBlockColor());
-				if (!replace)
-					player.UsedBlocks(1);
-				audio.Play(SoundId::Build, player.GetEye() + player.GetFront());
-				return;
-			}
-			case BlockActionTool:
-				cells.push_back(pos);
-				if (player.GetTool() == Player::ToolSpade)
-					player.GotBlock();
-				break;
-			case BlockActionDig:
-				for (int z = -1; z <= 1; z++)
-					cells.push_back(IntVector3::Make(pos.x, pos.y, pos.z + z));
-				break;
-			default: return;
-		}
-
-		audio.Play(SoundId::BlockDestroy, MakeVector3(pos) + .5f);
-		for (const IntVector3 &c : cells)
-			if (c.z >= 0 && c.z <= 61 && map->IsSolidWrapped(c.x, c.y, c.z))
-				effects->BlockDestroyFragments(c, GetBlockColor(c));
-		world->DestroyBlock(cells);
+	void Game::Fragments(IntVector3 b) {
+		if (b.z >= 0 && b.z <= 61 && world->GetMap()->IsSolidWrapped(b.x, b.y, b.z))
+			effects->BlockDestroyFragments(b, GetBlockColor(b));
 	}
-
-	void Game::LocalPlayerCreatedLineBlock(IntVector3 from, IntVector3 to) {
-		Player &player = GetPlayer();
-		std::vector<IntVector3> cells = world->CubeLine(from, to, 50);
-		for (const IntVector3 &c : cells)
-			if (!world->GetMap()->IsSolid(c.x, c.y, c.z))
-				world->CreateBlock(c, player.GetBlockColor());
-		player.UsedBlocks(static_cast<int>(cells.size()));
-		audio.Play(SoundId::Build, player.GetEye() + player.GetFront());
-	}
-
-	void Game::LocalPlayerBuildError(spades::client::BuildFailureReason reason) {
-		hud->ShowAlert(reason == spades::client::BuildFailureReason::InsufficientBlocks
-		                 ? "Insufficient blocks."
-		                 : "You cannot place a block there.",
-		               Hud::AlertType::Error);
-		audio.PlayLocal(SoundId::DryFire);
-	}
-
-	void Game::GrenadeExploded(const Grenade &grenade) {
-		const Vector3 p = grenade.GetPosition();
-		if (p.z > 63.f) {
-			effects->Splash(MakeVector3(p.x, p.y, 62.9f));
-			audio.Play(SoundId::GrenadeWaterExplode, p, Volume(10.f));
-		} else {
-			effects->Explosion(p);
-			audio.Play(SampleRandomInt(0, 1) ? SoundId::GrenadeExplode1 : SoundId::GrenadeExplode2,
-			           p, Volume(30.f, 5.f));
-			audio.Play(SoundId::GrenadeExplodeFar, p, Volume(6.f, 40.f));
-			audio.Play(SoundId::GrenadeDebris, p, Volume(5.f, 3.f));
-
-			const Handle<GameMap> &map = world->GetMap();
-			const IntVector3 center = p.Floor();
-			std::vector<IntVector3> cells;
-			for (int x = -1; x <= 1; x++)
-				for (int y = -1; y <= 1; y++)
-					for (int z = -1; z <= 1; z++) {
-						const IntVector3 c =
-						  IntVector3::Make(center.x + x, center.y + y, center.z + z);
-						cells.push_back(c);
-						if (c.z >= 0 && c.z <= 61 && map->IsSolidWrapped(c.x, c.y, c.z) &&
-						    SampleRandomInt(0, 2) == 0)
-							effects->BlockDestroyFragments(c, GetBlockColor(c));
-					}
-			world->DestroyBlock(cells);
-		}
-
-		// the 0.75 server's rule
-		Player &player = GetPlayer();
-		const Vector3 d = player.GetPosition() - p;
-		if (fabsf(d.x) < 16.f && fabsf(d.y) < 16.f && fabsf(d.z) < 16.f &&
-		    effects->IsVisible(p, player.GetEye())) {
-			const float squared = d.GetPoweredLength();
-			const int damage = squared < 41.f ? 100 : static_cast<int>(4096.f / squared);
-			if (damage > blastDamage) {
-				blastDamage = damage;
-				blastPosition = p;
-			}
-		}
-	}
-
-#pragma mark - Sounds and effects
 
 	void Game::PlayRandom(SoundId first, int count, Vector3 position, SoundParam param) {
 		audio.Play(static_cast<SoundId>(static_cast<int>(first) + SampleRandomInt(0, count - 1)),
 		           position, param);
+	}
+
+	void Game::PlayTool(Player &p, SoundId id, float x, float volume) {
+		if (IsLocal(p))
+			audio.PlayLocal(id, x, Volume(volume));
+		else
+			audio.Play(id, p.GetEye() + p.GetFront() * 0.5f + p.GetRight() * 0.3f, Volume(volume));
+	}
+
+	bool Game::IsUnderRoof(Vector3 position) {
+		const Handle<GameMap> &map = world->GetMap();
+		for (int z = static_cast<int>(position.z) - 1; z >= 0; z--)
+			if (map->IsSolidWrapped((int)position.x, (int)position.y, z))
+				return true;
+		return false;
 	}
 
 	void Game::PlayerMadeFootstep(Player &p) {
@@ -475,7 +462,7 @@ namespace ps2 {
 			return;
 		}
 		PlayRandom(SoundId::Footstep1, 8, p.GetOrigin());
-		const float sprint = viewWeapon->GetSprintState();
+		const float sprint = IsLocal(p) ? viewWeapon->GetSprintState() : bodies.GetSprintState(p);
 		if (sprint > 0.5f)
 			PlayRandom(SoundId::Run1, 12, p.GetOrigin(), Volume(sprint));
 	}
@@ -489,54 +476,98 @@ namespace ps2 {
 		           : p.GetWade() ? SoundId::WaterLand
 		                         : SoundId::Land,
 		           p.GetOrigin());
-		if (hurt) {
-			const float excess = fallSpeed - FALL_DAMAGE_VELOCITY;
-			fallDamage = static_cast<int>(excess * excess * FALL_DAMAGE_SCALAR);
+	}
+
+	void Game::PlayerFiredWeapon(Player &p) {
+		if (IsLocal(p)) {
+			fireVibration = 1.f;
+			muzzleFlash = 0.05f;
+			// a shot sounds different under a roof
+			viewWeapon->WeaponFired(p, !IsUnderRoof(p.GetEye()));
+			return;
+		}
+		// `ThirdPerson.as` of each gun
+		bodies.WeaponFired(p);
+		const Vector3 muzzle = bodies.GetMuzzle(p);
+		const SoundParam param = Volume(20.f);
+		switch (p.GetWeaponType()) {
+			case RIFLE_WEAPON: audio.Play(SoundId::RifleFire, muzzle, param); break;
+			case SMG_WEAPON: PlayRandom(SoundId::SmgFire1, 4, muzzle, param); break;
+			case SHOTGUN_WEAPON: audio.Play(SoundId::ShotgunFire, muzzle, param); break;
 		}
 	}
 
-	void Game::PlayerFiredWeapon(Player &player) {
-		fireVibration = 1.f;
-		muzzleFlash = 0.05f;
-		// a shot sounds different under a roof
-		const Vector3 eye = player.GetEye();
-		bool outdoors = true;
-		const Handle<GameMap> &map = world->GetMap();
-		for (int z = static_cast<int>(eye.z) - 1; z >= 0 && outdoors; z--)
-			outdoors = !map->IsSolidWrapped((int)eye.x, (int)eye.y, z);
-		viewWeapon->WeaponFired(player, outdoors);
-	}
+	void Game::PlayerDryFiredWeapon(Player &p) { PlayTool(p, SoundId::DryFire, .4f); }
 
-	void Game::PlayerDryFiredWeapon(Player &) { audio.PlayLocal(SoundId::DryFire, .4f); }
-	void Game::PlayerReloadingWeapon(Player &p) { viewWeapon->ReloadingWeapon(p); }
-
-	void Game::PlayerReloadedWeapon(Player &player) {
-		viewWeapon->ReloadedWeapon(player);
-		// Online, the server counts the ammunition. The shotgun has counted its shells already.
-		Weapon &weapon = player.GetWeapon();
-		int ammo = weapon.GetAmmo(), stock = weapon.GetStock();
-		if (!weapon.IsReloadSlow()) {
-			const int added = std::min(weapon.GetClipSize() - ammo, stock);
-			ammo += added;
-			stock -= added;
+	void Game::PlayerReloadingWeapon(Player &p) {
+		if (IsLocal(p)) {
+			viewWeapon->ReloadingWeapon(p);
+			return;
 		}
-		player.ReloadDone(ammo, stock);
+		PlayTool(p,
+		         p.GetWeaponType() == RIFLE_WEAPON ? SoundId::RifleReload
+		         : p.GetWeaponType() == SMG_WEAPON ? SoundId::SmgReload
+		                                           : SoundId::ShotgunReload,
+		         0.f, 0.2f);
 	}
 
-	void Game::PlayerThrewGrenade(Player &, stmp::optional<const Grenade &>) {
-		audio.PlayLocal(SoundId::GrenadeThrow, .4f);
+	void Game::PlayerReloadedWeapon(Player &p) {
+		if (IsLocal(p))
+			viewWeapon->ReloadedWeapon(p);
+		else if (p.GetWeaponType() == SHOTGUN_WEAPON)
+			PlayTool(p, SoundId::ShotgunCock, 0.f, 0.2f);
 	}
-	void Game::PlayerMissedSpade(Player &) { audio.PlayLocal(SoundId::SpadeMiss, .2f); }
 
-	void Game::PlayerHitBlockWithSpade(Player &, Vector3 hitPos, IntVector3 block,
+	void Game::PlayerChangedTool(Player &p) {
+		// the local player hears this from `ViewWeapon`
+		if (!IsLocal(p))
+			PlayTool(p, SoundId::SwitchTool, 0.f);
+	}
+
+	void Game::PlayerThrewGrenade(Player &p, stmp::optional<const Grenade &>) {
+		PlayTool(p, SoundId::GrenadeThrow, .4f);
+	}
+	void Game::PlayerMissedSpade(Player &p) { PlayTool(p, SoundId::SpadeMiss, .2f); }
+
+	void Game::PlayerHitBlockWithSpade(Player &p, Vector3 hitPos, IntVector3 block,
 	                                   IntVector3 normal) {
 		effects->BlockFragments(hitPos + MakeVector3(normal) * .05f, GetBlockColor(block));
-		fireVibration = 1.f;
-		viewWeapon->HitWithSpade();
-		audio.PlayLocal(SoundId::SpadeHitBlock, .1f);
+		if (IsLocal(p)) {
+			fireVibration = 1.f;
+			viewWeapon->HitWithSpade();
+		}
+		PlayTool(p, SoundId::SpadeHitBlock, .1f);
 	}
 
-	void Game::PlayerRestocked(Player &) { audio.PlayLocal(SoundId::RestockLocal, .4f); }
+	void Game::PlayerRestocked(Player &p) {
+		if (IsLocal(p))
+			audio.PlayLocal(SoundId::RestockLocal, .4f);
+	}
+
+	void Game::PlayerKilledPlayer(Player &, Player &victim, KillType type) {
+		if (IsLocal(victim)) {
+			// now the camera looks down on them
+			pitch = Pi / 6.f;
+			deadTime = 0.f;
+			watched = -1;
+			menu.SetOpen(false);
+		} else if (type == KillTypeWeapon || type == KillTypeHeadshot) {
+			PlayRandom(SoundId::Flesh1, 3, victim.GetEye(), Volume(4.f));
+		}
+		if (type == KillTypeGrenade || type == KillTypeHeadshot || type == KillTypeMelee ||
+		    type == KillTypeWeapon)
+			effects->Blood(victim.GetEye());
+	}
+
+	void Game::AddBulletTracer(Player &p, Vector3, Vector3 end) {
+		const float speed = p.GetWeaponType() == RIFLE_WEAPON ? 700.f
+		                    : p.GetWeaponType() == SMG_WEAPON ? 360.f
+		                                                      : 500.f;
+		if (IsLocal(p))
+			effects->Tracer(viewWeapon->GetMuzzlePosition(), end, speed * 2.f);
+		else
+			effects->Tracer(bodies.GetMuzzle(p), end, speed);
+	}
 
 	void Game::BulletHitBlock(Vector3 hitPos, IntVector3 block, IntVector3 normal) {
 		const Vector3 position = hitPos + MakeVector3(normal) * .05f;
@@ -548,6 +579,19 @@ namespace ps2 {
 			audio.Play(SoundId::ImpactBlock, position, Volume(2.f));
 			PlayRandom(SoundId::Ricochet1, 4, position, Volume(2.f));
 		}
+	}
+	void Game::GrenadeExploded(const Grenade &grenade) {
+		const Vector3 p = grenade.GetPosition();
+		if (p.z > 63.f) {
+			effects->Splash(MakeVector3(p.x, p.y, 62.9f));
+			audio.Play(SoundId::GrenadeWaterExplode, p, Volume(10.f));
+			return;
+		}
+		effects->Explosion(p);
+		audio.Play(SampleRandomInt(0, 1) ? SoundId::GrenadeExplode1 : SoundId::GrenadeExplode2, p,
+		           Volume(30.f, 5.f));
+		audio.Play(SoundId::GrenadeExplodeFar, p, Volume(6.f, 40.f));
+		audio.Play(SoundId::GrenadeDebris, p, Volume(5.f, 3.f));
 	}
 
 	void Game::GrenadeBounced(const Grenade &g) {
@@ -570,11 +614,45 @@ namespace ps2 {
 		hud->AddHurt(sourceGiven ? source - GetPlayer().GetEye() : MakeVector3(0, 0, 0));
 	}
 
+	void Game::LocalPlayerBuildError(spades::client::BuildFailureReason reason) {
+		hud->ShowAlert(reason == spades::client::BuildFailureReason::InsufficientBlocks
+		                 ? "Insufficient blocks."
+		                 : "You cannot place a block there.",
+		               Hud::AlertType::Error);
+		audio.PlayLocal(SoundId::DryFire);
+	}
+
 #pragma mark - Drawing
 
+	Camera Game::LookFrom(Vector3 position, float yaw, float pitch, float zoom) const {
+		return Camera::Look(
+		  position, Direction(yaw, std::max(-1.55f, std::min(pitch, 1.55f))),
+		  tanf(Settings::Fields[settings.field] * (Pi / 360.f)) / zoom,
+		  settings.IsWide() ? 16.f / 9.f : 4.f / 3.f);
+	}
+
 	Camera Game::GetCamera() {
-		Player &player = GetPlayer();
-		const float twoPi = static_cast<float>(M_PI) * 2.f;
+		Player *const shown = GetWatchedPlayer();
+		const float blast = std::min(effects->GetVibration() * 10.f, 1.f);
+		if (!shown)
+			return LookFrom(freePosition, yaw, pitch, 1.f);
+		if (!IsAlive()) {
+			// around somebody else, or the player's own body
+			Vector3 center = shown->GetEye();
+			if (!shown->IsAlive())
+				center = shown->GetOrigin();
+			const Vector3 back = Direction(yaw, pitch) * -1.f;
+			float distance = 5.f;
+			if (IsLocal(*shown))
+				distance -= 3.f * expf(-deadTime);
+			auto wall = world->GetMap()->CastRay2(center, back, 16);
+			if (wall.hit && !wall.startSolid)
+				distance =
+				  std::max(std::min(distance, (wall.hitPos - center).GetLength() - 0.3f), 0.1f);
+			return LookFrom(center + back * distance, yaw, pitch, 1.f);
+		}
+
+		Player &player = *shown;
 		float shownYaw = yaw, shownPitch = pitch, zoom = viewWeapon->GetZoom(player);
 
 		float vibration = fireVibration * fireVibration;
@@ -582,33 +660,24 @@ namespace ps2 {
 			vibration *= 0.4f;
 		zoom *= 1.f + SampleRandomFloat() * 0.04f * vibration;
 		shownPitch += vibration * (1.f - vibration) * 0.01f;
-		shownYaw += sinf(vibration * twoPi) * 0.001f;
+		shownYaw += sinf(vibration * Pi * 2.f) * 0.001f;
 
 		// sprint bob
 		const float sprint = spades::SmoothStep(viewWeapon->GetSprintState());
-		const float step = player.GetWalkAnimationProgress() * twoPi;
+		const float step = player.GetWalkAnimationProgress() * Pi * 2.f;
 		shownYaw += sinf(step) * 0.01f * sprint;
 		const float bob = cosf(step);
 		shownPitch -= bob * bob * 0.01f * sprint;
 
 		// explosions
-		const float blast = std::min(effects->GetVibration() * 10.f, 1.f);
 		shownYaw += (SampleRandomFloat() - SampleRandomFloat()) * 0.03f * blast;
 		shownPitch += (SampleRandomFloat() - SampleRandomFloat()) * 0.03f * blast;
-		shownPitch = std::max(-1.55f, std::min(shownPitch, 1.55f));
-
-		return Camera::Look(player.GetEye(),
-		                    MakeVector3(cosf(shownYaw) * cosf(shownPitch),
-		                                sinf(shownYaw) * cosf(shownPitch), sinf(shownPitch)),
-		                    tanf(Settings::Fields[settings.field] * (static_cast<float>(M_PI) / 360.f)) /
-		                      zoom,
-		                    settings.IsWide() ? 16.f / 9.f : 4.f / 3.f);
+		return LookFrom(player.GetEye(), shownYaw, shownPitch, zoom);
 	}
 
 	void Game::AddBlockCursor(ModelRenderer &renderer) {
 		Player &player = GetPlayer();
-		if (player.GetTool() != Player::ToolBlock || !player.IsAlive() ||
-		    !player.IsReadyToUseTool())
+		if (player.GetTool() != Player::ToolBlock || !player.IsReadyToUseTool())
 			return;
 
 		std::vector<IntVector3> blocks;
@@ -634,19 +703,17 @@ namespace ps2 {
 						renderer.AddLine(corner(i), corner(i | axis), 2.f, color);
 		}
 	}
-
 	void Game::AddGrenades(ModelRenderer &renderer, const Camera &cam) {
 		for (const auto &g : world->GetAllGrenades()) {
 			const Vector3 position = g->GetPosition();
 			if (position.z > 63.f || cam.ToView(position).z < 0.f)
 				continue;
 			renderer.SetLight(surface->LightAt(position));
-			renderer.Add(*grenadeModel, Matrix4::Translate(position) *
+			renderer.Add(grenadeModel, Matrix4::Translate(position) *
 			                              g->GetOrientation().ToRotationMatrix() *
 			                              Matrix4::Scale(0.03f));
 		}
 	}
-
 	void Game::DrawMuzzleFlash(Gfx &gfx, const Camera &cam) {
 		if (muzzleFlash <= 0.f || GetPlayer().GetTool() != Player::ToolWeapon)
 			return;
@@ -661,7 +728,6 @@ namespace ps2 {
 		gfx.ImageQuad(xy, BallRect.x, BallRect.y, BallRect.w, BallRect.h,
 		              RGBA(128, 96, 48, 0x80), true);
 	}
-
 	void Game::DrawFlashlight(Gfx &gfx, const Camera &cam) {
 		const Vector3 v = cam.ToView(MakeVector3(cam.x, cam.y, cam.z) + flashlightFront);
 		if (v.z < 0.2f)
@@ -672,7 +738,6 @@ namespace ps2 {
 		gfx.Spotlight(x, y, ViewW * 0.5f / cam.tanX, ViewH * 0.5f / cam.tanY,
 		              1.f - expf(flashlightTime * -5.f));
 	}
-
 	void Game::PrepareAtmosphere(const Camera &cam) {
 		const IntVector3 fogColor = world->GetFogColor();
 		const int distance = Settings::Distances[settings.distance];
@@ -680,20 +745,27 @@ namespace ps2 {
 		wanted.sunlight = settings.sunlight;
 		wanted.fog = settings.naturalFog;
 		wanted.water = settings.waves;
-		if (!(wanted == style) || distance != shownDistance) {
+		// a server can change the colour all the time
+		const bool newFog = !(fogColor == shownFog) && fogWait <= 0.f;
+		if (!(wanted == style) || distance != shownDistance || newFog) {
 			surface->SetSunlight(wanted.sunlight);
 			atmosphere.Set(wanted, fogColor, distance);
 			worldView->SetAtmosphere(atmosphere);
 			style = wanted;
 			shownDistance = distance;
+			shownFog = fogColor;
+			fogWait = 0.25f;
 		}
 		atmosphere.SetWater(style, distance, 63.f - cam.z);
 	}
 
 	void Game::Render(Gfx &gfx) {
-		Player &player = GetPlayer();
+		if (!world)
+			return;
+		Player *const local = IsAlive() ? GetLocalPlayer() : nullptr;
 		if (mapScreen.IsOpen()) {
-			mapScreen.Draw(gfx, *surface, *world, player, settings);
+			mapScreen.Draw(gfx, *surface, *world, GetViewpoint(), settings);
+			DrawScreens(gfx);
 			return;
 		}
 		mapScreen.Rest();
@@ -703,20 +775,23 @@ namespace ps2 {
 		worldView->Prepare(cam, shownDistance, style.water ? world->GetTime() : -1.f);
 
 		ModelRenderer renderer(cam, atmosphere);
+		bodies.Draw(renderer, cam, *world, *surface, local ? local->GetId() : -1, shownDistance);
 		effects->DrawSolid(renderer, cam);
+		effects->DrawTrails(renderer);
 		AddGrenades(renderer, cam);
-		AddBlockCursor(renderer);
+		if (local)
+			AddBlockCursor(renderer);
 		gfx.Scene(worldView->GetScene(), renderer.GetTriangles().data(),
 		          static_cast<int>(renderer.GetTriangles().size()));
 		renderer.Clear();
-		if (flashlight && player.IsAlive())
+		if (flashlight && local)
 			DrawFlashlight(gfx, cam);
 		effects->DrawSmoke(gfx, cam, atmosphere);
 
-		if (player.IsAlive()) {
+		if (local) {
 			renderer.SetLight(heldLight);
 			renderer.SetDepth(ModelRenderer::HeldDepth);
-			viewWeapon->Draw(renderer, player, world->GetTime());
+			viewWeapon->Draw(renderer, *local, world->GetTime());
 			DrawMuzzleFlash(gfx, cam);
 			gfx.Triangles(renderer.GetTriangles().data(),
 			              static_cast<int>(renderer.GetTriangles().size()));
@@ -734,9 +809,21 @@ namespace ps2 {
 		hudState.showSpeed = settings.showSpeed;
 		hudState.smallMap = settings.smallMap;
 		hudState.wide = settings.IsWide();
-		hudState.respawnTime = std::max(RespawnTime - deadTime, 0.f);
 		hudState.nextGun = Settings::GunNames[settings.nextGun];
-		hud->Draw(gfx, *world, player, hudState);
+		hud->Draw(gfx, *world, IsPlaying() ? GetLocalPlayer() : nullptr, GetViewpoint(), hudState);
+		DrawScreens(gfx);
 		menu.Draw(gfx, settings);
+	}
+
+	MapViewpoint Game::GetViewpoint() {
+		MapViewpoint v;
+		Player *const local = GetLocalPlayer(), *const shown = GetWatchedPlayer();
+		v.team = local ? local->GetTeamId() : 2;
+		v.position = shown ? shown->GetPosition() : freePosition;
+		v.front = shown && (shown == local || !IsPlaying())
+		            ? shown->GetFront2D()
+		            : MakeVector3(cosf(yaw), sinf(yaw), 0.f);
+		v.color = shown ? shown->GetColor() : IntVector3::Make(200, 200, 200);
+		return v;
 	}
 } // namespace ps2

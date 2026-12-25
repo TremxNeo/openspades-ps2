@@ -15,7 +15,7 @@
 #include <Client/Weapon.h>
 #include <Core/MemoryStream.h>
 
-#include "../src/game.h"
+#include "../src/offline_game.h"
 #include "gfx_host.h"
 
 using namespace ps2;
@@ -65,6 +65,7 @@ namespace {
 		LogAudio audio;
 		HostGfx gfx;
 		std::string out;
+		Settings settings;
 		std::unique_ptr<Game> game;
 
 		Player &P() { return game->GetPlayer(); }
@@ -83,11 +84,11 @@ namespace {
 			Hold(button, 0.05f);
 			Idle(0.05f);
 		}
-		/** The last but one item of the menu. */
+		/** The third item of the menu. */
 		void Respawn() {
 			Tap(ButtonStart);
-			Tap(ButtonUp);
-			Tap(ButtonUp);
+			Tap(ButtonDown);
+			Tap(ButtonDown);
 			Tap(ButtonCross);
 		}
 		void Stick(float rx, float ry, float seconds) {
@@ -138,7 +139,7 @@ int main(int argc, char **argv) {
 			pixels[i] = palette[sheet.data[i]];
 		s.gfx.SetSheet(pixels, SheetSize, SheetSize);
 	}
-	s.game.reset(new Game(vxl.data(), vxl.size(), assets, s.audio));
+	s.game.reset(new OfflineGame(vxl.data(), vxl.size(), s.settings, assets, s.audio));
 
 	// --- moving -----------------------------------------------------------------
 	s.Idle(2.f);
@@ -225,7 +226,7 @@ int main(int argc, char **argv) {
 	s.Save("rifle_aim");
 
 	const spades::Vector3 place = s.P().GetPosition();
-	s.game->GetSettings().ChooseGun(1);
+	s.settings.ChooseGun(1);
 	s.Idle(0.1f);
 	Check(s.P().GetWeaponType() == RIFLE_WEAPON, "the gun stays the same in this life");
 	s.Respawn();
@@ -237,7 +238,7 @@ int main(int argc, char **argv) {
 	Check(s.P().GetWeapon().GetAmmo() <= ammo - 4, "the SMG fires automatically");
 	s.Hold(ButtonL2, 0.6f);
 	s.Save("smg_aim");
-	s.game->GetSettings().ChooseGun(1);
+	s.settings.ChooseGun(1);
 	s.Respawn();
 	s.Idle(1.2f);
 	Check(s.P().GetWeaponType() == SHOTGUN_WEAPON, "and the one after that");
@@ -254,7 +255,7 @@ int main(int argc, char **argv) {
 	      "the shotgun reloads shell by shell");
 	s.Hold(ButtonL2, 0.6f);
 	s.Save("shotgun_aim");
-	s.game->GetSettings().ChooseGun(1);
+	s.settings.ChooseGun(1);
 	s.Respawn();
 	// leave the ground at the start as it is
 	s.P().SetPosition(place);
@@ -407,7 +408,7 @@ int main(int argc, char **argv) {
 	s.Idle(6.f);
 	Check(s.P().IsAlive() && s.P().GetHealth() == 100, "the player comes back");
 	Check(s.P().GetWeaponType() == SHOTGUN_WEAPON, "with the gun chosen in the meantime");
-	s.game->GetSettings().nextGun = 0;
+	s.settings.nextGun = 0;
 	s.Respawn();
 	s.Idle(1.f);
 
@@ -477,10 +478,11 @@ int main(int argc, char **argv) {
 
 	// --- menu and map -------------------------------------------------------------------
 	{
-		Settings &settings = s.game->GetSettings();
+		Settings &settings = s.settings;
 		s.audio.log.clear();
 		s.Tap(ButtonStart);
 		s.Save("menu");
+		s.Tap(ButtonR1);
 		s.Hold(ButtonR2, 0.3f);
 		Check(!s.audio.Has(SoundId::RifleFire), "no shooting while the menu is open");
 		auto select = [&](int steps) {

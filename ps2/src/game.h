@@ -1,13 +1,14 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 //
-// One offline session. The simulation is OpenSpades' own `World`, `Player`,
-// `Weapon`, `Grenade` and `GameMap`; this class is what the server and
-// `client::Client` do around them.
+// What `client::Client` does around the simulation, which is OpenSpades' own
+// `World`, `Player`, `Weapon`, `Grenade` and `GameMap`: controls, camera, sounds,
+// effects and the display. `OfflineGame` and `OnlineGame` know who decides what
+// happens.
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 
 #include <Client/IWorldListener.h>
 #include <Client/World.h>
@@ -15,6 +16,7 @@
 #include "assets.h"
 #include "atmosphere.h"
 #include "audio.h"
+#include "bodies.h"
 #include "camera.h"
 #include "controls.h"
 #include "effects.h"
@@ -25,23 +27,38 @@
 #include "menu.h"
 #include "settings.h"
 #include "surface_map.h"
+#include "ui.h"
 #include "view_weapon.h"
 #include "world_view.h"
 
 namespace ps2 {
 	class Game : public spades::client::IWorldListener {
 	public:
-		Game(const unsigned char *vxl, std::size_t size, const Assets &assets, Audio &audio);
-		~Game();
+		virtual ~Game();
 
-		void Update(float dt, const PadState &pad);
+		/** What only the program around the game can do. */
+		enum class Request { None, Leave, EditName, SaveSettings };
+
+		virtual void Update(float dt, const PadState &pad);
 		void Render(Gfx &gfx);
-		Settings &GetSettings() { return settings; }
-		/** False while the map screen hides the world. */
-		bool IsWorldShown() const { return !mapScreen.IsOpen(); }
+		/** Returns the last request once. */
+		Request TakeRequest() {
+			const Request r = request;
+			request = Request::None;
+			return r;
+		}
+
+		/** False while there is no map, or while the map screen hides the world. */
+		bool IsWorldShown() const { return world && !mapScreen.IsOpen(); }
 		/** Has to follow a change of the video mode. */
-		void RefreshPictures() { hud->RefreshPictures(); }
-		void ShowNotice(const char *text) { hud->ShowAlert(text, Hud::AlertType::Warning, 8.f); }
+		void RefreshPictures() {
+			if (hud)
+				hud->RefreshPictures();
+		}
+		void ShowNotice(const std::string &text, Hud::AlertType type = Hud::AlertType::Warning) {
+			if (hud)
+				hud->ShowAlert(text, type, 6.f);
+		}
 		/** For display only. The times are in milliseconds per frame. */
 		void SetSpeed(int framesPerSecond, float gameTime, float drawTime, int samples) {
 			hudState.framesPerSecond = framesPerSecond;
@@ -50,68 +67,89 @@ namespace ps2 {
 			hudState.samples = samples;
 		}
 
+		bool HasWorld() const { return world != nullptr; }
 		spades::client::World &GetWorld() { return *world; }
-		spades::client::Player &GetPlayer();
+		/** There has to be one. */
+		spades::client::Player &GetPlayer() { return world->GetLocalPlayer().value(); }
 
-	private:
+	protected:
+		Settings &settings;
 		Audio &audio;
 		std::unique_ptr<spades::client::World> world;
 		std::unique_ptr<SurfaceMap> surface;
-		std::unique_ptr<WorldView> worldView;
-		std::unique_ptr<ViewWeapon> viewWeapon;
 		std::unique_ptr<Effects> effects;
 		std::unique_ptr<Hud> hud;
-		std::unique_ptr<Model> grenadeModel;
-		LensFlare lensFlare;
-		Atmosphere atmosphere;
-		/** What `atmosphere` was made for. */
-		Atmosphere::Style style;
-		int shownDistance = 0;
-		/** The light on what the player holds. */
-		spades::Vector3 heldLight;
+		std::unique_ptr<ViewWeapon> viewWeapon;
+		Bodies bodies;
 		Hud::State hudState;
+		Request request = Request::None;
 
-		float yaw = 0.f, pitch = 0.f;
-		Settings settings;
-		Controls controls{settings};
-		Menu menu;
-		MapScreen mapScreen;
-		uint32_t previousButtons = 0;
-		int paletteIndex = 3;
-		/** Until the right stick moves the colour again. */
-		float colorRepeat = 0.f;
-		bool flashlight = false;
-		/** Seconds since it was switched on. */
-		float flashlightTime = 0.f;
-		/** It follows the view a little late. */
-		spades::Vector3 flashlightFront;
-		/** Runs from 1 to 0 after a shot. */
-		float fireVibration = 0.f;
-		float muzzleFlash = 0.f;
-		float deadTime = 0.f;
+		Game(Menu::Context context, Settings &settings, const Assets &assets, Audio &audio);
 
-		// Damage is applied after the simulation step that caused it.
-		float fallSpeed = 0.f;
-		int fallDamage = 0, blastDamage = 0;
-		spades::Vector3 blastPosition;
+		/** Replaces everything that shows the old one, which may be the last. */
+		void ReplaceWorld(std::unique_ptr<spades::client::World> newWorld);
 
-		void Spawn();
-		void PrepareAtmosphere(const Camera &cam);
+		/** Null before joining a team. */
+		spades::client::Player *GetLocalPlayer() {
+			auto p = world ? world->GetLocalPlayer() : stmp::optional<spades::client::Player &>();
+			return p ? &*p : nullptr;
+		}
+		bool IsLocal(spades::client::Player &p) { return &p == GetLocalPlayer(); }
+		/** Whether the player is in a team, dead or alive. */
+		bool IsPlaying() {
+			spades::client::Player *const p = GetLocalPlayer();
+			return p && !p->IsSpectator();
+		}
+		bool IsAlive() { return IsPlaying() && GetPlayer().IsAlive(); }
+
+		/** The local player starts a new life. */
+		void PlayerAppeared();
+		void SelectTool(spades::client::Player::ToolType tool);
 		void SelectColor(int index);
-		void SelectTool(int step);
-		/** D-pad down: a tap for the next colour, or hold it and use the right stick. */
-		void ChooseColor(float dt, const PadState &pad, uint32_t pressed);
-		void DrawFlashlight(Gfx &gfx, const Camera &cam);
-		void HandleInput(float dt, const PadState &pad, uint32_t pressed);
-		bool CanUseToolNow();
-		void Hurt(int damage, KillType type, spades::Vector3 source);
-		Camera GetCamera();
-		void AddBlockCursor(ModelRenderer &renderer);
-		void AddGrenades(ModelRenderer &renderer, const Camera &cam);
-		void DrawMuzzleFlash(Gfx &gfx, const Camera &cam);
+
+		// --- for the one who decides what happens ------------------------------------
+		virtual void StepWorld(float dt) = 0;
+		/** While there is no world. */
+		virtual void UpdateWithoutWorld(float) {}
+		/**
+		 * Screens of its own, on top of everything. While one is open, the player
+		 * stands still. Returns true if one is open.
+		 */
+		virtual bool UpdateScreens(float, const MenuInput::Buttons &) { return false; }
+		virtual void DrawScreens(Gfx &) {}
+		virtual void HandleMenu(Menu::Action) = 0;
+		/** Of a dead player or a spectator, unless a screen is open. */
+		virtual void HandleWaiting(uint32_t pressed) = 0;
+		virtual void SelectPressed() { hudState.showHelp = true; }
+		/** The local player has done this. */
+		virtual void InputChanged() {}
+		virtual void ToolSelected() {}
+		virtual void ColorSelected() {}
+		virtual void ReloadStarted() {}
+
+		/**
+		 * Whoever the camera is with, or null if it is free: the local player, or the
+		 * one that a dead player or a spectator has chosen.
+		 */
+		spades::client::Player *GetWatchedPlayer();
+		/** Watches the next or previous player who is alive, or nobody. */
+		void WatchNext(int step);
+		void WatchNobody() { watched = -1; }
+		bool IsWatching(spades::client::Player &p) const { return watched == p.GetId(); }
+
+		void Fragments(spades::IntVector3 block);
+		uint32_t GetBlockColor(spades::IntVector3 block);
 		void PlayRandom(SoundId first, int count, spades::Vector3 position,
 		                SoundParam param = SoundParam());
-		uint32_t GetBlockColor(spades::IntVector3 block);
+
+		float yaw = 0.f, pitch = 0.f;
+		/** Where the camera is while nobody is watched. */
+		spades::Vector3 freePosition, freeVelocity;
+		MapScreen mapScreen;
+		Menu menu;
+		Controls controls;
+		/** Seconds since the player died, for the camera. */
+		float deadTime = 0.f;
 
 		// IWorldListener
 		void PlayerObjectSet(int) override {}
@@ -122,30 +160,78 @@ namespace ps2 {
 		void PlayerDryFiredWeapon(spades::client::Player &) override;
 		void PlayerReloadingWeapon(spades::client::Player &) override;
 		void PlayerReloadedWeapon(spades::client::Player &) override;
-		void PlayerChangedTool(spades::client::Player &) override {}
+		void PlayerChangedTool(spades::client::Player &) override;
 		void PlayerThrewGrenade(spades::client::Player &,
 		                        stmp::optional<const spades::client::Grenade &>) override;
 		void PlayerMissedSpade(spades::client::Player &) override;
 		void PlayerHitBlockWithSpade(spades::client::Player &, spades::Vector3 hitPos,
 		                             spades::IntVector3 blockPos,
 		                             spades::IntVector3 normal) override;
-		void PlayerKilledPlayer(spades::client::Player &, spades::client::Player &,
-		                        KillType) override {}
+		void PlayerKilledPlayer(spades::client::Player &killer, spades::client::Player &victim,
+		                        KillType) override;
 		void PlayerRestocked(spades::client::Player &) override;
 		void BulletHitPlayer(spades::client::Player &, HitType, spades::Vector3,
 		                     spades::client::Player &,
 		                     std::unique_ptr<spades::client::IBulletHitScanState> &) override {}
 		void BulletHitBlock(spades::Vector3 hitPos, spades::IntVector3 blockPos,
 		                    spades::IntVector3 normal) override;
-		void AddBulletTracer(spades::client::Player &, spades::Vector3, spades::Vector3) override {}
+		void AddBulletTracer(spades::client::Player &, spades::Vector3, spades::Vector3) override;
 		void GrenadeExploded(const spades::client::Grenade &) override;
 		void GrenadeBounced(const spades::client::Grenade &) override;
 		void GrenadeDroppedIntoWater(const spades::client::Grenade &) override;
 		void BlocksFell(std::vector<spades::IntVector3>) override;
 		void LocalPlayerPulledGrenadePin() override;
-		void LocalPlayerBlockAction(spades::IntVector3, BlockActionType) override;
-		void LocalPlayerCreatedLineBlock(spades::IntVector3, spades::IntVector3) override;
 		void LocalPlayerHurt(HurtType, bool, spades::Vector3) override;
 		void LocalPlayerBuildError(spades::client::BuildFailureReason) override;
+
+	private:
+		std::unique_ptr<WorldView> worldView;
+		Model grenadeModel;
+		LensFlare lensFlare;
+		Atmosphere atmosphere;
+		/** What `atmosphere` was made for. */
+		Atmosphere::Style style;
+		int shownDistance = 0;
+		spades::IntVector3 shownFog;
+		/** Until the light may follow the colour of the sky again. */
+		float fogWait = 0.f;
+		/** The light on what the player holds. */
+		spades::Vector3 heldLight;
+
+		MenuInput menuInput;
+		uint32_t previousButtons = ~0U;
+		int paletteIndex = 3;
+		/** Until the right stick moves the colour again. */
+		float colorRepeat = 0.f;
+		/** RELOAD was pressed. It has to follow the other input. */
+		bool wantsReload = false;
+		bool flashlight = false;
+		/** Seconds since it was switched on. */
+		float flashlightTime = 0.f;
+		/** It follows the view a little late. */
+		spades::Vector3 flashlightFront;
+		/** Runs from 1 to 0 after a shot. */
+		float fireVibration = 0.f;
+		float muzzleFlash = 0.f;
+		/** The player whom a dead one or a spectator has chosen, or -1. */
+		int watched = -1;
+
+		MapViewpoint GetViewpoint();
+		void PrepareAtmosphere(const Camera &cam);
+		Camera LookFrom(spades::Vector3 position, float yaw, float pitch, float zoom) const;
+		void SelectNextTool(int step);
+		/** D-pad down: a tap for the next colour, or hold it and use the right stick. */
+		void ChooseColor(float dt, const PadState &pad, uint32_t pressed);
+		void DrawFlashlight(Gfx &gfx, const Camera &cam);
+		void HandleInput(float dt, const PadState &pad, uint32_t pressed);
+		void MoveCamera(float dt, const PadState &pad);
+		bool CanUseToolNow();
+		Camera GetCamera();
+		void AddBlockCursor(ModelRenderer &renderer);
+		void AddGrenades(ModelRenderer &renderer, const Camera &cam);
+		void DrawMuzzleFlash(Gfx &gfx, const Camera &cam);
+		bool IsUnderRoof(spades::Vector3 position);
+		/** The sound of what a player does, which is louder in one's own hands. */
+		void PlayTool(spades::client::Player &p, SoundId id, float x, float volume = 1.f);
 	};
 } // namespace ps2

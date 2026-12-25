@@ -43,9 +43,6 @@ namespace ps2 {
 		/** Forgets that the player was sprinting or crouching. */
 		void Reset();
 
-		/** The d-pad buttons, again and again while they are held. */
-		uint32_t Repeat(const PadState &pad, uint32_t pressed, float dt);
-
 		struct Turn {
 			float yaw, pitch;
 		};
@@ -62,6 +59,5 @@ namespace ps2 {
 		bool sprinting = false, crouching = false, walking = false;
 		/** Time since the jump button was pressed. */
 		float jumpAge = 1.f;
-		float repeatTime = 0.f;
 	};
 } // namespace ps2

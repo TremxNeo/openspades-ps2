@@ -13,6 +13,14 @@
 #include "surface_map.h"
 
 namespace ps2 {
+	/** Whom a map is for. */
+	struct MapViewpoint {
+		spades::Vector3 position, front;
+		spades::IntVector3 color;
+		/** 2 and above sees everybody. */
+		int team;
+	};
+
 	/**
 	 * The on-screen display: `client::Client`'s in-game HUD (`Client_Draw.cpp`,
 	 * `MapView.cpp`, `PaletteView.cpp`, `HurtRingView.cpp`), laid out for a TV.
@@ -29,6 +37,11 @@ namespace ps2 {
 			/** Seconds until a dead player comes back, and the gun they get then. */
 			float respawnTime = 0.f;
 			const char *nextGun = "";
+			/** Other players: whom one aims at, and whom a spectator watches. */
+			std::string aimedAt, watched;
+			/** Goes from 1 to 0 after a hit. */
+			float hitMarker = 0.f;
+			bool hitFriend = false;
 			float aimDownState = 0.f;
 			int framesPerSecond = 0;
 			/** For the controls page: milliseconds per frame, and samples per pixel. */
@@ -40,6 +53,8 @@ namespace ps2 {
 			bool wide = false;
 			Settings::SmallMap smallMap = Settings::SmallMap::Near;
 			bool showHelp = false;
+			/** What is said at the start. */
+			const char *hint = "";
 		};
 
 		explicit Hud(const SurfaceMap &surface);
@@ -53,8 +68,12 @@ namespace ps2 {
 		/** `direction` points at whatever hurt the player. */
 		void AddHurt(spades::Vector3 direction);
 
-		void Draw(Gfx &gfx, spades::client::World &world, spades::client::Player &player,
-		          const State &state);
+		/** `player` is null for spectators. */
+		void Draw(Gfx &gfx, spades::client::World &world, spades::client::Player *player,
+		          const MapViewpoint &viewpoint, const State &state);
+
+		/** What the kills are listed below, at the right. */
+		static float BelowMinimap(const State &state);
 
 		/** The desktop palette: 8 hues with 8 shades each. */
 		static spades::IntVector3 PaletteColor(int index);
@@ -83,21 +102,20 @@ namespace ps2 {
 		const char *DrawAmmo(Gfx &gfx, spades::client::Player &player);
 		void DrawPalette(Gfx &gfx, int selected, bool choosing);
 		/** Every pixel is `step` blocks wide. */
-		void DrawMinimap(Gfx &gfx, spades::client::World &world, spades::client::Player &player,
+		void DrawMinimap(Gfx &gfx, spades::client::World &world, const MapViewpoint &viewpoint,
 		                 int step);
+		void DrawAlive(Gfx &gfx, spades::client::Player &player, const State &state);
+		void DrawDead(Gfx &gfx, const State &state);
+		void DrawHitMarker(Gfx &gfx, const State &state);
 		void DrawAlert(Gfx &gfx);
 		void DrawHelp(Gfx &gfx, const State &state);
 	};
 
 	/**
-	 * Marks where the player is and looks, and the rest of the team. The block `x0`,
-	 * `y0` of the map is at `left`, `top`, and a block is `scaleX` by `scaleY` big.
+	 * Marks players, bases and flags. The block `x0`, `y0` of the map is at `left`,
+	 * `top`, and a block is `scaleX` by `scaleY` big.
 	 */
-	void DrawMapPlayers(Gfx &gfx, spades::client::World &world, spades::client::Player &player,
-	                    float x0, float y0, float left, float top, float scaleX, float scaleY,
-	                    float width, float height);
-
-	/** Draws a line of text with its shadow and returns its width. */
-	float DrawText(Gfx &gfx, float x, float y, const char *text, uint32_t color);
-	float TextWidth(const char *text);
+	void DrawMapIcons(Gfx &gfx, spades::client::World &world, const MapViewpoint &viewpoint,
+	                  float x0, float y0, float left, float top, float scaleX, float scaleY,
+	                  float width, float height);
 } // namespace ps2

@@ -22,8 +22,9 @@ CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
         Client/NetClient Client/GameProperties Client/IGameMode Client/CTFGameMode \
         Client/TCGameMode Core/CP437 Core/DeflateStream
 ENET := callbacks compress host list packet peer protocol
-PORT := assets atmosphere block_mesh camera controls effects game hud map_loader map_screen map_wrapper menu hittest_stub lens_flare model network \
-        platform_stubs surface_map tint view_weapon world_view
+PORT := assets atmosphere block_mesh bodies camera controls effects game hittest_stub hud keyboard \
+        lens_flare map_loader map_screen map_wrapper menu messages model network offline_game \
+        platform_stubs settings surface_map tint ui view_weapon world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
 CXXSTD := -std=gnu++17 -fsingle-precision-constant

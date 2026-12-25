@@ -1,6 +1,11 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 #pragma once
 
+#include <cstddef>
+#include <string>
+
+#include <Client/PhysicsConstants.h>
+
 namespace ps2 {
 	/** What the player can change in the menu and on the map screen. */
 	struct Settings {
@@ -16,6 +21,7 @@ namespace ps2 {
 		/** The one of this life; not for the player to change. */
 		int gun = 0;
 		static constexpr const char *GunNames[NumGuns] = {"Rifle", "SMG", "Shotgun"};
+		static constexpr WeaponType Guns[NumGuns] = {RIFLE_WEAPON, SMG_WEAPON, SHOTGUN_WEAPON};
 		void ChooseGun(int step) { nextGun = (nextGun + step + NumGuns) % NumGuns; }
 
 		enum { NumVideoModes = 3 };
@@ -44,6 +50,17 @@ namespace ps2 {
 			smallMap = static_cast<SmallMap>((static_cast<int>(smallMap) + step + 3) % 3);
 		}
 
+		/** What others see online, with up to `MaxName` characters. */
+		enum { MaxName = 15 };
+		std::string name = "PS2Player";
+		/** Whether to tell the others where this player joined from. */
+		bool joinMessage = true;
+		static constexpr const char *JoinMessage = "Joined from a PS2";
+		/** Whether to use the console's network settings, if it has any. */
+		bool cardNetwork = true;
+		/** The last server that was typed in. */
+		std::string address;
+
 		static constexpr const char *SmoothingNames[NumSmoothings] = {"Automatic", "Off", "2x",
 		                                                              "4x"};
 		/** How often each picture is drawn, a fraction of a pixel apart, and averaged. */
@@ -53,4 +70,9 @@ namespace ps2 {
 		/** Vertical field of view in degrees. 68 is the desktop game's `cg_fov`. */
 		static constexpr int Fields[NumFields] = {60, 68, 75, 82, 90};
 	};
+
+	/** All that is worth keeping, as lines of text. */
+	std::string WriteSettings(const Settings &settings);
+	/** Leaves alone what the text does not know or has wrong. */
+	void ReadSettings(const char *text, std::size_t size, Settings &settings);
 } // namespace ps2

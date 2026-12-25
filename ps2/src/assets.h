@@ -22,9 +22,11 @@ namespace ps2 {
 
 		/** 8-bit indices, `SheetSize` squared, then 256 colours in GS order. */
 		Blob GetSheet() const { return Get(0); }
-		Blob GetModel(ModelId id) const { return Get(1 + static_cast<int>(id)); }
+		/** `Gfx/Title/LogoSmall.png`, 256 by 64 pixels in GS order. */
+		Blob GetLogo() const { return Get(1); }
+		Blob GetModel(ModelId id) const { return Get(2 + static_cast<int>(id)); }
 		Blob GetSound(SoundId id) const {
-			return Get(1 + static_cast<int>(ModelId::Count) + static_cast<int>(id));
+			return Get(2 + static_cast<int>(ModelId::Count) + static_cast<int>(id));
 		}
 
 	private:

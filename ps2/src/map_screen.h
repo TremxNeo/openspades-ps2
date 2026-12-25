@@ -8,6 +8,7 @@
 #include <Client/World.h>
 
 #include "gfx.h"
+#include "hud.h"
 #include "settings.h"
 #include "surface_map.h"
 
@@ -28,9 +29,8 @@ namespace ps2 {
 				picture.reset();
 		}
 
-		void Draw(Gfx &gfx, const SurfaceMap &surface,
-		          spades::client::World &world, spades::client::Player &player,
-		          const Settings &settings);
+		void Draw(Gfx &gfx, const SurfaceMap &surface, spades::client::World &world,
+		          const MapViewpoint &viewpoint, const Settings &settings);
 
 	private:
 		bool open = false;

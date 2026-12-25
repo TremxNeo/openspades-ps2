@@ -39,6 +39,19 @@ MODELS = [
     ("ShotgunPump", "Models/Weapons/Shotgun/Pump.kv6"),
     ("ShotgunSight1", "Models/Weapons/Shotgun/Sight1.kv6"),
     ("ShotgunSight2", "Models/Weapons/Shotgun/Sight2.kv6"),
+    # other players
+    ("Head", "Models/Player/Head.kv6"),
+    ("Torso", "Models/Player/Torso.kv6"),
+    ("TorsoCrouch", "Models/Player/TorsoCrouch.kv6"),
+    ("Arms", "Models/Player/Arms.kv6"),
+    ("Leg", "Models/Player/Leg.kv6"),
+    ("LegCrouch", "Models/Player/LegCrouch.kv6"),
+    ("Dead", "Models/Player/Dead.kv6"),
+    ("Rifle", "Models/Weapons/Rifle/Weapon.kv6"),
+    ("Smg", "Models/Weapons/SMG/Weapon.kv6"),
+    ("Shotgun", "Models/Weapons/Shotgun/Weapon.kv6"),
+    ("Base", "Models/MapObjects/CheckPoint.kv6"),
+    ("Intel", "Models/MapObjects/Intel.kv6"),
 ]
 
 # name, file, longest length in seconds. The SPU2 has 2 MiB for all of them.
@@ -57,6 +70,7 @@ SOUNDS = [
     ("DryFire", "Weapons/DryFire", 1),
     ("SwitchLocal", "Weapons/SwitchLocal", 1),
     ("RestockLocal", "Weapons/RestockLocal", 1),
+    ("SwitchTool", "Weapons/Switch", 1),
     ("AimDownSight", "Weapons/AimDownSightLocal", 1),
     ("Build", "Weapons/Block/Build", 1),
     ("BlockRaise", "Weapons/Block/RaiseLocal", 1),
@@ -95,6 +109,15 @@ SOUNDS = [
     ("SpadeHitBlock", "Weapons/Spade/HitBlock", 1),
     ("SpadeMiss", "Weapons/Spade/Miss", 1),
     ("SpadeRaise", "Weapons/Spade/RaiseLocal", 1),
+    ("SpadeHitPlayer", "Weapons/Spade/HitPlayer", 1),
+    *[(f"Flesh{i}", f"Weapons/Impacts/Flesh{i}", 1) for i in range(1, 4)],
+    ("Chat", "Feedback/Chat", 1),
+    ("HeadshotFeedback", "Feedback/HeadshotFeedback", 1),
+    ("IntelPickedUp", "Feedback/CTF/PickedUp", 2),
+    ("YourTeamCaptured", "Feedback/CTF/YourTeamCaptured", 3),
+    ("EnemyCaptured", "Feedback/CTF/EnemyCaptured", 3),
+    ("Win", "Feedback/Win", 5),
+    ("Lose", "Feedback/Lose", 5),
 ]
 SOUND_RATE = 24000
 SHEET_SIZE = 256
@@ -264,7 +287,16 @@ def make_sheet(sources):
         rect(name, sheet.add(Image.fromarray(flare, "RGBA")))
     # somewhere fully white, for plain shapes
     rect("WhiteRect", sheet.add(Image.new("RGBA", (4, 4), (255, 255, 255, 255))))
+    rect("BaseRect", sheet.add(sources.image("Gfx/Map/CommandPost.png")))
+    rect("IntelRect", sheet.add(sources.image("Gfx/Map/Intel.png")))
     return sheet, out
+
+
+def make_logo(sources):
+    """32-bit pixels in GS order: it is too big for the sheet."""
+    logo = numpy.asarray(sources.image("Gfx/Title/LogoSmall.png")).astype(numpy.uint16)
+    logo[:, :, 3] = (logo[:, :, 3] * 128 + 127) // 255
+    return logo.astype(numpy.uint8).tobytes()
 
 
 def main():
@@ -277,7 +309,7 @@ def main():
 
     sources = Sources(args.resources, args.pak)
     sheet, layout = make_sheet(sources)
-    blobs = [sheet.pack()]
+    blobs = [sheet.pack(), make_logo(sources)]
     blobs += [sources.read(path) for _, path in MODELS]
     with tempfile.TemporaryDirectory() as folder:
         blobs += [make_sound(sources, path, limit, args.adpenc, folder)
@@ -307,7 +339,7 @@ def main():
     with open(os.path.join(args.out, "assets_gen.h"), "w") as f:
         f.write("\n".join(lines))
 
-    sounds = sum(len(b) for b in blobs[1 + len(MODELS):])
+    sounds = sum(len(b) for b in blobs[2 + len(MODELS):])
     print(f"assets: {len(blobs)} files, sounds {sounds // 1024} KiB, "
           f"sheet filled to line {sheet.y + sheet.row}")
 

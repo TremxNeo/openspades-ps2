@@ -56,6 +56,7 @@ namespace ps2 {
 	void Effects::Clear() {
 		fragments.clear();
 		smoke.clear();
+		trails.clear();
 		falling.clear();
 		vibration = 0.f;
 	}
@@ -218,6 +219,36 @@ namespace ps2 {
 		}
 	}
 
+	void Effects::Blood(Vector3 origin) {
+		if ((origin - lastEye).GetLength() > MaxDistance)
+			return;
+		for (int i = 0; i < 8; i++) {
+			Fragment f;
+			f.position = origin;
+			f.velocity = RandomDirection() * 10.f;
+			f.radius = RandomRadius(0.1f, 0.2f) * 0.6f;
+			f.timeLeft = 2.f;
+			f.damp = 1.f;
+			f.gravity = .7f;
+			f.color = RGBA(128, 5, 10);
+			AddFragment(f);
+		}
+	}
+
+	void Effects::Tracer(Vector3 from, Vector3 to, float speed) {
+		Trail t;
+		t.from = from;
+		t.length = (to - from).GetLength();
+		if (t.length < 1.f || trails.size() >= MaxTrails)
+			return;
+		t.direction = (to - from) / t.length;
+		t.speed = speed;
+		// not all of them where they would be at the start of a frame
+		t.position = SampleRandomFloat() * speed / 60.f;
+		t.shown = false;
+		trails.push_back(t);
+	}
+
 	void Effects::Fall(const std::vector<IntVector3> &blocks) {
 		if (blocks.empty())
 			return;
@@ -338,6 +369,18 @@ namespace ps2 {
 				f.velocity *= 1.f - (1.f - f.damp) * dt; // close to pow(damp, dt)
 		}
 
+		for (std::size_t i = 0; i < trails.size();) {
+			Trail &t = trails[i];
+			if (t.shown)
+				t.position += t.speed * dt;
+			if (t.position > t.length) {
+				t = trails.back();
+				trails.pop_back();
+			} else {
+				i++;
+			}
+		}
+
 		for (std::size_t i = 0; i < smoke.size();) {
 			Smoke &s = smoke[i];
 			s.age += dt;
@@ -367,6 +410,15 @@ namespace ps2 {
 			renderer.SetLight(surface.LightAt(f.position));
 			renderer.AddDot(f.position, f.radius * 2.f,
 			                WithAlpha(f.color, std::min(f.timeLeft, 1.f)));
+		}
+	}
+
+	void Effects::DrawTrails(ModelRenderer &renderer) {
+		for (Trail &t : trails) {
+			t.shown = true;
+			const float end = std::min(t.position + t.speed / 30.f, t.length);
+			renderer.AddLine(t.from + t.direction * std::min(t.position, t.length),
+			                 t.from + t.direction * end, 1.5f, RGBA(255, 180, 80, 0x60));
 		}
 	}
 

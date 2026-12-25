@@ -6,15 +6,23 @@
 #include <cmath>
 #include <cstdio>
 
+#include <Client/CTFGameMode.h>
+#include <Client/IGameMode.h>
+#include <Client/TCGameMode.h>
 #include <Client/Weapon.h>
 
 #include "assets.h"
+
+#include "ui.h"
 
 using spades::IntVector3;
 using spades::MakeVector3;
 using spades::Mix;
 using spades::Vector3;
+using spades::client::CTFGameMode;
+using spades::client::IGameMode;
 using spades::client::Player;
+using spades::client::TCGameMode;
 using spades::client::Weapon;
 using spades::client::World;
 
@@ -64,29 +72,6 @@ namespace ps2 {
 			            Mix(c.z, average, 0.5f) * .8f + .2f, opacity);
 		}
 	} // namespace
-
-	float TextWidth(const char *text) {
-		float width = 0.f;
-		for (; *text; text++)
-			if (*text >= ' ' && *text <= '~')
-				width += TextGlyphs[*text - ' '].advance;
-		return width;
-	}
-
-	float DrawText(Gfx &gfx, float x, float y, const char *text, uint32_t color) {
-		const float start = x;
-		x = floorf(x);
-		y = floorf(y);
-		for (; *text; text++) {
-			if (*text < ' ' || *text > '~')
-				continue;
-			const GlyphRect &g = TextGlyphs[*text - ' '];
-			if (g.w)
-				gfx.Image(x - 1.f, y, g.w, g.h, g.x, g.y, g.w, g.h, color);
-			x += g.advance;
-		}
-		return x - start;
-	}
 
 	Hud::Hud(const SurfaceMap &surface) : surface(surface) {
 		std::fill(minimap, minimap + MinimapSize * MinimapSize, 0);
@@ -145,59 +130,35 @@ namespace ps2 {
 		return IntVector3::Make(c[0], c[1], c[2]);
 	}
 
-	void Hud::Draw(Gfx &gfx, World &world, Player &player, const State &state) {
+	float Hud::BelowMinimap(const State &state) {
+		return MarginY + (state.smallMap == Settings::SmallMap::Off ? 0.f : MinimapSize + 6.f);
+	}
+
+	void Hud::Draw(Gfx &gfx, World &world, Player *player, const MapViewpoint &viewpoint,
+	               const State &state) {
 		// a wide picture keeps everything the same distance from its edge
 		const float squeeze = state.wide ? WideSqueeze : 1.f;
 		auto alignLeft = [&] { gfx.SetSqueeze(squeeze, 0.f); };
 		auto alignRight = [&] { gfx.SetSqueeze(squeeze, ViewW); };
 		auto alignCenter = [&] { gfx.SetSqueeze(squeeze, ViewW * 0.5f); };
 
-		if (player.IsAlive()) {
-			gfx.SetSqueeze(1.f, 0.f);
-			DrawHurtFlash(gfx, player);
-			alignCenter();
-			DrawHurtRing(gfx, player);
-
-			// the weapon's own sights take over while aiming
-			const float sight = player.IsToolWeapon() ? 1.f - state.aimDownState * 1.6f : 1.f;
-			if (sight > 0.f)
-				DrawImage(gfx, SightRect, (ViewW - SightRect.w) * 0.5f,
-				          (ViewH - SightRect.h) * 0.5f, SightRect.w, SightRect.h,
-				          Tint(1.f, 1.f, 1.f, sight));
-
+		if (player && player->IsAlive())
+			DrawAlive(gfx, *player, state);
+		else if (player)
+			DrawDead(gfx, state);
+		if (state.smallMap != Settings::SmallMap::Off) {
 			alignRight();
-			const char *const message = DrawAmmo(gfx, player);
-			if (player.GetTool() == Player::ToolBlock)
-				DrawPalette(gfx, state.paletteIndex, state.choosingColor);
-			if (state.smallMap != Settings::SmallMap::Off)
-				DrawMinimap(gfx, world, player,
-				            state.smallMap == Settings::SmallMap::Near ? 1 : 2);
-			alignCenter();
-			if (message)
-				DrawText(gfx, (ViewW - TextWidth(message)) * 0.5f, ViewH * 2.f / 3.f, message,
-				         White);
-		} else {
-			gfx.SetSqueeze(1.f, 0.f);
-			gfx.Rect(0, 0, ViewW, ViewH, RGBA(80, 0, 0, 48));
-			alignCenter();
-			char text[48];
-			std::snprintf(text, sizeof(text), "You died. Back in %d.",
-			              static_cast<int>(state.respawnTime) + 1);
-			DrawText(gfx, (ViewW - TextWidth(text)) * 0.5f, ViewH * 0.4f, text, White);
-			std::snprintf(text, sizeof(text), "Next gun: %s", state.nextGun);
-			DrawText(gfx, (ViewW - TextWidth(text)) * 0.5f, ViewH * 0.4f + 34.f, text,
-			         Tint(1.f, 1.f, .5f));
-			const char *const hint = "D-pad left / right: change it";
-			DrawText(gfx, (ViewW - TextWidth(hint)) * 0.5f, ViewH * 0.4f + 56.f, hint,
-			         Tint(.7f, .7f, .7f));
+			DrawMinimap(gfx, world, viewpoint, state.smallMap == Settings::SmallMap::Near ? 1 : 2);
 		}
 
 		alignLeft();
-		const int health = player.GetHealth();
-		DrawNumber(gfx, MarginX, Bottom - DigitHeight, health, false,
-		           health == 0    ? Tint(1.f, .3f, .3f)
-		           : health <= 50 ? Tint(1.f, 1.f, .3f)
-		                          : White);
+		if (player) {
+			const int health = player->GetHealth();
+			DrawNumber(gfx, MarginX, Bottom - DigitHeight, health, false,
+			           health == 0    ? Tint(1.f, .3f, .3f)
+			           : health <= 50 ? Tint(1.f, 1.f, .3f)
+			                          : White);
+		}
 
 		char text[32];
 		if (state.showSpeed) {
@@ -205,17 +166,72 @@ namespace ps2 {
 			DrawText(gfx, MarginX, MarginY, text, Tint(1.f, 1.f, 1.f, .8f));
 		}
 		if (time < 10.f && !state.showHelp)
-			DrawText(gfx, MarginX, MarginY + LineHeight, "Select: controls   Start: settings", White);
+			DrawText(gfx, MarginX, MarginY + LineHeight, state.hint, White);
 
 		alignCenter();
+		if (!state.watched.empty())
+			DrawTextCentered(gfx, ViewW * 0.5f, MarginY, state.watched.c_str(), White);
 		DrawAlert(gfx);
-		if (!state.padConnected) {
-			const char *message = "Plug a controller into port 1";
-			DrawText(gfx, (ViewW - TextWidth(message)) * 0.5f, ViewH * 0.3f, message,
-			         Tint(1.f, 1.f, .3f));
-		}
+		if (!state.padConnected)
+			DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.3f, "Plug a controller into port 1",
+			                 Tint(1.f, 1.f, .3f));
 		if (state.showHelp)
 			DrawHelp(gfx, state);
+	}
+
+	void Hud::DrawAlive(Gfx &gfx, Player &player, const State &state) {
+		const float squeeze = state.wide ? WideSqueeze : 1.f;
+		gfx.SetSqueeze(1.f, 0.f);
+		DrawHurtFlash(gfx, player);
+		gfx.SetSqueeze(squeeze, ViewW * 0.5f);
+		DrawHurtRing(gfx, player);
+
+		// the weapon's own sights take over while aiming
+		const float sight = player.IsToolWeapon() ? 1.f - state.aimDownState * 1.6f : 1.f;
+		if (sight > 0.f)
+			DrawImage(gfx, SightRect, (ViewW - SightRect.w) * 0.5f, (ViewH - SightRect.h) * 0.5f,
+			          SightRect.w, SightRect.h, Tint(1.f, 1.f, 1.f, sight));
+		if (state.hitMarker > 0.f)
+			DrawHitMarker(gfx, state);
+		if (!state.aimedAt.empty())
+			DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.5f + 18.f, state.aimedAt.c_str(), White);
+
+		gfx.SetSqueeze(squeeze, ViewW);
+		const char *const message = DrawAmmo(gfx, player);
+		if (player.GetTool() == Player::ToolBlock)
+			DrawPalette(gfx, state.paletteIndex, state.choosingColor);
+		gfx.SetSqueeze(squeeze, ViewW * 0.5f);
+		if (message)
+			DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 2.f / 3.f, message, White);
+	}
+
+	/** `HitFeedback.png` is a cross without its middle. */
+	void Hud::DrawHitMarker(Gfx &gfx, const State &state) {
+		const uint32_t color = state.hitFriend ? Tint(.02f, 1.f, .02f, state.hitMarker)
+		                                       : Tint(1.f, .02f, .04f, state.hitMarker);
+		for (int i = 0; i < 4; i++) {
+			const float dx = (i & 1) ? 1.f : -1.f, dy = (i & 2) ? 1.f : -1.f;
+			for (int j = 0; j < 7; j++)
+				gfx.Rect(ViewW * 0.5f + dx * (j + 6.f) - 1.f, ViewH * 0.5f + dy * (j + 6.f) - 1.f,
+				         2.f, 2.f, color);
+		}
+	}
+
+	void Hud::DrawDead(Gfx &gfx, const State &state) {
+		gfx.SetSqueeze(1.f, 0.f);
+		gfx.Rect(0, 0, ViewW, ViewH, RGBA(80, 0, 0, 40));
+		gfx.SetSqueeze(state.wide ? WideSqueeze : 1.f, ViewW * 0.5f);
+		char text[48];
+		if (state.respawnTime > 0.f)
+			std::snprintf(text, sizeof(text), "You died. Back in %d.",
+			              static_cast<int>(state.respawnTime) + 1);
+		else
+			std::snprintf(text, sizeof(text), "You will be back soon.");
+		DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.66f, text, White);
+		std::snprintf(text, sizeof(text), "Next gun: %s", state.nextGun);
+		DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.66f + 26.f, text, Tint(1.f, 1.f, .5f));
+		DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.66f + 46.f, "D-pad left / right: change it",
+		                 Tint(.7f, .7f, .7f));
 	}
 
 	void Hud::DrawHurtFlash(Gfx &gfx, Player &player) {
@@ -330,9 +346,10 @@ namespace ps2 {
 			cell(selected, 16.f);
 	}
 
-	void Hud::DrawMinimap(Gfx &gfx, World &world, Player &player, int step) {
+	void Hud::DrawMinimap(Gfx &gfx, World &world, const MapViewpoint &viewpoint,
+	                      int step) {
 		const float left = Right - MinimapSize, top = MarginY;
-		const Vector3 position = player.GetPosition();
+		const Vector3 position = viewpoint.position;
 		const int size = MinimapSize * step;
 		// whole steps only, or the picture would flicker while it moves
 		auto start = [&](float p) {
@@ -367,18 +384,19 @@ namespace ps2 {
 		gfx.Rect(left - 1.f, top - 1.f, MinimapSize + 2.f, MinimapSize + 2.f, RGBA(0, 0, 0, 96));
 		gfx.Minimap(minimap, changed, left, top);
 		const float scale = 1.f / step;
-		DrawMapPlayers(gfx, world, player, x0, y0, left, top, scale, scale, MinimapSize,
-		               MinimapSize);
+		DrawMapIcons(gfx, world, viewpoint, x0, y0, left, top, scale, scale, MinimapSize,
+		             MinimapSize);
 	}
 
-	void DrawMapPlayers(Gfx &gfx, World &world, Player &player, float x0, float y0, float left,
-	                    float top, float scaleX, float scaleY, float width, float height) {
-		auto icon = [&](Player &p, const SheetRect &r, float cx, float cy, uint32_t color) {
-			const float mx = (p.GetPosition().x - x0) * scaleX,
-			            my = (p.GetPosition().y - y0) * scaleY;
+	/** `MapView::Draw` */
+	void DrawMapIcons(Gfx &gfx, World &world, const MapViewpoint &viewpoint, float x0, float y0,
+	                  float left, float top, float scaleX, float scaleY, float width,
+	                  float height) {
+		auto icon = [&](const SheetRect &r, Vector3 position, Vector3 front, float cx, float cy,
+		                uint32_t color) {
+			const float mx = (position.x - x0) * scaleX, my = (position.y - y0) * scaleY;
 			if (mx < 0.f || my < 0.f || mx > width || my > height)
 				return;
-			const Vector3 front = p.GetFront2D();
 			// turn "up" towards where the player looks
 			const float c = -front.y, s = front.x;
 			float xy[8];
@@ -389,12 +407,44 @@ namespace ps2 {
 			}
 			gfx.ImageQuad(xy, r.x, r.y, r.w, r.h, color, false);
 		};
-		icon(player, ViewRect, ViewRect.w * 0.5f, ViewRect.h, MapColor(player.GetColor(), .9f));
+		auto upright = [&](const SheetRect &r, Vector3 position, IntVector3 color) {
+			icon(r, position, MakeVector3(0, -1, 0), r.w * 0.5f, r.h * 0.5f, MapColor(color, 1.f));
+		};
+
+		icon(ViewRect, viewpoint.position, viewpoint.front, ViewRect.w * 0.5f, ViewRect.h,
+		     MapColor(viewpoint.color, .9f));
+
+		auto mode = world.GetMode();
+		if (mode && mode->ModeType() == IGameMode::m_CTF) {
+			CTFGameMode &ctf = static_cast<CTFGameMode &>(*mode);
+			for (int i = 0; i < 2; i++) {
+				const IntVector3 color = world.GetTeam(i).color;
+				const CTFGameMode::Team &others = ctf.GetTeam(1 - i);
+				upright(BaseRect, ctf.GetTeam(i).basePos, color);
+				if (!others.hasIntel) {
+					upright(IntelRect, ctf.GetTeam(i).flagPos, color);
+				} else if (viewpoint.team == 1 - i && others.carrier < world.GetNumPlayerSlots()) {
+					auto carrier = world.GetPlayer(others.carrier);
+					if (carrier)
+						upright(IntelRect, carrier->GetPosition(), color);
+				}
+			}
+		} else if (mode) {
+			TCGameMode &tc = static_cast<TCGameMode &>(*mode);
+			for (int i = 0; i < tc.GetNumTerritories(); i++) {
+				const TCGameMode::Territory &t = tc.GetTerritory(i);
+				upright(BaseRect, t.pos,
+				        t.ownerTeamId >= 2 ? IntVector3::Make(255, 255, 255)
+				                           : world.GetTeam(t.ownerTeamId).color);
+			}
+		}
+
 		for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
 			auto p = world.GetPlayer(static_cast<unsigned int>(i));
-			if (p && p->IsAlive() && p->GetTeamId() == player.GetTeamId())
-				icon(p.value(), PlayerRect, PlayerRect.w * 0.5f, PlayerRect.h * 0.5f,
-				     MapColor(p->GetColor(), 1.f));
+			if (p && p->IsAlive() && !p->IsSpectator() &&
+			    (viewpoint.team >= 2 || p->GetTeamId() == viewpoint.team))
+				icon(PlayerRect, p->GetPosition(), p->GetFront2D(), PlayerRect.w * 0.5f,
+				     PlayerRect.h * 0.5f, MapColor(p->GetColor(), 1.f));
 		}
 	}
 

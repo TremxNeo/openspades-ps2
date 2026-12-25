@@ -13,7 +13,7 @@ namespace ps2 {
 			std::memcpy(&v, p, sizeof(v));
 			return v;
 		}
-		constexpr uint32_t NumBlobs = 1 + static_cast<uint32_t>(ModelId::Count) +
+		constexpr uint32_t NumBlobs = 2 + static_cast<uint32_t>(ModelId::Count) +
 		                              static_cast<uint32_t>(SoundId::Count);
 	} // namespace
 

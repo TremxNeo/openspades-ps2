@@ -5,7 +5,7 @@
 #include <malloc.h>
 #include <new>
 
-#include "hud.h"
+#include "ui.h"
 
 namespace ps2 {
 	namespace {
@@ -26,9 +26,8 @@ namespace ps2 {
 		}
 	} // namespace
 
-	void MapScreen::Draw(Gfx &gfx, const SurfaceMap &surface,
-	                     spades::client::World &world, spades::client::Player &player,
-	                     const Settings &settings) {
+	void MapScreen::Draw(Gfx &gfx, const SurfaceMap &surface, spades::client::World &world,
+	                     const MapViewpoint &viewpoint, const Settings &settings) {
 		if (!picture)
 			picture.reset(static_cast<uint32_t *>(memalign(128, MapSize * MapSize * 4)));
 		if (!picture)
@@ -69,12 +68,12 @@ namespace ps2 {
 			DrawText(gfx, x + (Width / 8.f - TextWidth(letter)) * 0.5f, Top - 20.f, letter, white);
 			DrawText(gfx, Left - 16.f, y + Height / 16.f - 8.f, digit, white);
 		}
-		DrawMapPlayers(gfx, world, player, 0.f, 0.f, Left, Top, Width / MapSize, Height / MapSize,
-		               Width, Height);
+		DrawMapIcons(gfx, world, viewpoint, 0.f, 0.f, Left, Top, Width / MapSize, Height / MapSize,
+		             Width, Height);
 
 		static const char *const smallMap[] = {"near", "far", "off"};
 		const float x = Left + Width + 18.f;
-		const spades::Vector3 p = player.GetPosition();
+		const spades::Vector3 p = viewpoint.position;
 		char text[32];
 		std::snprintf(text, sizeof(text), "You are in %c%d", 'A' + (static_cast<int>(p.x) & 511) / 64,
 		              (static_cast<int>(p.y) & 511) / 64 + 1);

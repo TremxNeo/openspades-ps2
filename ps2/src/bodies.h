@@ -1,0 +1,58 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include <Client/World.h>
+#include <Core/Math.h>
+
+#include "assets.h"
+#include "camera.h"
+#include "model.h"
+#include "surface_map.h"
+
+namespace ps2 {
+	/**
+	 * Players as others see them, with flags and bases: the third person half of
+	 * `client::ClientPlayer`, and `Client::DrawCTFObjects` and `DrawTCObjects`.
+	 */
+	class Bodies {
+	public:
+		explicit Bodies(const Assets &assets);
+		~Bodies();
+
+		void Update(float dt, spades::client::World &world);
+		void WeaponFired(spades::client::Player &player);
+		/** How much a player sprints, 0 to 1. */
+		float GetSprintState(spades::client::Player &player) const;
+		/** Where the barrel ends. */
+		spades::Vector3 GetMuzzle(spades::client::Player &player) const;
+
+		/**
+		 * @param hidden is the player whose eyes these are, or -1.
+		 * @param distance is how far one can see.
+		 */
+		void Draw(ModelRenderer &renderer, const Camera &cam, spades::client::World &world,
+		          const SurfaceMap &surface, int hidden, float distance) const;
+
+	private:
+		struct Models;
+		struct Pose {
+			spades::Matrix4 head, torso, arms, legs[2];
+		};
+		struct State {
+			float sprint = 0.f;
+			/** Seconds that the shot still lights up the muzzle. */
+			float flash = 0.f;
+		};
+		std::unique_ptr<Models> models;
+		std::vector<State> states;
+
+		static Pose GetPose(spades::client::Player &player);
+		void DrawPlayer(ModelRenderer &renderer, spades::client::World &world,
+		                spades::client::Player &player) const;
+		void DrawObjects(ModelRenderer &renderer, const Camera &cam, spades::client::World &world,
+		                 const SurfaceMap &surface, float distance) const;
+	};
+} // namespace ps2
