@@ -181,6 +181,14 @@ namespace spades {
 
 			void DoEvents(int timeout = 0);
 
+#ifdef OPENSPADES_PS2
+			/**
+			 * Answers the server without handling what it sends. For calling now and
+			 * then while a map is decoded, which happens on the only thread there is.
+			 */
+			void KeepAlive();
+#endif
+
 			void SendJoin(int team, WeaponType, std::string name, int kills);
 			void SendPosition();
 			void SendOrientation(Vector3);

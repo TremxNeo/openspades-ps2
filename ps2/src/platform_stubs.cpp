@@ -10,9 +10,18 @@
 
 #include <Core/Debug.h>
 #include <Core/RefCountedObject.h>
+#include <Core/ServerAddress.h>
 #include <Core/Settings.h>
+#include <Core/Stopwatch.h>
 #include <Core/Strings.h>
 #include <Core/ThreadLocalStorage.h>
+#include <Core/VersionInfo.h>
+#include <enet/enet.h>
+
+#include "platform.h"
+
+/** Servers show this to players who ask what somebody plays with. */
+std::string VersionInfo::GetVersionInfo() { return "PlayStation 2 port"; }
 
 namespace spades {
 	// --- the two string conversions `Core/Exception.cpp` formats with ------------
@@ -67,6 +76,9 @@ namespace spades {
 		item->name = name;
 		item->descriptor = descriptor;
 		item->string = descriptor ? descriptor->defaultValue : std::string();
+		// the font has no more than ASCII, so let servers know
+		if (name == "cg_unicode")
+			item->string = "0";
 		item->value = static_cast<float>(std::atof(item->string.c_str()));
 		item->intValue = std::atoi(item->string.c_str());
 		item->defaults = true;
@@ -75,4 +87,72 @@ namespace spades {
 	Settings::ItemHandle::operator float() { return item->value; }
 	Settings::ItemHandle::operator int() { return item->intValue; }
 	Settings::ItemHandle::operator bool() { return item->intValue != 0; }
+
+	// --- translations: there are none ---------------------------------------------
+	CatalogDomainHandle defaultDomain("openspades");
+	CatalogDomainHandle::CatalogDomainHandle(const std::string &name) : domain(name) {}
+	std::string GetTextRaw(const std::string &, const std::string &, const std::string &text,
+	                       int) {
+		return text;
+	}
+	std::string GetTextRawPlural(const std::string &, const std::string &,
+	                             const std::string &text, const std::string &textPlural,
+	                             int plural) {
+		return plural == 1 ? text : textPlural;
+	}
+	std::string GetCurrentLocaleAndRegion() { return "en"; }
+
+	// --- time ---------------------------------------------------------------------
+	Stopwatch::Stopwatch() { Reset(); }
+	void Stopwatch::Reset() { start = ps2::GetSeconds(); }
+	double Stopwatch::GetTime() { return ps2::GetSeconds() - start; }
+
+	// --- server addresses, without <regex>, which is a quarter of a megabyte ----------
+	ServerAddress::ServerAddress(std::string address, ProtocolVersion version)
+	    : mAddress(address), mVersion(version) {
+		// "host:port:0.76" also says which version it is for
+		const std::size_t colon = address.rfind(':');
+		if (colon == std::string::npos)
+			return;
+		std::string end = address.substr(colon + 1);
+		if (end.size() > 2 && end[0] == '0')
+			end.erase(0, 1);
+		if (end.size() > 2 && end[0] == '.')
+			end.erase(0, 1);
+		if (end == "75" || end == "76") {
+			mVersion = end == "75" ? ProtocolVersion::v075 : ProtocolVersion::v076;
+			mAddress = address.substr(0, colon);
+		}
+	}
+
+	std::string ServerAddress::StripProtocol(const std::string &address) {
+		if (address.find("aos:///") == 0)
+			return address.substr(7);
+		if (address.find("aos://") == 0)
+			return address.substr(6);
+		return address;
+	}
+
+	ENetAddress ServerAddress::GetENetAddress() const {
+		std::string address = StripProtocol(mAddress);
+		ENetAddress out;
+		out.port = 32887;
+		const std::size_t colon = address.find(':');
+		if (colon != std::string::npos) {
+			out.port = static_cast<enet_uint16>(std::atoi(address.c_str() + colon + 1));
+			address = address.substr(0, colon);
+		}
+		if (address.find('.') != std::string::npos) {
+			if (enet_address_set_host(&out, address.c_str()) < 0)
+				SPRaise("Could not find %s.", address.c_str());
+		} else {
+			// all four numbers in one, the first of them lowest
+			out.host = static_cast<enet_uint32>(std::strtoul(address.c_str(), nullptr, 10));
+		}
+		return out;
+	}
+
+	std::string ServerAddress::ToString(bool includeProtocol) const {
+		return includeProtocol ? mAddress : StripProtocol(mAddress);
+	}
 } // namespace spades

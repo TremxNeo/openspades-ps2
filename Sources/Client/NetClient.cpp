@@ -26,7 +26,11 @@
 #include <enet/enet.h>
 
 #include "CTFGameMode.h"
+#ifdef OPENSPADES_PS2
+#include <net_events.h>
+#else
 #include "Client.h"
+#endif
 #include "GameMap.h"
 #include "GameMapLoader.h"
 #include "GameProperties.h"
@@ -472,6 +476,10 @@ namespace spades {
 				return -1;
 			return static_cast<int>(rtt);
 		}
+
+#ifdef OPENSPADES_PS2
+		void NetClient::KeepAlive() { enet_host_service(host, nullptr, 0); }
+#endif
 
 		void NetClient::DoEvents(int timeout) {
 			SPADES_MARK_FUNCTION();

@@ -24,7 +24,7 @@ PORT := assets atmosphere camera controls effects game hud map_screen map_wrappe
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
 CXXSTD := -std=gnu++17 -fsingle-precision-constant
-INCS   := -I$(SRC) -Isrc -Isrc/stubs -I$(BUILD)/gen
+INCS   := -Isrc/stubs -I$(SRC) -Isrc -I$(BUILD)/gen -I$(SRC)/ENet/include
 GEN    := $(BUILD)/gen/assets.bin
 
 ifeq ($(filter host,$(MAKECMDGOALS)),)

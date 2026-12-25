@@ -31,7 +31,24 @@ namespace spades {
 		// Do nothing - the buffer is automatically taken care of
 	}
 
+#ifdef OPENSPADES_PS2
+	void RandomAccessAdaptor::Forget(std::size_t offset) {
+		// moving the rest to the front takes time, so not for every few bytes
+		if (offset < forgotten + 32768)
+			return;
+		const std::size_t count = std::min(offset - forgotten, buffer.size());
+		buffer.erase(buffer.begin(), buffer.begin() + count);
+		forgotten += count;
+	}
+#endif
+
 	void RandomAccessAdaptor::ExpandTo(std::size_t newBufferSize) {
+#ifdef OPENSPADES_PS2
+		if (newBufferSize <= forgotten + buffer.size()) {
+			return;
+		}
+		newBufferSize -= forgotten;
+#endif
 		if (newBufferSize <= buffer.size()) {
 			return;
 		}
@@ -68,6 +85,10 @@ namespace spades {
 		}
 
 		ExpandTo(newLen);
+#ifdef OPENSPADES_PS2
+		offset -= forgotten;
+		newLen -= forgotten;
+#endif
 
 		if (buffer.size() < newLen) {
 			// Reached EOF

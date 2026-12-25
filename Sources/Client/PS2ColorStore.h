@@ -19,6 +19,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace spades {
@@ -40,7 +41,27 @@ namespace spades {
 			uint32_t offset[Width][Height];
 			/** Number of `pool` slots reserved for each column. */
 			uint8_t capacity[Width][Height];
-			std::vector<uint32_t> pool;
+			/**
+			 * The pool, in pieces: one that has to move as it grows would need twice
+			 * the memory for that moment. No column crosses from one into another.
+			 */
+			enum : uint32_t { PieceBits = 16, PieceSize = 1U << PieceBits };
+			std::vector<std::unique_ptr<uint32_t[]>> pieces;
+			uint32_t poolSize = 0;
+
+			inline uint32_t *At(uint32_t position) const {
+				return pieces[position >> PieceBits].get() + (position & (PieceSize - 1));
+			}
+			/** Room for `count` colours, right behind the last ones if that is possible. */
+			uint32_t Allocate(uint32_t count) {
+				if ((poolSize & (PieceSize - 1)) + count > PieceSize)
+					poolSize = (poolSize + PieceSize - 1) & ~(PieceSize - 1);
+				const uint32_t position = poolSize;
+				poolSize += count;
+				while (pieces.size() * PieceSize < poolSize)
+					pieces.emplace_back(new uint32_t[PieceSize]);
+				return position;
+			}
 
 			// two 32-bit halves: the EE has no 64-bit multiply
 			static inline int CountBits32(uint32_t v) {
@@ -55,7 +76,9 @@ namespace spades {
 			}
 
 		public:
-			PS2ColorStore() : mask{}, offset{}, capacity{} { pool.reserve(768 * 1024); }
+			PS2ColorStore() : mask{}, offset{}, capacity{} {}
+			PS2ColorStore(const PS2ColorStore &) = delete;
+			void operator=(const PS2ColorStore &) = delete;
 
 			static inline uint32_t DirtColor(int x, int y, int z) {
 				uint32_t h = static_cast<uint32_t>(x) * 73856093U ^
@@ -72,7 +95,7 @@ namespace spades {
 					return DirtColor(x, y, z);
 				uint64_t below = m & (bit - 1);
 				// the top voxel of a column is the common case
-				return pool[offset[x][y] + (below ? CountBits(below) : 0)];
+				return At(offset[x][y])[below ? CountBits(below) : 0];
 			}
 
 			void Set(int x, int y, int z, uint32_t color) {
@@ -80,7 +103,7 @@ namespace spades {
 				uint64_t bit = 1ULL << z;
 				int index = CountBits(m & (bit - 1));
 				if (m & bit) {
-					pool[offset[x][y] + index] = color;
+					At(offset[x][y])[index] = color;
 					return;
 				}
 
@@ -92,21 +115,22 @@ namespace spades {
 					int newCapacity = count == 0 ? 1 : count + 4;
 					if (newCapacity > 64)
 						newCapacity = 64;
-					uint32_t newOffset = static_cast<uint32_t>(pool.size());
-					if (offset[x][y] + capacity[x][y] == pool.size() && capacity[x][y] > 0) {
+					const uint32_t oldOffset = offset[x][y];
+					const uint32_t used = oldOffset & (PieceSize - 1);
+					if (oldOffset + capacity[x][y] == poolSize && capacity[x][y] > 0 &&
+					    used + newCapacity <= PieceSize) {
 						// already the last column in the pool: grow in place
-						newOffset = offset[x][y];
-						pool.resize(newOffset + newCapacity);
+						poolSize = oldOffset + newCapacity;
 					} else {
-						pool.resize(newOffset + newCapacity);
+						const uint32_t newOffset = Allocate(newCapacity);
 						for (int i = 0; i < count; i++)
-							pool[newOffset + i] = pool[offset[x][y] + i];
+							At(newOffset)[i] = At(oldOffset)[i];
+						offset[x][y] = newOffset;
 					}
-					offset[x][y] = newOffset;
 					capacity[x][y] = static_cast<uint8_t>(newCapacity);
 				}
 
-				uint32_t *column = &pool[offset[x][y]];
+				uint32_t *column = At(offset[x][y]);
 				for (int i = count; i > index; i--)
 					column[i] = column[i - 1];
 				column[index] = color;

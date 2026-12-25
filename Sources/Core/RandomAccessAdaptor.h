@@ -93,6 +93,14 @@ namespace spades {
 			ExpandTo(length);
 		}
 
+#ifdef OPENSPADES_PS2
+		/**
+		 * Frees the part of the buffer before `offset`, which must not be read again. A
+		 * whole decoded map is too much for the PS2's memory.
+		 */
+		void Forget(std::size_t offset);
+#endif
+
 	private:
 		/**
 		 * Tries to ensure `buffer` is at least `newBufferSize` bytes long.
@@ -112,5 +120,9 @@ namespace spades {
 
 		IStream &inner;
 		std::vector<char> buffer;
+#ifdef OPENSPADES_PS2
+		/** The offset that `buffer` starts at. */
+		std::size_t forgotten = 0;
+#endif
 	};
 } // namespace spades

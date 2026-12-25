@@ -539,6 +539,9 @@ namespace spades {
 					for (;;) {
 						// Read a block ahead in attempt to minimize the number of calls to
 						// `IStream::Read`
+#ifdef OPENSPADES_PS2
+						view.Forget(pos);
+#endif
 						view.Prefetch(pos + 512);
 
 						int i;
