@@ -124,8 +124,9 @@ namespace ps2 {
 		void Blocks(const BlockScene &scene, float top, float bottom);
 		/** A list of plain triangles. */
 		void List(const SolidVertex *vertices, int count);
+		void Dots(const Dot *dots, int count, const BlockScene &scene);
 		/** Makes a list to call. It starts and ends with a DMA tag of its own. */
-		const void *AddSolids(const Solids &solids);
+		const void *AddSolids(const Solids &solids, const BlockScene *scene);
 		void Models(const Solids &solids);
 		/**
 		 * From camera space to VU1's numbers, which are still to be divided by the last one.

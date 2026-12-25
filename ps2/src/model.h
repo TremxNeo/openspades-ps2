@@ -94,7 +94,7 @@ namespace ps2 {
 		/** Everything so far. */
 		Solids Get() const {
 			return {places.data(), batches.data(), static_cast<int>(batches.size()), triangles.data(),
-			        static_cast<int>(triangles.size())};
+			        static_cast<int>(triangles.size()), nullptr, 0};
 		}
 		void Clear() {
 			triangles.clear();

@@ -9,6 +9,7 @@
 #include <Core/Math.h>
 
 #include "camera.h"
+#include "dots.h"
 #include "gfx.h"
 #include "model.h"
 #include "surface_map.h"
@@ -16,8 +17,7 @@
 namespace ps2 {
 	/**
 	 * Block fragments, explosions and falling blocks: the port's version of the
-	 * local entities in `Sources/Client/Client_LocalEnts.cpp`, with fewer
-	 * particles.
+	 * local entities in `Sources/Client/Client_LocalEnts.cpp`.
 	 */
 	class Effects {
 	public:
@@ -30,7 +30,8 @@ namespace ps2 {
 		/** A bullet or spade hit a block. */
 		void BlockFragments(spades::Vector3 origin, uint32_t color);
 		/** A block was destroyed. */
-		void BlockDestroyFragments(spades::IntVector3 block, uint32_t color);
+		void BlockDestroyFragments(spades::IntVector3 block, uint32_t color,
+		                           spades::Vector3 towards = spades::MakeVector3(0, 0, 0));
 		void Explosion(spades::Vector3 origin);
 		void Splash(spades::Vector3 origin);
 		/** Somebody was hit. */
@@ -42,25 +43,23 @@ namespace ps2 {
 		/** How hard explosions shake the camera now, 0 to 1. */
 		float GetVibration() const { return vibration; }
 
-		void DrawSolid(ModelRenderer &renderer, const Camera &cam);
+		void DrawFalling(ModelRenderer &renderer, const Camera &cam);
+		/** The fragments, which `Gfx::Scene` draws. */
+		void AddDots(Solids &solids) const;
 		void DrawTrails(ModelRenderer &renderer);
-		void DrawSmoke(Gfx &gfx, const Camera &cam, const Atmosphere &atmosphere) const;
+		void DrawSmoke(Gfx &gfx, const Camera &cam, const Atmosphere &atmosphere);
 
 		/** True if no block is between the two points. */
 		bool IsVisible(spades::Vector3 eye, spades::Vector3 point) const;
 
 	private:
-		struct Fragment {
-			spades::Vector3 position, velocity;
-			float radius, timeLeft, damp, gravity;
-			uint32_t color;
-		};
 		struct Smoke {
 			spades::Vector3 position, velocity;
-			float radius, growth, growthDamp;
-			float age, lifeTime, fadeTime;
+			float radius, growth, growthDrag;
+			float age, lifeTime, fadeTime, appearTime;
 			float r, g, b, opacity;
 			bool glow;
+			bool isNew = true, isVisible = false;
 		};
 		struct Trail {
 			spades::Vector3 from, direction;
@@ -71,21 +70,47 @@ namespace ps2 {
 		};
 		struct FallingBlock;
 
-		enum { MaxFragments = 128, MaxSmoke = 32, MaxTrails = 32 };
+		enum { MaxFragments = 1024, MaxSmoke = 96, MaxTrails = 32 };
 
 		spades::client::GameMap &map;
 		const SurfaceMap &surface;
-		std::vector<Fragment> fragments;
+		Dot fragments[MaxFragments];
+		int numFragments = 0;
 		std::vector<Smoke> smoke;
 		std::vector<Trail> trails;
 		std::vector<std::unique_ptr<FallingBlock>> falling;
 		/** These may still be in the last picture, which the GS draws in the meantime. */
 		std::vector<std::unique_ptr<FallingBlock>> fallen;
-		std::size_t oldestFragment = 0;
+		/** Which one makes room for the next if there are too many. */
+		int oldestFragment = 0;
+		/** Around the blocks that are gone since the last `Update`, if there are any. */
+		spades::AABB3 gone;
+		bool isGone = false;
+		unsigned int smokeTurn = 0;
 		float vibration = 0.f;
 		spades::Vector3 lastEye;
 
-		void AddFragment(const Fragment &);
+		struct Shower {
+			int count;
+			float speed;
+			/** The smallest, and what chance may add. */
+			float radius, moreRadius;
+			/** The same for how many seconds they last. */
+			float time, moreTime;
+			float gravity;
+			/** How much of the speed is lost in a second: a part, and more for large ones. */
+			float drag = 0.f, lessDrag = 0.f;
+		};
+		void Throw(const Shower &, spades::Vector3 origin, uint32_t color,
+		           spades::Vector3 towards = spades::MakeVector3(0, 0, 0));
+		/** Where there is room around a place. */
+		spades::Vector3 GetWayOut(spades::Vector3 origin) const;
+		Dot &AddFragment(spades::Vector3 position, uint32_t color);
+		/** A fragment gets into another block, or against it. */
+		void EnterBlock(Dot &, float dt);
+		void Light(Dot &) const;
+		/** Coloured dust. */
+		void Dust(spades::Vector3 origin, uint32_t color, float radius, float time);
 		void AddSmoke(const Smoke &);
 		bool UpdateFalling(FallingBlock &, float dt);
 	};

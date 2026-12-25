@@ -166,7 +166,9 @@ namespace ps2 {
 		void WatchNobody() { watched = -1; }
 		bool IsWatching(spades::client::Player &p) const { return watched == p.GetId(); }
 
-		void Fragments(spades::IntVector3 block);
+		void Fragments(spades::IntVector3 block, spades::Vector3 towards = spades::MakeVector3(0, 0, 0));
+		/** The same for each block around the one where a grenade was. */
+		void BlastFragments(spades::IntVector3 center);
 		uint32_t GetBlockColor(spades::IntVector3 block);
 		void PlayRandom(SoundId first, int count, spades::Vector3 position,
 		                SoundParam param = SoundParam());

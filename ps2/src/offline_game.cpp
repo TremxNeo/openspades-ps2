@@ -155,12 +155,9 @@ namespace ps2 {
 			std::vector<IntVector3> cells;
 			for (int x = -1; x <= 1; x++)
 				for (int y = -1; y <= 1; y++)
-					for (int z = -1; z <= 1; z++) {
-						cells.push_back(
-						  IntVector3::Make(center.x + x, center.y + y, center.z + z));
-						if (SampleRandomInt(0, 2) == 0)
-							Fragments(cells.back());
-					}
+					for (int z = -1; z <= 1; z++)
+						cells.push_back(center + IntVector3::Make(x, y, z));
+			BlastFragments(center);
 			world->DestroyBlock(cells);
 		}
 

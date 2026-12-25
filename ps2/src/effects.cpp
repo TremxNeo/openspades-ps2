@@ -32,9 +32,8 @@ namespace ps2 {
 		float RandomRadius(float base, float extra) {
 			return base + SampleRandomFloat() * SampleRandomFloat() * extra;
 		}
-		uint32_t WithAlpha(uint32_t color, float alpha) {
-			return (color & 0xffffff) | (static_cast<uint32_t>(alpha * 128.f) << 24);
-		}
+		/** Closer than this, there is more to see. */
+		constexpr float NearDistance = 48.f;
 	} // namespace
 
 	struct Effects::FallingBlock {
@@ -47,14 +46,14 @@ namespace ps2 {
 
 	Effects::Effects(spades::client::GameMap &map, const SurfaceMap &surface)
 	    : map(map), surface(surface) {
-		fragments.reserve(MaxFragments);
 		smoke.reserve(MaxSmoke);
 		lastEye = MakeVector3(0, 0, 0);
 	}
 	Effects::~Effects() {}
 
 	void Effects::Clear() {
-		fragments.clear();
+		numFragments = 0;
+		isGone = false;
 		smoke.clear();
 		trails.clear();
 		falling.clear();
@@ -103,50 +102,142 @@ namespace ps2 {
 		}
 	}
 
-	void Effects::AddFragment(const Fragment &f) {
-		if (fragments.size() < MaxFragments) {
-			fragments.push_back(f);
-		} else {
+	void Effects::Light(Dot &f) const {
+		const Vector3 light = surface.LightAt(MakeVector3(f.x, f.y, f.z));
+		f.r = static_cast<float>(f.color & 0xff) * light.x;
+		f.g = static_cast<float>((f.color >> 8) & 0xff) * light.y;
+		f.b = static_cast<float>((f.color >> 16) & 0xff) * light.z;
+	}
+
+	Dot &Effects::AddFragment(Vector3 position, uint32_t color) {
+		if (numFragments < MaxFragments)
+			numFragments++;
+		else
 			oldestFragment = (oldestFragment + 1) % MaxFragments;
-			fragments[oldestFragment] = f;
+		Dot &f = fragments[numFragments < MaxFragments ? numFragments - 1 : oldestFragment];
+		f.x = position.x;
+		f.y = position.y;
+		f.z = position.z;
+		f.color = color;
+		Light(f);
+		return f;
+	}
+
+	void Effects::Throw(const Shower &shower, Vector3 origin, uint32_t color, Vector3 towards) {
+		for (int i = 0; i < shower.count; i++) {
+			const Vector3 dir = RandomDirection() + towards * 0.5f;
+			Dot &f = AddFragment(origin + dir * 0.1f, color);
+			f.velocityX = dir.x * shower.speed;
+			f.velocityY = dir.y * shower.speed;
+			f.velocityZ = dir.z * shower.speed;
+			f.radius = RandomRadius(shower.radius, shower.moreRadius);
+			f.timeLeft = shower.time + SampleRandomFloat() * shower.moreTime;
+			f.gravity = shower.gravity;
+			f.drag = std::max(shower.drag - shower.lessDrag * f.radius, 0.f);
 		}
 	}
+
+	Vector3 Effects::GetWayOut(Vector3 origin) const {
+		const IntVector3 p = origin.Floor();
+		if (map.ClipWorld(p.x, p.y, p.z))
+			return MakeVector3(0, 0, 0);
+		auto wall = [&](int x, int y, int z) {
+			return map.ClipWorld(p.x + x, p.y + y, p.z + z) ? 1.f : 0.f;
+		};
+		return MakeVector3(wall(-1, 0, 0) - wall(1, 0, 0), wall(0, -1, 0) - wall(0, 1, 0),
+		                   wall(0, 0, -1) - wall(0, 0, 1));
+	}
+
+	void Effects::EnterBlock(Dot &f, float dt) {
+		const Vector3 last = MakeVector3(f.x, f.y, f.z);
+		Vector3 velocity = MakeVector3(f.velocityX, f.velocityY, f.velocityZ);
+		Vector3 position = last + velocity * dt;
+		velocity.z += 32.f * dt * f.gravity;
+		const IntVector3 cell = position.Floor();
+		if (map.ClipWorld(cell.x, cell.y, cell.z)) {
+			const IntVector3 from = last.Floor();
+			if (cell.z != from.z && ((cell.x == from.x && cell.y == from.y) ||
+			                         !map.ClipWorld(cell.x, cell.y, from.z))) {
+				velocity.z = -velocity.z;
+				// Almost all of them end up on the ground, where there is nothing to do anymore.
+				if (velocity.z < 0.f && velocity.GetPoweredLength() < 2.f) {
+					velocity = MakeVector3(0, 0, 0);
+					f.gravity = 0.f;
+				}
+			} else if (cell.x != from.x && ((cell.y == from.y && cell.z == from.z) ||
+			                                !map.ClipWorld(from.x, cell.y, cell.z)))
+				velocity.x = -velocity.x;
+			else if (cell.y != from.y && ((cell.x == from.x && cell.z == from.z) ||
+			                              !map.ClipWorld(cell.x, from.y, cell.z)))
+				velocity.y = -velocity.y;
+			velocity *= .36f;
+			position = last;
+		}
+		velocity *= 1.f - f.drag * dt; // close to pow(1 - drag, dt)
+		f.x = position.x;
+		f.y = position.y;
+		f.z = position.z;
+		f.velocityX = velocity.x;
+		f.velocityY = velocity.y;
+		f.velocityZ = velocity.z;
+		f.timeLeft -= dt;
+		Light(f);
+	}
+
 	void Effects::AddSmoke(const Smoke &s) {
 		if (smoke.size() < MaxSmoke)
 			smoke.push_back(s);
 	}
 
-	void Effects::BlockFragments(Vector3 origin, uint32_t color) {
-		if ((origin - lastEye).GetLength() > MaxDistance)
-			return;
-		for (int i = 0; i < 7; i++) {
-			Fragment f;
-			f.position = origin;
-			f.velocity = RandomDirection() * 7.f;
-			f.radius = RandomRadius(0.2f, 0.1f) * 0.5f;
-			f.timeLeft = 2.f;
-			f.damp = 1.f;
-			f.gravity = .9f;
-			f.color = color;
-			AddFragment(f);
-		}
+	void Effects::Dust(Vector3 origin, uint32_t color, float radius, float time) {
+		Smoke s;
+		s.position = origin;
+		s.velocity = RandomDirection() * 0.7f;
+		s.radius = RandomRadius(radius, 0.2f);
+		s.growth = 0.8f;
+		s.growthDrag = 0.f;
+		s.age = 0.f;
+		s.lifeTime = s.fadeTime = time + SampleRandomFloat() * time;
+		s.appearTime = 0.06f;
+		// a little paler than what it comes from
+		s.r = static_cast<float>(color & 0xff) / 255.f * 0.8f + 0.2f;
+		s.g = static_cast<float>((color >> 8) & 0xff) / 255.f * 0.8f + 0.2f;
+		s.b = static_cast<float>((color >> 16) & 0xff) / 255.f * 0.8f + 0.2f;
+		s.opacity = 0.3f;
+		s.glow = false;
+		AddSmoke(s);
 	}
 
-	void Effects::BlockDestroyFragments(IntVector3 block, uint32_t color) {
-		const Vector3 origin = MakeVector3(block.x + .5f, block.y + .5f, block.z + .5f);
-		if ((origin - lastEye).GetLength() > MaxDistance)
+	void Effects::BlockFragments(Vector3 origin, uint32_t color) {
+		const float distance = (origin - lastEye).GetLength();
+		if (distance > MaxDistance)
 			return;
-		for (int i = 0; i < 8; i++) {
-			Fragment f;
-			f.position = origin;
-			f.velocity = RandomDirection() * 7.f;
-			f.radius = RandomRadius(0.3f, 0.2f) * 0.5f;
-			f.timeLeft = 2.f;
-			f.damp = 1.f;
-			f.gravity = 1.f;
-			f.color = color;
-			AddFragment(f);
-		}
+		const Vector3 out = GetWayOut(origin);
+		Throw({7, 7.f, .1f, .05f, 2.f, 0.f, .9f}, origin, color, out);
+		if (distance > NearDistance)
+			return;
+		Throw({8, 11.f, .04f, .06f, 2.f, 0.f, .9f}, origin, color, out);
+		for (int i = 0; i < 2; i++)
+			Dust(origin, color, 0.5f, 0.3f);
+	}
+
+	void Effects::BlockDestroyFragments(IntVector3 block, uint32_t color, Vector3 towards) {
+		const Vector3 origin = MakeVector3(block.x + .5f, block.y + .5f, block.z + .5f);
+		const float distance = (origin - lastEye).GetLength();
+		if (distance > MaxDistance)
+			return;
+		// what lay on it falls again
+		const Vector3 around = MakeVector3(1.6f, 1.6f, 1.6f);
+		if (!isGone)
+			gone = spades::AABB3(origin, origin);
+		isGone = true;
+		gone += origin - around;
+		gone += origin + around;
+		Throw({8, 7.f, .15f, .1f, 2.f, 0.5f, 1.f}, origin, color, towards);
+		if (distance > NearDistance)
+			return;
+		Throw({8, 9.f, .05f, .08f, 2.f, 1.f, 1.f}, origin, color, towards);
+		Dust(origin, color, 0.7f, 0.4f);
 	}
 
 	void Effects::Explosion(Vector3 origin) {
@@ -155,37 +246,41 @@ namespace ps2 {
 			return;
 		vibration = std::min(vibration + 2.f / (distance + 5.f), 0.4f);
 
-		for (int i = 0; i < 28; i++) {
-			const Vector3 dir = RandomDirection();
-			Fragment f;
-			f.position = origin + dir * .2f;
-			f.velocity = dir * 20.f;
-			f.radius = RandomRadius(0.1f, 0.2f) * 0.6f;
-			f.timeLeft = 2.5f + SampleRandomFloat() * 1.5f;
-			f.damp = .1f + f.radius * 3.f;
-			f.gravity = 1.f;
-			f.color = RGBA(3, 8, 0);
-			AddFragment(f);
-		}
+		const Vector3 out = GetWayOut(origin);
+		Throw({distance > NearDistance ? 32 : 64, 20.f, .06f, .12f, 2.5f, 1.5f, 1.f, .9f, 3.f},
+		      origin, RGBA(3, 8, 0), out);
 		Smoke s;
 		s.position = origin;
 		s.age = 0.f;
 		s.glow = false;
-		s.growthDamp = .2f;
+		s.growthDrag = 1.6f;
+		// quick smoke, and then some that stays
 		for (int i = 0; i < 6; i++) {
-			s.velocity = RandomDirection() * 2.f;
+			s.velocity = RandomDirection() * 2.f + out;
 			s.velocity.z *= 0.4f;
 			s.radius = RandomRadius(.8f, .6f);
-			s.growth = 1.f;
-			s.lifeTime = 1.2f + SampleRandomFloat() * 1.2f;
-			s.fadeTime = s.lifeTime;
+			s.growth = 2.f;
+			s.lifeTime = s.fadeTime = 1.2f + SampleRandomFloat() * 1.2f;
+			s.appearTime = 0.f;
 			s.r = s.g = s.b = .55f + SampleRandomFloat() * 0.1f;
 			s.opacity = .5f;
 			AddSmoke(s);
 		}
+		for (int i = 0; i < 8; i++) {
+			s.velocity = RandomDirection() * 2.f;
+			s.velocity.z *= 0.2f;
+			s.radius = RandomRadius(1.5f, .8f);
+			s.growth = .4f;
+			s.lifeTime = s.fadeTime = 2.f + SampleRandomFloat() * 3.f;
+			s.appearTime = .1f;
+			s.r = s.g = s.b = .4f + SampleRandomFloat() * 0.1f;
+			s.opacity = .25f;
+			AddSmoke(s);
+		}
 		s.glow = true;
+		s.appearTime = 0.f;
 		for (int i = 0; i < 4; i++) {
-			s.velocity = RandomDirection() * 6.f;
+			s.velocity = (RandomDirection() + out) * 6.f;
 			s.radius = RandomRadius(.7f, .6f);
 			s.growth = 6.f;
 			s.lifeTime = .18f + SampleRandomFloat() * .1f;
@@ -204,9 +299,10 @@ namespace ps2 {
 		Smoke s;
 		s.age = 0.f;
 		s.glow = false;
-		s.growthDamp = .2f;
+		s.growthDrag = 1.6f;
 		s.r = s.g = s.b = .9f;
 		s.opacity = .4f;
+		s.appearTime = 0.f;
 		for (int i = 0; i < 6; i++) {
 			s.position = origin;
 			s.velocity = RandomDirection() * 2.f;
@@ -222,17 +318,7 @@ namespace ps2 {
 	void Effects::Blood(Vector3 origin) {
 		if ((origin - lastEye).GetLength() > MaxDistance)
 			return;
-		for (int i = 0; i < 8; i++) {
-			Fragment f;
-			f.position = origin;
-			f.velocity = RandomDirection() * 10.f;
-			f.radius = RandomRadius(0.1f, 0.2f) * 0.6f;
-			f.timeLeft = 2.f;
-			f.damp = 1.f;
-			f.gravity = .7f;
-			f.color = RGBA(128, 5, 10);
-			AddFragment(f);
-		}
+		Throw({12, 10.f, .06f, .12f, 2.f, 0.f, .7f}, origin, RGBA(128, 5, 10));
 	}
 
 	void Effects::Tracer(Vector3 from, Vector3 to, float speed) {
@@ -303,26 +389,18 @@ namespace ps2 {
 		vibration = std::min(vibration + f.numBlocks / 100.f / (distance + 5.f), 0.4f);
 		const VoxelModel &voxels = *f.voxels;
 		const Matrix4 toWorld = f.matrix * Matrix4::Translate(voxels.GetOrigin());
-		const int every = f.numBlocks / 48 + 1;
+		const int every = f.numBlocks / 96 + 1;
 		int n = 0;
 		for (int x = 0; x < voxels.GetWidth(); x++)
 			for (int y = 0; y < voxels.GetHeight(); y++)
 				for (int z = 0; z < voxels.GetDepth(); z++) {
 					if (!voxels.IsSolid(x, y, z) || n++ % every)
 						continue;
-					Fragment p;
-					p.position =
-					  (toWorld * MakeVector3((float)x, (float)y, (float)z)).GetXYZ();
-					p.velocity = RandomDirection() * 8.f;
-					p.radius = RandomRadius(0.3f, 0.1f);
-					p.timeLeft = 2.f;
-					p.damp = .6f;
-					p.gravity = 1.f;
-					p.color = voxels.GetColor(x, y, z);
-					for (int i = 0; i < (f.numBlocks < 16 ? 4 : 2); i++) {
-						AddFragment(p);
-						p.velocity = RandomDirection() * 8.f;
-					}
+					const Vector3 at = (toWorld * MakeVector3((float)x, (float)y, (float)z)).GetXYZ();
+					Throw({f.numBlocks < 128 ? 4 : 3, 8.f, .2f, .2f, 2.f, 1.f, 1.f, .4f}, at,
+					      voxels.GetColor(x, y, z));
+					if (n % 8 == 0)
+						Dust(at, voxels.GetColor(x, y, z), 1.f, .6f);
 				}
 		return false;
 	}
@@ -340,37 +418,19 @@ namespace ps2 {
 			}
 		}
 
-		for (std::size_t i = 0; i < fragments.size();) {
-			Fragment &f = fragments[i];
-			f.timeLeft -= dt;
-			if (f.timeLeft <= 0.f) {
-				f = fragments.back();
-				fragments.pop_back();
-				continue;
-			}
-			i++;
-
-			const Vector3 last = f.position;
-			f.position += f.velocity * dt;
-			f.velocity.z += 32.f * dt * f.gravity;
-			const IntVector3 cell = f.position.Floor();
-			if (map.ClipWorld(cell.x, cell.y, cell.z)) {
-				const IntVector3 from = last.Floor();
-				if (cell.z != from.z && ((cell.x == from.x && cell.y == from.y) ||
-				                         !map.ClipWorld(cell.x, cell.y, from.z)))
-					f.velocity.z = -f.velocity.z;
-				else if (cell.x != from.x && ((cell.y == from.y && cell.z == from.z) ||
-				                              !map.ClipWorld(from.x, cell.y, cell.z)))
-					f.velocity.x = -f.velocity.x;
-				else if (cell.y != from.y && ((cell.x == from.x && cell.z == from.z) ||
-				                              !map.ClipWorld(cell.x, from.y, cell.z)))
-					f.velocity.y = -f.velocity.y;
-				f.velocity *= .36f;
-				f.position = last;
-			}
-			if (f.damp != 1.f)
-				f.velocity *= 1.f - (1.f - f.damp) * dt; // close to pow(damp, dt)
+		const DotStep step(dt);
+		for (int i = 0; i < numFragments;) {
+			Dot &f = fragments[i];
+			if (isGone && f.gravity == 0.f && gone.Contains(MakeVector3(f.x, f.y, f.z)))
+				f.gravity = 1.f;
+			if (!MoveDot(f, step))
+				EnterBlock(f, dt);
+			if (f.timeLeft > 0.f)
+				i++;
+			else
+				f = fragments[--numFragments];
 		}
+		isGone = false;
 
 		for (std::size_t i = 0; i < trails.size();) {
 			Trail &t = trails[i];
@@ -395,25 +455,21 @@ namespace ps2 {
 			i++;
 			s.position += s.velocity * dt;
 			s.radius += s.growth * dt;
-			s.growth *= powf(s.growthDamp, dt);
+			s.growth *= 1.f - s.growthDrag * dt;
 		}
 	}
 
-	void Effects::DrawSolid(ModelRenderer &renderer, const Camera &cam) {
+	void Effects::DrawFalling(ModelRenderer &renderer, const Camera &cam) {
 		lastEye = MakeVector3(cam.x, cam.y, cam.z);
 		for (const auto &f : falling) {
 			renderer.SetLight(surface.LightAt(f->matrix.GetOrigin()));
 			renderer.Add(*f->model, f->matrix);
 		}
-		for (const Fragment &f : fragments) {
-			const Vector3 v = cam.ToView(f.position);
-			if (v.z < 0.2f || fabsf(v.x) > v.z * cam.tanX * 1.2f ||
-			    fabsf(v.y) > v.z * cam.tanY * 1.2f)
-				continue;
-			renderer.SetLight(surface.LightAt(f.position));
-			renderer.AddDot(f.position, f.radius * 2.f,
-			                WithAlpha(f.color, std::min(f.timeLeft, 1.f)));
-		}
+	}
+
+	void Effects::AddDots(Solids &solids) const {
+		solids.dots = fragments;
+		solids.dotCount = numFragments;
 	}
 
 	void Effects::DrawTrails(ModelRenderer &renderer) {
@@ -425,10 +481,18 @@ namespace ps2 {
 		}
 	}
 
-	void Effects::DrawSmoke(Gfx &gfx, const Camera &cam, const Atmosphere &atmosphere) const {
-		for (const Smoke &s : smoke) {
+	void Effects::DrawSmoke(Gfx &gfx, const Camera &cam, const Atmosphere &atmosphere) {
+		smokeTurn++;
+		for (std::size_t i = 0; i < smoke.size(); i++) {
+			Smoke &s = smoke[i];
 			const Vector3 v = cam.ToView(s.position);
-			if (v.z < 0.5f || !IsVisible(lastEye, s.position))
+			if (v.z < 0.5f)
+				continue;
+			// it takes a while to look, so not all of them do in the same picture
+			if (s.isNew || ((i + smokeTurn) & 3) == 0)
+				s.isVisible = IsVisible(lastEye, s.position);
+			s.isNew = false;
+			if (!s.isVisible)
 				continue;
 			float x, y;
 			cam.ViewToScreen(v, x, y);
@@ -436,8 +500,8 @@ namespace ps2 {
 			const float w = size * (ViewW * 0.5f) / cam.tanX, h = size * (ViewH * 0.5f) / cam.tanY;
 			if (x < -w || y < -h || x > ViewW + w || y > ViewH + h)
 				continue;
-			const float alpha =
-			  s.opacity * std::min(1.f, (s.lifeTime - s.age) / s.fadeTime);
+			const float alpha = s.opacity * std::min(1.f, (s.lifeTime - s.age) / s.fadeTime) *
+			                    (s.age < s.appearTime ? s.age / s.appearTime : 1.f);
 			const Vector3 light =
 			  s.glow ? MakeVector3(1.f, 1.f, 1.f) : surface.LightAt(s.position);
 			uint32_t color =

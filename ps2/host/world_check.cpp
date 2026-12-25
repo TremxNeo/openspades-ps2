@@ -16,6 +16,7 @@
 #include <Core/VoxelModel.h>
 
 #include "../src/aim_assist.h"
+#include "../src/effects.h"
 #include "../src/flashlights.h"
 #include "../src/pace.h"
 #include "../src/shadow.h"
@@ -379,6 +380,124 @@ namespace {
 	}
 
 	/** Only for enemies that one can see, and only while the crosshair is close to them. */
+	/** What the GS gets for fragments, against the camera that everything else uses. */
+	void CheckDots() {
+		using spades::Vector3;
+		const Vector3 eye = MakeVector3(100.3f, 200.7f, 40.2f);
+		const Vector3 front = MakeVector3(0.5f, -0.7f, 0.3f).Normalize();
+		const Camera cam = Camera::Look(eye, front, 0.6f, ViewW / static_cast<float>(ViewH));
+		std::unique_ptr<Atmosphere> air(new Atmosphere());
+		air->Set(Atmosphere::Style(), spades::IntVector3(120, 150, 170), Distance);
+		const DotView view(cam, *air, ViewW, ViewH, 1000.f, WorldDepth * 65535.f, 65535.f);
+		int wrong = 0, shown = 0;
+		alignas(16) uint64_t words[4];
+		for (int i = 0; i < 20000; i++) {
+			auto any = [] { return spades::SampleRandomFloat() * 2.f - 1.f; };
+			Dot dot = {};
+			const Vector3 at = eye + MakeVector3(any(), any(), any()) * (i & 1 ? 3.f : 60.f);
+			dot.x = at.x, dot.y = at.y, dot.z = at.z;
+			dot.radius = 0.1f;
+			dot.r = 200.f, dot.g = 100.f, dot.b = 50.f;
+			dot.timeLeft = 0.5f;
+			const Vector3 v = cam.ToView(at);
+			const bool isShown = view.Draw(&dot, 1, words) == 1;
+			const float beside = std::max(fabsf(v.x) / cam.tanX, fabsf(v.y) / cam.tanY) / v.z;
+			if (v.z < 0.199f || beside > 1.21f) {
+				wrong += isShown;
+				continue;
+			}
+			if (v.z < 0.201f || beside > 1.19f)
+				continue;
+			if (!isShown) {
+				wrong++;
+				continue;
+			}
+			shown++;
+			float x, y;
+			cam.ViewToScreen(v, x, y);
+			auto part = [&](int word, int shift) { return ((words[word] >> shift) & 0xffff) / 16.f - 1000.f; };
+			const float half = std::max(0.1f / v.z * ViewW * 0.5f / cam.tanX, 1.f);
+			wrong += fabsf((part(2, 0) + part(3, 0)) * 0.5f - x) > 0.2f ||
+			         fabsf((part(2, 16) + part(3, 16)) * 0.5f - y) > 0.2f ||
+			         fabsf((part(3, 0) - part(2, 0)) * 0.5f - half) > 0.1f ||
+			         fabsf((words[3] >> 32) / 65535.f - std::min(WorldDepth / v.z, 1.f)) > 0.001f;
+			const float dx = at.x - eye.x, dy = at.y - eye.y;
+			const uint32_t want = air->Fog(RGBA(200, 100, 50, 64), sqrtf(dx * dx + dy * dy));
+			for (int k = 0; k < 32; k += 8)
+				wrong += std::abs(static_cast<int>((words[0] >> k) & 255) - static_cast<int>((want >> k) & 255)) > 2;
+		}
+		std::printf("     %d dots in the picture\n", shown);
+		Check(wrong == 0 && shown > 1000, "fragments are where the camera sees them, in the fog");
+
+		Dot dot = {};
+		dot.x = dot.y = dot.z = 10.5f;
+		dot.velocityX = 6.f, dot.velocityZ = -3.f;
+		dot.gravity = 1.f, dot.drag = 0.5f, dot.timeLeft = 1.f;
+		const DotStep step(1.f / 60.f);
+		int steps = 0;
+		while (MoveDot(dot, step))
+			steps++;
+		Check(steps == 5 && fabsf(dot.x - 10.99f) < 0.01f && dot.velocityX < 5.9f && dot.velocityZ > -0.5f &&
+		        fabsf(dot.timeLeft - 1.f + 5.f / 60.f) < 0.001f,
+		      "they fly on until they leave their block");
+	}
+
+	/** Fragments that nothing holds, on a flat map. */
+	void CheckFragments() {
+		using spades::Vector3;
+		auto map = spades::Handle<GameMap>::New();
+		for (int x = 0; x < 64; x++)
+			for (int y = 0; y < 64; y++)
+				for (int z = 40; z < 64; z++)
+					map->Set(x, y, z, true, 0xff808080, true);
+		SurfaceMap surface(*map, spades::IntVector3(120, 150, 170));
+		std::unique_ptr<Effects> effects(new Effects(*map, surface));
+		Camera cam;
+		cam.x = cam.y = 30.f;
+		cam.z = 36.f;
+		std::unique_ptr<Atmosphere> air(new Atmosphere());
+		ModelRenderer renderer(cam, *air);
+		effects->DrawFalling(renderer, cam);
+		auto dots = [&] {
+			Solids solids = {};
+			effects->AddDots(solids);
+			return std::vector<Dot>(solids.dots, solids.dots + solids.dotCount);
+		};
+		for (int i = 0; i < 9; i++)
+			effects->BlockDestroyFragments(spades::IntVector3::Make(30 + i % 3, 30 + i / 3, 38), 0x808080);
+		const std::size_t thrown = dots().size();
+		Check(thrown == 9 * 16, "each block of a hole comes apart into 16 pieces");
+		int resting = 0, below = 0;
+		for (int i = 0; i < 110; i++)
+			effects->Update(1.f / 60.f);
+		for (const Dot &d : dots()) {
+			resting += d.gravity == 0.f;
+			below += d.z >= 40.f;
+		}
+		std::printf("     %d of %d lie on the ground\n", resting, static_cast<int>(dots().size()));
+		Check(below == 0 && resting > static_cast<int>(dots().size()) * 9 / 10 && dots().size() > 100,
+		      "they fall on the ground and lie there");
+		for (int x = 28; x < 36; x++)
+			for (int y = 28; y < 36; y++)
+				map->Set(x, y, 40, false, 0, true);
+		for (int x = 28; x < 36; x += 2)
+			for (int y = 28; y < 36; y += 2)
+				effects->BlockDestroyFragments(spades::IntVector3::Make(x, y, 40), 0x808080);
+		effects->Update(1.f / 60.f);
+		int floating = 0;
+		for (const Dot &d : dots())
+			floating += d.gravity == 0.f && d.x >= 28.f && d.x < 36.f && d.y >= 28.f && d.y < 36.f;
+		Check(floating == 0, "and fall on when the ground is gone");
+		for (int i = 0; i < 20; i++)
+			effects->Explosion(MakeVector3(30.f, 30.f, 38.f));
+		for (int i = 0; i < 40; i++)
+			effects->BlockDestroyFragments(spades::IntVector3::Make(30, 30, 30), 0x808080);
+		Check(dots().size() == 1024, "there is a limit");
+		for (int i = 0; i < 300; i++)
+			effects->Update(1.f / 60.f);
+		Check(dots().empty(), "and nothing stays forever");
+	}
+
 	void CheckTurning() {
 		using spades::Vector3;
 		using spades::client::Player;
@@ -654,6 +773,8 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	CheckSmoothing();
 	CheckShadow();
 	CheckRooms();
+	CheckDots();
+	CheckFragments();
 	CheckTurning();
 	CheckAimAssist();
 	CheckFlashlights(gfx, out);

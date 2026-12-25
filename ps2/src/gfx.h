@@ -9,6 +9,7 @@
 
 #include "atmosphere.h"
 #include "camera.h"
+#include "dots.h"
 
 namespace ps2 {
 	/** Colour in GS order. Alpha 0x80 is opaque. */
@@ -185,13 +186,18 @@ namespace ps2 {
 		uint8_t alpha;
 	};
 
-	/** Things that are not part of the map: models, and then triangles, three vertices each. */
+	/**
+	 * Things that are not part of the map: models, triangles with three vertices each, and
+	 * dots, but those only in `Scene`.
+	 */
 	struct Solids {
 		const ModelPlace *places;
 		const ModelBatch *batches;
 		int batchCount;
 		const SolidVertex *vertices;
 		int vertexCount;
+		const Dot *dots;
+		int dotCount;
 	};
 
 	/**

@@ -532,7 +532,21 @@ namespace ps2 {
 		Tag(DmaContinue, 0, nullptr, pending, VifFlush);
 	}
 
-	const void *Ps2Gfx::AddSolids(const Solids &solids) {
+	void Ps2Gfx::Dots(const Dot *dots, int count, const BlockScene &scene) {
+		const DotView view(scene.cam, *scene.atmosphere, ViewW, static_cast<float>(gs->Height), 2047.5f,
+		                   ZMax * WorldDepth, ZMax);
+		const u64 blended[][2] = {{Prim(PrimSprite, false, true, false), GS_PRIM}};
+		SetRegisters(blended, 1);
+		constexpr u64 RegNothing = 15;
+		u64 *const tag = cursor;
+		cursor += 2;
+		const int shown = view.Draw(dots, count, cursor);
+		tag[0] = GifTag(shown, FormatRegisterList, 4);
+		tag[1] = RegRgbaq | (RegNothing << 4) | (RegXyz2 << 8) | (RegXyz2 << 12);
+		cursor += shown * 4;
+	}
+
+	const void *Ps2Gfx::AddSolids(const Solids &solids, const BlockScene *scene) {
 		CloseDma();
 		const void *const list = cursor;
 		if (solids.batchCount > 0)
@@ -543,6 +557,10 @@ namespace ps2 {
 			SetRegisters(blended, 1);
 			List(solids.vertices, solids.vertexCount);
 		}
+		// more than anyone can see is left out
+		const int room = static_cast<int>(limit - cursor - 1024) / 4;
+		if (scene && std::min(solids.dotCount, room) > 0)
+			Dots(solids.dots, std::min(solids.dotCount, room), *scene);
 		CloseDma();
 		Tag(DmaReturn, 0, nullptr, VifNop, VifNop);
 		return list;
@@ -615,7 +633,7 @@ namespace ps2 {
 			Tag(DmaReturn, 0, nullptr, VifNop, VifNop);
 		}
 		OpenDma();
-		const void *const solidList = AddSolids(solids);
+		const void *const solidList = AddSolids(solids, &scene);
 		std::swap(cursor, jump);
 		Tag(DmaNext, 0, jump, VifNop, VifNop);
 		cursor = jump;
@@ -822,7 +840,7 @@ namespace ps2 {
 		u64 *jump = cursor;
 		cursor += 2;
 		OpenDma();
-		const void *const list = AddSolids(solids);
+		const void *const list = AddSolids(solids, nullptr);
 		std::swap(cursor, jump);
 		Tag(DmaNext, 0, jump, VifNop, VifNop);
 		cursor = jump;

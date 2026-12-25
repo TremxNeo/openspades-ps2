@@ -51,6 +51,9 @@ namespace ps2 {
 		/** How many faces of the map were sent, and of models, for all samples together. */
 		long faces = 0, modelFaces = 0, shadowFaces = 0;
 
+		/** How many dots the last `Scene` showed. */
+		int dots = 0;
+
 		uint32_t At(int x, int y) const { return color[y * Width + x]; }
 		bool Save(const std::string &path) const;
 
@@ -65,6 +68,7 @@ namespace ps2 {
 		void Batch(const BlockScene &scene, const BlockBatch &batch, float shiftX, float shiftY);
 		void Solid(const SolidVertex *vertices, int count, float shiftX, float shiftY,
 		           bool replace);
+		void Dots(const BlockScene &scene, const Solids &solids, float shiftX, float shiftY);
 		void Models(const Camera &cam, const Solids &solids, float shiftX, float shiftY);
 	};
 } // namespace ps2

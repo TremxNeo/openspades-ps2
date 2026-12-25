@@ -461,13 +461,7 @@ namespace ps2 {
 			Fragments(IntVector3::Make(b.x, b.y, b.z + z));
 	}
 
-	void OnlineGame::GrenadeDestroyedBlock(IntVector3 b) {
-		for (int x = -1; x <= 1; x++)
-			for (int y = -1; y <= 1; y++)
-				for (int z = -1; z <= 1; z++)
-					if (spades::SampleRandomInt(0, 2) == 0)
-						Fragments(IntVector3::Make(b.x + x, b.y + y, b.z + z));
-	}
+	void OnlineGame::GrenadeDestroyedBlock(IntVector3 b) { BlastFragments(b); }
 
 	void OnlineGame::Announce(const std::string &chat, const std::string &center) {
 		messages.AddChat(chat);

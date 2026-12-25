@@ -457,9 +457,25 @@ namespace ps2 {
 		return world->GetMap()->GetColorWrapped(b.x, b.y, b.z) & 0xffffff;
 	}
 
-	void Game::Fragments(IntVector3 b) {
+	void Game::Fragments(IntVector3 b, Vector3 towards) {
 		if (effects && b.z >= 0 && b.z <= 61 && world->GetMap()->IsSolidWrapped(b.x, b.y, b.z))
-			effects->BlockDestroyFragments(b, GetBlockColor(b));
+			effects->BlockDestroyFragments(b, GetBlockColor(b), towards);
+	}
+
+	void Game::BlastFragments(IntVector3 center) {
+		// up, and to wherever there is room beside the hole
+		const Handle<GameMap> &map = world->GetMap();
+		Vector3 towards = MakeVector3(0, 0, -1);
+		for (int side : {-2, 2}) {
+			if (!map->IsSolidWrapped(center.x + side, center.y, center.z))
+				towards.x += side;
+			if (!map->IsSolidWrapped(center.x, center.y + side, center.z))
+				towards.y += side;
+		}
+		for (int x = -1; x <= 1; x++)
+			for (int y = -1; y <= 1; y++)
+				for (int z = -1; z <= 1; z++)
+					Fragments(center + IntVector3::Make(x, y, z), towards);
 	}
 
 	void Game::PlayRandom(SoundId first, int count, Vector3 position, SoundParam param) {
@@ -814,12 +830,14 @@ namespace ps2 {
 		ModelRenderer renderer(cam, atmosphere);
 		bodies.Draw(renderer, cam, *world, *surface, atmosphere, local ? local->GetId() : -1,
 		            shownDistance);
-		effects->DrawSolid(renderer, cam);
+		effects->DrawFalling(renderer, cam);
 		effects->DrawTrails(renderer);
 		AddGrenades(renderer, cam);
 		if (local)
 			AddBlockCursor(renderer);
-		gfx.Scene(worldView->GetScene(), renderer.Get());
+		Solids solids = renderer.Get();
+		effects->AddDots(solids);
+		gfx.Scene(worldView->GetScene(), solids);
 		renderer.Clear();
 		if (flashlight && local && !flashlights.IsDark(local->GetId()))
 			DrawFlashlight(gfx, cam);

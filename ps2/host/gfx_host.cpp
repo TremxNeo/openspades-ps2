@@ -93,6 +93,7 @@ namespace ps2 {
 			Solid(scene.nearFaces, scene.nearCount, shiftX, shiftY, true);
 			Models(scene.cam, solids, shiftX, shiftY);
 			Solid(solids.vertices, solids.vertexCount, shiftX, shiftY, false);
+			Dots(scene, solids, shiftX, shiftY);
 			if (sample == 0)
 				sum = color;
 			else
@@ -297,6 +298,34 @@ namespace ps2 {
 				                            corners[1], corners[2], corners[3]};
 				Solid(two, 6, shiftX, shiftY, false);
 			}
+		}
+	}
+
+	/** Reads what the GS gets. */
+	void HostGfx::Dots(const BlockScene &scene, const Solids &solids, float shiftX, float shiftY) {
+		std::vector<uint64_t> words(solids.dotCount * 4);
+		constexpr float Corner = 1000.f, MostDepth = 65535.f;
+		const DotView view(scene.cam, *scene.atmosphere, Width, Height, Corner, WorldDepth * MostDepth,
+		                   MostDepth);
+		dots = view.Draw(solids.dots, solids.dotCount, words.data());
+		for (int i = 0; i < dots; i++) {
+			const uint64_t *const w = &words[i * 4];
+			auto at = [&](uint64_t v, int shift) {
+				return ((v >> shift) & 0xffff) / 16.f - Corner + (shift ? shiftY : shiftX);
+			};
+			const float z = (w[3] >> 32) / MostDepth;
+			const uint32_t shown = static_cast<uint32_t>(w[0]);
+			for (int y = std::max(0, (int)std::ceil(at(w[2], 16) - 0.5f)); y < Height && y + 0.5f < at(w[3], 16); y++)
+				for (int x = std::max(0, (int)std::ceil(at(w[2], 0) - 0.5f)); x < Width && x + 0.5f < at(w[3], 0); x++) {
+					float &d = depth[y * Width + x];
+					if (z < d)
+						continue;
+					d = z;
+					uint32_t &p = color[y * Width + x];
+					const uint32_t glow = p & 0xff000000U;
+					Blend(x, y, shown, false);
+					p = (p & 0xffffffU) | glow;
+				}
 		}
 	}
 
