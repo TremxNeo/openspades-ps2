@@ -1,0 +1,42 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "../src/gfx.h"
+
+namespace ps2 {
+	/** Draws what the GS would draw, into memory. Slow and simple. */
+	class HostGfx : public Gfx {
+	public:
+		enum { Width = 640, Height = 448 };
+
+		HostGfx();
+		void Clear();
+		/** The picture sheet: 32-bit colour in GS order, alpha 0..0x80. */
+		void SetSheet(std::vector<uint32_t> pixels, int width, int height);
+
+		void World(const uint32_t *pixels, int lines, const WorldVertex *vertices,
+		           int count) override;
+		void Triangles(const SolidVertex *vertices, int count) override;
+		void ClearDepth() override;
+		void Rect(float x, float y, float w, float h, uint32_t color) override;
+		void Image(float x, float y, float w, float h, float u, float v, float uw, float vh,
+		           uint32_t color) override;
+		void ImageQuad(const float (&xy)[8], float u, float v, float uw, float vh, uint32_t color,
+		               bool additive) override;
+		void Minimap(const uint16_t *pixels, bool changed, float x, float y) override;
+
+		uint32_t At(int x, int y) const { return color[y * Width + x]; }
+		bool Save(const std::string &path) const;
+
+	private:
+		std::vector<uint32_t> color;
+		std::vector<float> depth;
+		std::vector<uint32_t> sheet;
+		int sheetWidth = 0, sheetHeight = 0;
+
+		void Blend(int x, int y, uint32_t c, bool additive);
+	};
+} // namespace ps2

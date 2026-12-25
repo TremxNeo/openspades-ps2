@@ -1,0 +1,61 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include <Core/Math.h>
+#include <Core/VoxelModel.h>
+
+#include "assets.h"
+#include "camera.h"
+#include "gfx.h"
+
+namespace ps2 {
+	/**
+	 * A KV6 model as flat rectangles: neighbouring voxel faces with the same colour
+	 * and direction are drawn as one.
+	 */
+	class Model {
+	public:
+		explicit Model(Assets::Blob kv6);
+		/** No side of the model may be longer than 255 voxels. */
+		explicit Model(const spades::VoxelModel &voxels);
+
+		int GetNumFaces() const { return static_cast<int>(faces.size()); }
+
+	private:
+		friend class ModelRenderer;
+
+		/** Opposite corners, in voxels. They are equal along the face's axis. */
+		struct Face {
+			uint8_t from[3], to[3];
+			/** GS order; 0 is drawn in the model's custom colour. */
+			uint32_t color;
+		};
+		/** Sorted by direction: -x, +x, -y, +y, -z, +z. */
+		std::vector<Face> faces;
+		int firstFace[7];
+		spades::Vector3 origin;
+	};
+
+	/** Collects model faces as triangles for `Gfx::Triangles`. */
+	class ModelRenderer {
+	public:
+		explicit ModelRenderer(const Camera &cam);
+
+		/** `matrix` places the model in the world. */
+		void Add(const Model &model, const spades::Matrix4 &matrix,
+		         spades::Vector3 customColor = spades::MakeVector3(0, 0, 0));
+		/** A flat square facing the viewer. */
+		void AddDot(spades::Vector3 position, float size, uint32_t color);
+		/** A line of constant `width` in pixels. */
+		void AddLine(spades::Vector3 a, spades::Vector3 b, float width, uint32_t color);
+
+		void Flush(Gfx &gfx);
+
+	private:
+		const Camera cam;
+		static std::vector<SolidVertex> triangles;
+	};
+} // namespace ps2

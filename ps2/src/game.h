@@ -12,7 +12,15 @@
 #include <Client/IWorldListener.h>
 #include <Client/World.h>
 
-#include "render.h"
+#include "assets.h"
+#include "audio.h"
+#include "camera.h"
+#include "effects.h"
+#include "gfx.h"
+#include "hud.h"
+#include "surface_map.h"
+#include "view_weapon.h"
+#include "world_view.h"
 
 namespace ps2 {
 	enum Button : uint32_t {
@@ -43,69 +51,95 @@ namespace ps2 {
 
 	class Game : public spades::client::IWorldListener {
 	public:
-		Game(const unsigned char *vxl, std::size_t size);
+		Game(const unsigned char *vxl, std::size_t size, const Assets &assets, Audio &audio);
 		~Game();
 
 		void Update(float dt, const PadState &pad);
-		void Render(uint32_t *fb);
-		void SetFramesPerSecond(int v) { fps = v; }
+		/** `detail` as in `WorldView::Render`. */
+		void Render(Gfx &gfx, int detail);
+		void ShowNotice(const char *text) { hud->ShowAlert(text, Hud::AlertType::Warning, 8.f); }
+		/** For display only. `frameTime` is in milliseconds. */
+		void SetSpeed(int framesPerSecond, float frameTime) {
+			hudState.framesPerSecond = framesPerSecond;
+			hudState.frameTime = frameTime;
+		}
 
 		spades::client::World &GetWorld() { return *world; }
 		spades::client::Player &GetPlayer();
 
 	private:
+		Audio &audio;
 		std::unique_ptr<spades::client::World> world;
+		std::unique_ptr<SurfaceMap> surface;
+		std::unique_ptr<WorldView> worldView;
+		std::unique_ptr<ViewWeapon> viewWeapon;
+		std::unique_ptr<Effects> effects;
+		std::unique_ptr<Hud> hud;
+		std::unique_ptr<Model> grenadeModel;
+		Hud::State hudState;
 
 		float yaw = 0.f, pitch = 0.f;
 		uint32_t previousButtons = 0;
-		/** Highest solid block on the map (z grows downwards), for the renderer. */
-		int topZ = 63;
 		int paletteIndex = 3;
-		int fps = 0;
-		bool help = false;
-		bool padConnected = true;
-		float helpHint = 8.f;
-		float flash = 0.f;
-		const char *message = nullptr;
-		float messageTime = 0.f;
+		WeaponType weaponType = RIFLE_WEAPON;
+		/** Runs from 1 to 0 after a shot. */
+		float fireVibration = 0.f;
+		float muzzleFlash = 0.f;
+		float deadTime = 0.f;
+
+		// Damage is applied after the simulation step that caused it.
+		float fallSpeed = 0.f;
+		int fallDamage = 0, blastDamage = 0;
+		spades::Vector3 blastPosition;
 
 		void Spawn();
 		void SelectColor(int index);
-		void ShowMessage(const char *text);
-		void DrawHud(uint32_t *fb, const Camera &cam);
-		void DrawBlockOutlines(uint32_t *fb, const Camera &cam);
+		void SelectTool(int step);
+		void SelectWeapon(int step);
+		void HandleInput(float dt, const PadState &pad, uint32_t pressed);
+		bool CanUseToolNow();
+		void Hurt(int damage, KillType type, spades::Vector3 source);
+		Camera GetCamera();
+		void AddBlockCursor(ModelRenderer &renderer);
+		void AddGrenades(ModelRenderer &renderer, const Camera &cam);
+		void DrawMuzzleFlash(Gfx &gfx, const Camera &cam);
+		void PlayRandom(SoundId first, int count, spades::Vector3 position,
+		                SoundParam param = SoundParam());
+		uint32_t GetBlockColor(spades::IntVector3 block);
 
 		// IWorldListener
 		void PlayerObjectSet(int) override {}
-		void PlayerMadeFootstep(spades::client::Player &) override {}
-		void PlayerJumped(spades::client::Player &) override {}
-		void PlayerLanded(spades::client::Player &, bool) override {}
+		void PlayerMadeFootstep(spades::client::Player &) override;
+		void PlayerJumped(spades::client::Player &) override;
+		void PlayerLanded(spades::client::Player &, bool hurt) override;
 		void PlayerFiredWeapon(spades::client::Player &) override;
-		void PlayerDryFiredWeapon(spades::client::Player &) override {}
-		void PlayerReloadingWeapon(spades::client::Player &) override {}
-		void PlayerReloadedWeapon(spades::client::Player &) override {}
+		void PlayerDryFiredWeapon(spades::client::Player &) override;
+		void PlayerReloadingWeapon(spades::client::Player &) override;
+		void PlayerReloadedWeapon(spades::client::Player &) override;
 		void PlayerChangedTool(spades::client::Player &) override {}
 		void PlayerThrewGrenade(spades::client::Player &,
-		                        stmp::optional<const spades::client::Grenade &>) override {}
-		void PlayerMissedSpade(spades::client::Player &) override {}
-		void PlayerHitBlockWithSpade(spades::client::Player &, spades::Vector3, spades::IntVector3,
-		                             spades::IntVector3) override {}
+		                        stmp::optional<const spades::client::Grenade &>) override;
+		void PlayerMissedSpade(spades::client::Player &) override;
+		void PlayerHitBlockWithSpade(spades::client::Player &, spades::Vector3 hitPos,
+		                             spades::IntVector3 blockPos,
+		                             spades::IntVector3 normal) override;
 		void PlayerKilledPlayer(spades::client::Player &, spades::client::Player &,
 		                        KillType) override {}
-		void PlayerRestocked(spades::client::Player &) override {}
+		void PlayerRestocked(spades::client::Player &) override;
 		void BulletHitPlayer(spades::client::Player &, HitType, spades::Vector3,
 		                     spades::client::Player &,
 		                     std::unique_ptr<spades::client::IBulletHitScanState> &) override {}
-		void BulletHitBlock(spades::Vector3, spades::IntVector3, spades::IntVector3) override {}
+		void BulletHitBlock(spades::Vector3 hitPos, spades::IntVector3 blockPos,
+		                    spades::IntVector3 normal) override;
 		void AddBulletTracer(spades::client::Player &, spades::Vector3, spades::Vector3) override {}
 		void GrenadeExploded(const spades::client::Grenade &) override;
-		void GrenadeBounced(const spades::client::Grenade &) override {}
-		void GrenadeDroppedIntoWater(const spades::client::Grenade &) override {}
+		void GrenadeBounced(const spades::client::Grenade &) override;
+		void GrenadeDroppedIntoWater(const spades::client::Grenade &) override;
 		void BlocksFell(std::vector<spades::IntVector3>) override;
-		void LocalPlayerPulledGrenadePin() override {}
+		void LocalPlayerPulledGrenadePin() override;
 		void LocalPlayerBlockAction(spades::IntVector3, BlockActionType) override;
 		void LocalPlayerCreatedLineBlock(spades::IntVector3, spades::IntVector3) override;
-		void LocalPlayerHurt(HurtType, bool, spades::Vector3) override {}
+		void LocalPlayerHurt(HurtType, bool, spades::Vector3) override;
 		void LocalPlayerBuildError(spades::client::BuildFailureReason) override;
 	};
 } // namespace ps2

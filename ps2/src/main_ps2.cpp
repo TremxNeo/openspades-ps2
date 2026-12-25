@@ -1,12 +1,13 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 //
-// Console side: start-up, DualShock 2, and putting the frame on the TV.
+// Console side: start-up, DualShock 2, and the main loop.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
-#include <malloc.h>
+#include <memory>
 
 #include <debug.h>
 #include <iopcontrol.h>
@@ -17,15 +18,17 @@
 #include <sifrpc.h>
 #include <timer.h>
 
-#include <dmaKit.h>
-#include <gsKit.h>
-
+#include "assets.h"
+#include "audio_ps2.h"
 #include "game.h"
+#include "gfx_ps2.h"
 #include "hud.h"
 
 extern "C" {
 extern unsigned char map_vxl[];
 extern unsigned int size_map_vxl;
+extern unsigned char asset_pack[];
+extern unsigned int size_asset_pack;
 
 // The EE toolchain has no libatomic. Only one thread runs game code.
 unsigned int __atomic_fetch_add_4(volatile void *p, unsigned int v, int) {
@@ -124,96 +127,69 @@ namespace {
 		return false;
 	}
 
-	struct Video {
-		GSGLOBAL *gs;
-		GSTEXTURE frame;
-
-		Video(uint32_t *pixels, bool progressive) {
-			gs = gsKit_init_global(); // NTSC or PAL, following the console
-			if (progressive) {
-				// 480p, for component cables (60 Hz on NTSC and PAL consoles alike)
-				gs->Mode = GS_MODE_DTV_480P;
-				gs->Interlace = GS_NONINTERLACED;
-				gs->Field = GS_FRAME;
-				gs->Width = 640;
-				gs->Height = 448;
-			}
-
-			dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC, D_CTRL_STD_OFF,
-			            D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
-			dmaKit_chan_init(DMA_CHANNEL_GIF);
-
-			gs->PSM = GS_PSM_CT32;
-			gs->ZBuffering = GS_SETTING_OFF;
-			gs->DoubleBuffering = GS_SETTING_ON;
-			gsKit_init_screen(gs);
-			gsKit_mode_switch(gs, GS_ONESHOT);
-
-			// the frame is stored column by column, so the texture is on its side
-			frame = GSTEXTURE();
-			frame.Width = ps2::ScreenH;
-			frame.Height = ps2::ScreenW;
-			frame.PSM = GS_PSM_CT32;
-			frame.Filter = GS_FILTER_NEAREST;
-			frame.Mem = reinterpret_cast<u32 *>(pixels);
-			frame.Vram = gsKit_vram_alloc(
-			  gs, gsKit_texture_size(frame.Width, frame.Height, frame.PSM),
-			  GSKIT_ALLOC_USERBUFFER);
-			if (frame.Vram == GSKIT_ALLOC_ERROR)
-				Fail("out of video memory");
-		}
-
-		void Present() {
-			SyncDCache(frame.Mem,
-			           reinterpret_cast<uint8_t *>(frame.Mem) +
-			             ps2::FrameSize * sizeof(uint32_t));
-			gsKit_texture_upload(gs, &frame);
-
-			const float w = static_cast<float>(gs->Width), h = static_cast<float>(gs->Height);
-			const float u = static_cast<float>(ps2::ScreenH), v = static_cast<float>(ps2::ScreenW);
-			// swapping u and v turns the picture upright
-			gsKit_prim_quad_texture(gs, &frame, 0.f, 0.f, 0.f, 0.f, // top left
-			                        w, 0.f, 0.f, v,                 // top right
-			                        0.f, h, u, 0.f,                 // bottom left
-			                        w, h, u, v,                     // bottom right
-			                        1, GS_SETREG_RGBAQ(0x80, 0x80, 0x80, 0x80, 0));
-			gsKit_queue_exec(gs);
-			gsKit_sync_flip(gs);
-		}
-	};
-
-	void ShowLoading(uint32_t *pixels, Video &video, bool progressive) {
-		for (int i = 0; i < ps2::FrameSize; i++)
-			pixels[i] = ps2::RGB(0, 0, 0);
-		const char *text = "LOADING OPENSPADES MAP...";
-		ps2::DrawText(pixels, (ps2::ScreenW - ps2::TextWidth(text)) / 2, ps2::ScreenH / 2, text,
-		              ps2::RGB(255, 255, 255));
-		const char *mode = progressive ? "480P - HOLD TRIANGLE AT START FOR INTERLACED"
-		                               : "INTERLACED";
-		ps2::DrawText(pixels, (ps2::ScreenW - ps2::TextWidth(mode)) / 2, ps2::ScreenH / 2 + 16,
-		              mode, ps2::RGB(160, 160, 160));
-		// twice, so both display buffers hold the message
-		video.Present();
-		video.Present();
+	void ShowLoading(ps2::Ps2Gfx &gfx, bool progressive, const char *what) {
+		const uint32_t white = ps2::RGBA(128, 128, 128), grey = ps2::RGBA(80, 80, 80);
+		const char *mode = progressive ? "480p. Hold Triangle at the start for interlaced."
+		                               : "Interlaced";
+		gfx.Begin();
+		gfx.Rect(0, 0, ps2::ViewW, ps2::ViewH, ps2::RGBA(0, 0, 0));
+		ps2::DrawText(gfx, (ps2::ViewW - ps2::TextWidth("OpenSpades")) / 2, ps2::ViewH * 0.4f,
+		              "OpenSpades", white);
+		ps2::DrawText(gfx, (ps2::ViewW - ps2::TextWidth(what)) / 2, ps2::ViewH * 0.4f + 24.f, what,
+		              grey);
+		ps2::DrawText(gfx, (ps2::ViewW - ps2::TextWidth(mode)) / 2, ps2::ViewH * 0.4f + 60.f, mode,
+		              grey);
+		gfx.End();
 	}
+
+	/**
+	 * Decides how many lines of the world to draw, so that the game keeps up with
+	 * the TV's 60 pictures a second where it can.
+	 */
+	class DetailControl {
+	public:
+		int Get() const { return static_cast<int>(detail) & ~7; }
+		float GetAverageTime() const { return average; }
+		/** `busy` is the time the last frame took, without waiting for the TV. */
+		void Update(float busy) {
+			// leave a little for the frames that take longer
+			const float target = 0.0150f;
+			average += (busy - average) * 0.1f;
+			const float wanted = detail * target / std::max(average, 0.004f);
+			// sharpen slowly, or the picture would shimmer
+			detail += (wanted - detail) * (wanted < detail ? 0.08f : 0.01f);
+			detail = std::max(MinDetail, std::min(detail, MaxDetail));
+		}
+
+	private:
+		static constexpr float MinDetail = 224.f, MaxDetail = 384.f;
+		float detail = 320.f, average = 0.015f;
+	};
 } // namespace
 
 int main() {
 	StartIop();
-
-	uint32_t *pixels =
-	  static_cast<uint32_t *>(memalign(128, ps2::FrameSize * sizeof(uint32_t)));
-	if (!pixels)
-		Fail("out of memory");
-
 	const bool progressive = !WantsInterlaced();
-	Video video(pixels, progressive);
-	ShowLoading(pixels, video, progressive);
 
 	try {
-		ps2::Game game(map_vxl, size_map_vxl);
+		const ps2::Assets assets(asset_pack, size_asset_pack);
+		std::unique_ptr<ps2::Ps2Gfx> gfx(new ps2::Ps2Gfx(progressive));
+		gfx->Begin();
+		gfx->SetSheet(assets);
+		gfx->Rect(0, 0, ps2::ViewW, ps2::ViewH, ps2::RGBA(0, 0, 0));
+		gfx->End();
+
+		ShowLoading(*gfx, progressive, "Loading sounds...");
+		std::unique_ptr<ps2::Ps2Audio> audio(new ps2::Ps2Audio());
+		const bool sound = audio->Init(assets);
+
+		ShowLoading(*gfx, progressive, "Loading the map...");
+		std::unique_ptr<ps2::Game> game(new ps2::Game(map_vxl, size_map_vxl, assets, *audio));
+		if (!sound || audio->GetError()[0])
+			game->ShowNotice(audio->GetError());
 
 		const float tick = 1.f / 60.f;
+		DetailControl detail;
 		u64 last = GetTimerSystemTime();
 		float pending = tick;
 		float second = 0.f;
@@ -224,25 +200,28 @@ int main() {
 
 			// step the game in fixed 1/60 s slices, however long drawing took
 			for (int i = 0; i < 6 && pending >= tick * 0.5f; i++) {
-				game.Update(tick, pad);
+				game->Update(tick, pad);
 				pending -= tick;
 			}
 			if (pending > tick)
 				pending = 0.f; // too far behind: drop the backlog
 
-			game.Render(pixels);
-			video.Present();
+			gfx->Begin();
+			game->Render(*gfx, detail.Get());
+			gfx->End();
 
 			const u64 now = GetTimerSystemTime();
 			const float elapsed =
 			  static_cast<float>(static_cast<u32>(now - last)) / static_cast<float>(kBUSCLK);
 			last = now;
 			pending += elapsed;
+			detail.Update(elapsed - gfx->GetWaitTime());
 
 			frames++;
 			second += elapsed;
 			if (second >= 1.f) {
-				game.SetFramesPerSecond(static_cast<int>(frames / second + 0.5f));
+				game->SetSpeed(static_cast<int>(frames / second + 0.5f),
+				               detail.GetAverageTime() * 1000.f);
 				frames = 0;
 				second = 0.f;
 			}

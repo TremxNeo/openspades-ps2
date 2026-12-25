@@ -2,114 +2,412 @@
 
 #include "hud.h"
 
+#include <algorithm>
 #include <cmath>
-#include <cstring>
+#include <cstdio>
 
+#include <Client/Weapon.h>
+
+#include "assets.h"
+
+using spades::IntVector3;
+using spades::MakeVector3;
+using spades::Mix;
 using spades::Vector3;
+using spades::client::Player;
+using spades::client::Weapon;
+using spades::client::World;
 
 namespace ps2 {
 	namespace {
-		struct Glyph {
-			char c;
-			uint8_t rows[7];
-		};
+		// TVs may cut off the edge of the picture
+		constexpr float MarginX = 28.f, MarginY = 22.f;
+		constexpr float Right = ViewW - MarginX, Bottom = ViewH - MarginY;
+		constexpr float LineHeight = TextHeight - 3;
 
-		const Glyph glyphs[] = {
-		  {'0', {14, 17, 19, 21, 25, 17, 14}}, {'1', {4, 12, 4, 4, 4, 4, 14}},
-		  {'2', {14, 17, 1, 2, 4, 8, 31}},     {'3', {31, 2, 4, 2, 1, 17, 14}},
-		  {'4', {2, 6, 10, 18, 31, 2, 2}},     {'5', {31, 16, 30, 1, 1, 17, 14}},
-		  {'6', {6, 8, 16, 30, 17, 17, 14}},   {'7', {31, 1, 2, 4, 8, 8, 8}},
-		  {'8', {14, 17, 17, 14, 17, 17, 14}}, {'9', {14, 17, 17, 15, 1, 2, 12}},
-		  {'A', {14, 17, 17, 31, 17, 17, 17}}, {'B', {30, 17, 17, 30, 17, 17, 30}},
-		  {'C', {14, 17, 16, 16, 16, 17, 14}}, {'D', {28, 18, 17, 17, 17, 18, 28}},
-		  {'E', {31, 16, 16, 30, 16, 16, 31}}, {'F', {31, 16, 16, 30, 16, 16, 16}},
-		  {'G', {14, 17, 16, 23, 17, 17, 15}}, {'H', {17, 17, 17, 31, 17, 17, 17}},
-		  {'I', {14, 4, 4, 4, 4, 4, 14}},      {'J', {7, 2, 2, 2, 2, 18, 12}},
-		  {'K', {17, 18, 20, 24, 20, 18, 17}}, {'L', {16, 16, 16, 16, 16, 16, 31}},
-		  {'M', {17, 27, 21, 21, 17, 17, 17}}, {'N', {17, 17, 25, 21, 19, 17, 17}},
-		  {'O', {14, 17, 17, 17, 17, 17, 14}}, {'P', {30, 17, 17, 30, 16, 16, 16}},
-		  {'Q', {14, 17, 17, 17, 21, 18, 13}}, {'R', {30, 17, 17, 30, 20, 18, 17}},
-		  {'S', {15, 16, 16, 14, 1, 1, 30}},   {'T', {31, 4, 4, 4, 4, 4, 4}},
-		  {'U', {17, 17, 17, 17, 17, 17, 14}}, {'V', {17, 17, 17, 17, 17, 10, 4}},
-		  {'W', {17, 17, 17, 21, 21, 27, 17}}, {'X', {17, 17, 10, 4, 10, 17, 17}},
-		  {'Y', {17, 17, 10, 4, 4, 4, 4}},     {'Z', {31, 1, 2, 4, 8, 16, 31}},
-		  {':', {0, 4, 4, 0, 4, 4, 0}},        {'.', {0, 0, 0, 0, 0, 12, 12}},
-		  {'-', {0, 0, 0, 31, 0, 0, 0}},       {'/', {0, 1, 2, 4, 8, 16, 0}},
-		  {'\'', {4, 4, 8, 0, 0, 0, 0}},       {'+', {0, 4, 4, 31, 4, 4, 0}},        {',', {0, 0, 0, 0, 12, 4, 8}},
-		};
+		/** A colour that pictures are multiplied by. */
+		uint32_t Tint(float r, float g, float b, float a = 1.f) {
+			auto part = [](float v) {
+				return static_cast<uint32_t>(std::max(0.f, std::min(v, 1.f)) * 128.f);
+			};
+			return RGBA(part(r), part(g), part(b), part(a));
+		}
+		const uint32_t White = 0x80808080U;
 
-		const uint8_t *FindGlyph(char c) {
-			if (c >= 'a' && c <= 'z')
-				c = static_cast<char>(c - 'a' + 'A');
-			for (const auto &g : glyphs)
-				if (g.c == c)
-					return g.rows;
-			return nullptr;
+		void DrawImage(Gfx &gfx, const SheetRect &r, float x, float y, float w, float h,
+		               uint32_t color) {
+			gfx.Image(x, y, w, h, r.x, r.y, r.w, r.h, color);
+		}
+
+		/** `x` is the left end, or the right end if `alignRight`. */
+		void DrawNumber(Gfx &gfx, float x, float y, int number, bool alignRight,
+		                uint32_t color) {
+			char text[12];
+			std::snprintf(text, sizeof(text), "%d", std::max(number, 0));
+			if (alignRight)
+				for (const char *c = text; *c; c++)
+					x -= NumberGlyphs[*c - '0'].advance;
+			for (const char *c = text; *c; c++) {
+				const GlyphRect &g = NumberGlyphs[*c - '0'];
+				// the picture has 5 pixels around the digit for its shadow
+				gfx.Image(x - 5.f, y - 5.f, g.w, g.h, g.x, g.y, g.w, g.h, color);
+				x += g.advance;
+			}
+		}
+		constexpr float DigitHeight = NumberHeight - 10;
+
+		/** `client::MapView`'s softened team colours. */
+		uint32_t MapColor(IntVector3 v, float opacity) {
+			const Vector3 c = MakeVector3(v) / 255.f;
+			const float average = (c.x + c.y + c.z) * (1.f / 3.f);
+			return Tint(Mix(c.x, average, 0.5f) * .8f + .2f, Mix(c.y, average, 0.5f) * .8f + .2f,
+			            Mix(c.z, average, 0.5f) * .8f + .2f, opacity);
 		}
 	} // namespace
 
-	void PutPixel(uint32_t *fb, int x, int y, uint32_t color) {
-		if (static_cast<unsigned>(x) < static_cast<unsigned>(ScreenW) &&
-		    static_cast<unsigned>(y) < static_cast<unsigned>(ScreenH))
-			fb[x * ScreenH + y] = color;
+	float TextWidth(const char *text) {
+		float width = 0.f;
+		for (; *text; text++)
+			if (*text >= ' ' && *text <= '~')
+				width += TextGlyphs[*text - ' '].advance;
+		return width;
 	}
 
-	void FillRect(uint32_t *fb, int x, int y, int w, int h, uint32_t color) {
-		for (int i = x; i < x + w; i++)
-			for (int j = y; j < y + h; j++)
-				PutPixel(fb, i, j, color);
-	}
-
-	void ShadeRect(uint32_t *fb, int x, int y, int w, int h) {
-		for (int i = x; i < x + w; i++)
-			for (int j = y; j < y + h; j++)
-				if (i >= 0 && i < ScreenW && j >= 0 && j < ScreenH) {
-					uint32_t &p = fb[i * ScreenH + j];
-					p = 0x80000000U | ((p >> 2) & 0x3f3f3f);
-				}
-	}
-
-	int TextWidth(const char *text) { return static_cast<int>(std::strlen(text)) * 6; }
-
-	int DrawText(uint32_t *fb, int x, int y, const char *text, uint32_t color) {
-		for (; *text; text++, x += 6) {
-			const uint8_t *rows = FindGlyph(*text);
-			if (!rows)
+	float DrawText(Gfx &gfx, float x, float y, const char *text, uint32_t color) {
+		const float start = x;
+		x = floorf(x);
+		y = floorf(y);
+		for (; *text; text++) {
+			if (*text < ' ' || *text > '~')
 				continue;
-			// drop shadow first, then the glyph
-			for (int pass = 0; pass < 2; pass++) {
-				const int offset = pass ? 0 : 1;
-				const uint32_t c = pass ? color : RGB(0, 0, 0);
-				for (int row = 0; row < 7; row++)
-					for (int col = 0; col < 5; col++)
-						if (rows[row] & (16 >> col))
-							PutPixel(fb, x + col + offset, y + row + offset, c);
+			const GlyphRect &g = TextGlyphs[*text - ' '];
+			if (g.w)
+				gfx.Image(x - 1.f, y, g.w, g.h, g.x, g.y, g.w, g.h, color);
+			x += g.advance;
+		}
+		return x - start;
+	}
+
+	Hud::Hud(const SurfaceMap &surface) : surface(surface) {
+		std::fill(minimap, minimap + MinimapSize * MinimapSize, 0);
+	}
+
+	void Hud::Clear() {
+		hurtItems.clear();
+		hurtTime = -10.f;
+	}
+
+	void Hud::Update(float dt) {
+		time += dt;
+		minimapAge += dt;
+		for (std::size_t i = 0; i < hurtItems.size();) {
+			hurtItems[i].fade -= dt;
+			if (hurtItems[i].fade < 0.f)
+				hurtItems.erase(hurtItems.begin() + i);
+			else
+				i++;
+		}
+	}
+
+	void Hud::ShowAlert(const std::string &text, AlertType type, float seconds) {
+		// repeating the same notice must not make its border flash again
+		if (text != alert || type != alertType || time > alertDisappearTime)
+			alertAppearTime = time;
+		alert = text;
+		alertType = type;
+		alertDisappearTime = time + seconds;
+	}
+
+	void Hud::AddHurt(Vector3 direction) {
+		hurtTime = time;
+		direction.z = 0.f;
+		if (direction.GetLength() < 0.01f)
+			return;
+		if (hurtItems.size() >= 6)
+			hurtItems.erase(hurtItems.begin());
+		hurtItems.push_back({direction.Normalize(), 3.f});
+	}
+
+	IntVector3 Hud::PaletteColor(int index) {
+		static const int hues[8][3] = {{128, 128, 128}, {256, 0, 0},   {256, 128, 0},
+		                               {256, 256, 0},   {0, 256, 0},   {0, 256, 256},
+		                               {0, 0, 256},     {256, 0, 256}};
+		const int *hue = hues[index / 8];
+		const int shade = index % 8;
+		int c[3];
+		for (int i = 0; i < 3; i++) {
+			if (shade < 4)
+				c[i] = hue[i] * (shade * 2 + 1) / 8 - 1;
+			else
+				c[i] = hue[i] + (256 - hue[i]) * ((shade - 4) * 2 + 1) / 8 - 1;
+			c[i] = std::max(c[i], 0);
+		}
+		return IntVector3::Make(c[0], c[1], c[2]);
+	}
+
+	void Hud::Draw(Gfx &gfx, World &world, Player &player, const State &state) {
+		if (player.IsAlive()) {
+			DrawHurt(gfx, player);
+
+			// the weapon's own sights take over while aiming
+			const float sight = player.IsToolWeapon() ? 1.f - state.aimDownState * 1.6f : 1.f;
+			if (sight > 0.f)
+				DrawImage(gfx, SightRect, (ViewW - SightRect.w) * 0.5f,
+				          (ViewH - SightRect.h) * 0.5f, SightRect.w, SightRect.h,
+				          Tint(1.f, 1.f, 1.f, sight));
+
+			DrawAmmo(gfx, player);
+			if (player.GetTool() == Player::ToolBlock)
+				DrawPalette(gfx, state.paletteIndex);
+			DrawMinimap(gfx, world, player);
+		} else {
+			gfx.Rect(0, 0, ViewW, ViewH, RGBA(80, 0, 0, 48));
+			const char *text = "You died. Back in a moment.";
+			DrawText(gfx, (ViewW - TextWidth(text)) * 0.5f, ViewH * 0.4f, text, White);
+		}
+
+		const int health = player.GetHealth();
+		DrawNumber(gfx, MarginX, Bottom - DigitHeight, health, false,
+		           health == 0    ? Tint(1.f, .3f, .3f)
+		           : health <= 50 ? Tint(1.f, 1.f, .3f)
+		                          : White);
+
+		DrawAlert(gfx);
+
+		char text[32];
+		std::snprintf(text, sizeof(text), "%d FPS", state.framesPerSecond);
+		DrawText(gfx, MarginX, MarginY, text, Tint(1.f, 1.f, 1.f, .8f));
+		if (time < 10.f && !state.showHelp)
+			DrawText(gfx, MarginX, MarginY + LineHeight, "Select: controls", White);
+		if (!state.padConnected) {
+			const char *message = "Plug a controller into port 1";
+			DrawText(gfx, (ViewW - TextWidth(message)) * 0.5f, ViewH * 0.3f, message,
+			         Tint(1.f, 1.f, .3f));
+		}
+		if (state.showHelp)
+			DrawHelp(gfx, state);
+	}
+
+	void Hud::DrawHurt(Gfx &gfx, Player &player) {
+		const float flash = (time - hurtTime) / .35f;
+		if (flash >= 0.f && flash < 1.f) {
+			const float strength =
+			  std::min((1.f - flash) * (.3f + (1.f - player.GetHealth() / 100.f) * .7f), .9f);
+			gfx.Rect(0, 0, ViewW, ViewH, RGBA(200, 0, 0, static_cast<uint32_t>(strength * 100.f)));
+		}
+
+		const Vector3 front = player.GetFront2D();
+		for (const HurtItem &item : hurtItems) {
+			const float fade = std::min(item.fade * 2.f, 1.f);
+			const float c = -(item.direction.x * front.x + item.direction.y * front.y);
+			const float s = -(item.direction.y * front.x - item.direction.x * front.y);
+			// where the sheet's part of `HurtRing2.png` is on the desktop's 2x1 quad
+			const float x0 = 144.f / 256.f - 1.f, x1 = 368.f / 256.f - 1.f;
+			const float y0 = 1.f - 24.f / 256.f, y1 = 1.f - 84.f / 256.f;
+			const float corners[4][2] = {{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}};
+			float xy[8];
+			for (int i = 0; i < 4; i++) {
+				const float x = corners[i][0], y = corners[i][1], size = ViewH * .3f;
+				xy[i * 2] = ViewW * 0.5f + (x * c - y * s) * size;
+				xy[i * 2 + 1] = ViewH * 0.5f + (x * s + y * c) * size;
+			}
+			gfx.ImageQuad(xy, HurtRingRect.x, HurtRingRect.y, HurtRingRect.w, HurtRingRect.h,
+			              Tint(1.f, 1.f, 1.f, fade), true);
+		}
+	}
+
+	void Hud::DrawAmmo(Gfx &gfx, Player &player) {
+		float iconHeight = 0.f;
+		int stock = 0, warnLevel = 0;
+		const char *message = nullptr;
+
+		switch (player.GetTool()) {
+			case Player::ToolSpade: stock = player.GetNumBlocks(); break;
+			case Player::ToolBlock:
+				stock = player.GetNumBlocks();
+				if (stock == 0)
+					message = "Out of Block";
+				break;
+			case Player::ToolGrenade:
+				stock = player.GetNumGrenades();
+				if (stock == 0)
+					message = "Out of Grenade";
+				break;
+			case Player::ToolWeapon: {
+				Weapon &weapon = player.GetWeapon();
+				SheetRect icon = RifleBulletRect;
+				float iconWidth = 6.f, spacing = 2.f;
+				iconHeight = 24.f;
+				if (weapon.GetWeaponType() == SMG_WEAPON) {
+					icon = SmgBulletRect;
+					iconWidth = 4.f;
+					iconHeight = 16.f;
+				} else if (weapon.GetWeaponType() == SHOTGUN_WEAPON) {
+					icon = ShotgunBulletRect;
+					iconWidth = 30.f;
+					iconHeight = 7.5f;
+					spacing = -6.f;
+				}
+				const int clip = weapon.GetAmmo();
+				const int clipSize = std::max(weapon.GetClipSize(), clip);
+				for (int i = 0; i < clipSize; i++)
+					DrawImage(gfx, icon, Right - (i + 1) * (iconWidth + spacing),
+					          Bottom - iconHeight, iconWidth, iconHeight,
+					          clip >= i + 1 ? White : Tint(.4f, .4f, .4f));
+
+				stock = weapon.GetStock();
+				warnLevel = weapon.GetMaxStock() / 3;
+				if (weapon.IsReloading() || player.IsAwaitingReloadCompletion())
+					message = "Reloading";
+				else if (clip == 0 && stock == 0)
+					message = "Out of Ammo";
+				else if (stock > 0 && clip < weapon.GetClipSize() / 4)
+					message = "Press [Square] to Reload";
+				break;
 			}
 		}
-		return x;
+
+		DrawNumber(gfx, Right, Bottom - iconHeight - DigitHeight - (iconHeight > 0.f ? 4.f : 0.f),
+		           stock, true,
+		           stock == 0           ? Tint(1.f, .3f, .3f)
+		           : stock <= warnLevel ? Tint(1.f, 1.f, .3f)
+		                                : White);
+		if (message)
+			DrawText(gfx, (ViewW - TextWidth(message)) * 0.5f, ViewH * 2.f / 3.f, message, White);
 	}
 
-	void DrawWorldLine(uint32_t *fb, const Camera &cam, Vector3 a, Vector3 b, uint32_t color) {
-		constexpr float Near = 0.05f;
-		Vector3 va = cam.ToView(a), vb = cam.ToView(b);
-		if (va.z < Near && vb.z < Near)
-			return;
-		if (va.z < Near)
-			va = va + (vb - va) * ((Near - va.z) / (vb.z - va.z));
-		if (vb.z < Near)
-			vb = vb + (va - vb) * ((Near - vb.z) / (va.z - vb.z));
+	void Hud::DrawPalette(Gfx &gfx, int selected) {
+		const float left = Right - 84.f, top = Bottom - DigitHeight - 100.f;
+		// `Palette.png`: the plain and the selected frame, each as fill and outline
+		auto cell = [&](int i, float v) {
+			const IntVector3 c = PaletteColor(i);
+			const float x = left + 10.f * (i % 8), y = top + 10.f * (i / 8);
+			const uint32_t fill = RGBA(c.x >> 1, c.y >> 1, c.z >> 1);
+			gfx.Image(x, y, 16.f, 16.f, PaletteRect.x, PaletteRect.y + v, 16.f, 16.f, fill);
+			gfx.Image(x, y, 16.f, 16.f, PaletteRect.x + 16.f, PaletteRect.y + v, 16.f, 16.f,
+			          White);
+		};
+		for (int i = 0; i < 64; i++)
+			if (i != selected)
+				cell(i, 0.f);
+		if (selected >= 0)
+			cell(selected, 16.f);
+	}
 
-		float x0, y0, x1, y1;
-		cam.ViewToScreen(va, x0, y0);
-		cam.ViewToScreen(vb, x1, y1);
+	void Hud::DrawMinimap(Gfx &gfx, World &world, Player &player) {
+		const float left = Right - MinimapSize, top = MarginY;
+		const Vector3 position = player.GetPosition();
+		const int half = MinimapSize / 2;
+		const int x0 =
+		  std::max(0, std::min(static_cast<int>(floorf(position.x)) - half, 512 - MinimapSize));
+		const int y0 =
+		  std::max(0, std::min(static_cast<int>(floorf(position.y)) - half, 512 - MinimapSize));
 
-		float span = fabsf(x1 - x0) > fabsf(y1 - y0) ? fabsf(x1 - x0) : fabsf(y1 - y0);
-		int steps = span > 1024.f ? 1024 : static_cast<int>(span) + 1;
-		for (int i = 0; i <= steps; i++) {
-			float t = static_cast<float>(i) / steps;
-			float x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
-			if (x >= 0.f && x < ScreenW && y >= 0.f && y < ScreenH)
-				PutPixel(fb, static_cast<int>(x), static_cast<int>(y), color);
+		// moving shows at once; dug or built blocks a moment later
+		const bool changed = x0 != minimapX || y0 != minimapY || minimapAge > 0.5f;
+		if (changed) {
+			minimapX = x0;
+			minimapY = y0;
+			minimapAge = 0.f;
+			const uint32_t *const cells = surface.Cells();
+			for (int y = 0; y < MinimapSize; y++) {
+				const uint32_t *const row = cells + SurfaceMap::IndexY(y0 + y);
+				const bool lineY = ((y0 + y) & 63) == 0;
+				uint16_t *out = minimap + y * MinimapSize;
+				for (int x = x0; x < x0 + MinimapSize; x++) {
+					uint32_t c = row[SurfaceMap::IndexX(x)];
+					// the grid that map squares are named after
+					if ((lineY && (x & 2)) || ((x & 63) == 0 && (y & 2)))
+						c = (c >> 2) & 0x3f3f3f;
+					*out++ = static_cast<uint16_t>(((c >> 3) & 0x1f) | ((c >> 6) & 0x3e0) |
+					                               ((c >> 9) & 0x7c00) | 0x8000);
+				}
+			}
 		}
+		gfx.Rect(left - 1.f, top - 1.f, MinimapSize + 2.f, MinimapSize + 2.f, RGBA(0, 0, 0, 96));
+		gfx.Minimap(minimap, changed, left, top);
+
+		auto icon = [&](Player &p, const SheetRect &r, float cx, float cy, uint32_t color) {
+			const float mx = p.GetPosition().x - x0, my = p.GetPosition().y - y0;
+			if (mx < 0.f || my < 0.f || mx > MinimapSize || my > MinimapSize)
+				return;
+			const Vector3 front = p.GetFront2D();
+			// turn "up" towards where the player looks
+			const float c = -front.y, s = front.x;
+			float xy[8];
+			for (int i = 0; i < 4; i++) {
+				const float x = ((i & 1) ? r.w : 0) - cx, y = ((i & 2) ? r.h : 0) - cy;
+				xy[i * 2] = floorf(left + mx) + x * c - y * s;
+				xy[i * 2 + 1] = floorf(top + my) + x * s + y * c;
+			}
+			gfx.ImageQuad(xy, r.x, r.y, r.w, r.h, color, false);
+		};
+		icon(player, ViewRect, ViewRect.w * 0.5f, ViewRect.h, MapColor(player.GetColor(), .9f));
+		for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
+			auto p = world.GetPlayer(static_cast<unsigned int>(i));
+			if (p && p->IsAlive() && p->GetTeamId() == player.GetTeamId())
+				icon(p.value(), PlayerRect, PlayerRect.w * 0.5f, PlayerRect.h * 0.5f,
+				     MapColor(p->GetColor(), 1.f));
+		}
+	}
+
+	void Hud::DrawAlert(Gfx &gfx) {
+		const float fade = std::min(1.f - (time - alertDisappearTime), 1.f);
+		if (fade <= 0.f)
+			return;
+		const float borderFade =
+		  std::max(std::min(1.f - (time - alertAppearTime) * 1.5f, 1.f), 0.f) * fade;
+
+		const float margin = 6.f, textWidth = TextWidth(alert.c_str());
+		const bool icon = alertType != AlertType::Notice;
+		const float w = floorf(textWidth + margin * 2.f + (icon ? 22.f : 0.f));
+		const float h = TextHeight + margin * 2.f - 2.f;
+		const float x = floorf((ViewW - w) * 0.5f), y = floorf((ViewH - h) * 0.7f + 40.f);
+
+		if (icon) {
+			const uint32_t color = RGBA(255, alertType == AlertType::Warning ? 255 : 0, 0,
+			                            static_cast<uint32_t>(borderFade * 90.f));
+			gfx.Rect(x - 1.f, y - 1.f, w + 2.f, 1.f, color);
+			gfx.Rect(x - 1.f, y + h, w + 2.f, 1.f, color);
+			gfx.Rect(x - 1.f, y, 1.f, h, color);
+			gfx.Rect(x + w, y, 1.f, h, color);
+		}
+		gfx.Rect(x, y, w, h, RGBA(0, 0, 0, static_cast<uint32_t>(fade * 64.f)));
+		if (icon)
+			DrawImage(gfx, AlertRect, x + margin, y + (h - 16.f) * 0.5f, 16.f, 16.f,
+			          Tint(1.f, alertType == AlertType::Warning ? 1.f : 0.f, 0.f, fade));
+		DrawText(gfx, x + w - margin - textWidth, y + margin - 1.f, alert.c_str(),
+		         Tint(1.f, 1.f, 1.f, fade));
+	}
+
+	void Hud::DrawHelp(Gfx &gfx, const State &state) {
+		static const char *const lines[][2] = {
+		  {"Left stick", "Move"},
+		  {"Right stick", "Look"},
+		  {"Cross", "Jump"},
+		  {"Circle", "Crouch"},
+		  {"L3 / R3", "Sprint / sneak"},
+		  {"R1", "Shoot, dig, build, throw"},
+		  {"L1", "Aim, dig down, build a line"},
+		  {"L2 / R2", "Previous / next tool"},
+		  {"Triangle", "Spade / block"},
+		  {"Square", "Reload, or copy a block's colour"},
+		  {"D-pad", "Block colour, or another gun"},
+		  {"Start", "Respawn with full supplies"},
+		  {"Select", "Close this list"},
+		};
+		constexpr int count = sizeof(lines) / sizeof(lines[0]);
+		const float w = 372.f, h = (count + 1) * LineHeight + 28.f;
+		const float x = (ViewW - w) * 0.5f, y = (ViewH - h) * 0.5f;
+		gfx.Rect(x, y, w, h, RGBA(0, 0, 0, 90));
+		for (int i = 0; i < count; i++) {
+			DrawText(gfx, x + 16.f, y + 10.f + i * LineHeight, lines[i][0], Tint(1.f, 1.f, .5f));
+			DrawText(gfx, x + 116.f, y + 10.f + i * LineHeight, lines[i][1], White);
+		}
+		char text[64];
+		std::snprintf(text, sizeof(text), "Detail %d, %d.%d ms per frame", state.detail,
+		              static_cast<int>(state.frameTime),
+		              static_cast<int>(state.frameTime * 10.f) % 10);
+		DrawText(gfx, x + 16.f, y + 14.f + count * LineHeight, text, Tint(.7f, .7f, .7f));
 	}
 } // namespace ps2

@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+# OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+"""Packs OpenSpades' models, sounds and pictures into what the PS2 build reads.
+
+Input:  Resources/ and pak000-Nonfree.pak (fetched by Resources/downloadpak.sh)
+Output: assets.bin       every asset, one after another
+        assets_gen.h     the list of them, and where each picture is in the sheet
+
+Needs Pillow, numpy and ffmpeg, and adpenc from the PS2SDK.
+"""
+
+import argparse
+import io
+import os
+import struct
+import subprocess
+import tempfile
+import zipfile
+
+import numpy
+from PIL import Image, ImageDraw, ImageFont
+
+MODELS = [
+    ("Arm", "Models/Player/Arm.kv6"),
+    ("UpperArm", "Models/Player/UpperArm.kv6"),
+    ("Spade", "Models/Weapons/Spade/Spade.kv6"),
+    ("Block", "Models/Weapons/Block/Block2.kv6"),
+    ("Grenade", "Models/Weapons/Grenade/Grenade.kv6"),
+    ("RifleBody", "Models/Weapons/Rifle/WeaponNoMagazine.kv6"),
+    ("RifleMagazine", "Models/Weapons/Rifle/Magazine.kv6"),
+    ("RifleSight1", "Models/Weapons/Rifle/Sight1.kv6"),
+    ("RifleSight2", "Models/Weapons/Rifle/Sight2.kv6"),
+    ("SmgBody", "Models/Weapons/SMG/WeaponNoMagazine.kv6"),
+    ("SmgMagazine", "Models/Weapons/SMG/Magazine.kv6"),
+    ("SmgSight1", "Models/Weapons/SMG/Sight1.kv6"),
+    ("SmgSight2", "Models/Weapons/SMG/Sight2.kv6"),
+    ("SmgSight3", "Models/Weapons/SMG/Sight3.kv6"),
+    ("ShotgunBody", "Models/Weapons/Shotgun/WeaponNoPump.kv6"),
+    ("ShotgunPump", "Models/Weapons/Shotgun/Pump.kv6"),
+    ("ShotgunSight1", "Models/Weapons/Shotgun/Sight1.kv6"),
+    ("ShotgunSight2", "Models/Weapons/Shotgun/Sight2.kv6"),
+]
+
+# name, file, longest length in seconds. The SPU2 has 2 MiB for all of them.
+SOUNDS = [
+    ("BlockDestroy", "Misc/BlockDestroy", 1.6),
+    ("BlockFall", "Misc/BlockFall", 1.4),
+    ("FallHurt", "Player/FallHurt", 1),
+    ("Jump", "Player/Jump", 1),
+    ("Land", "Player/Land", 1),
+    ("WaterJump", "Player/WaterJump", 1.8),
+    ("WaterLand", "Player/WaterLand", 2),
+    *[(f"Footstep{i}", f"Player/Footstep{i}", 1) for i in range(1, 9)],
+    *[(f"Run{i}", f"Player/Run{i}", 1) for i in range(1, 13)],
+    *[(f"Wade{i}", f"Player/Wade{i}", 1.6) for i in range(1, 5)],
+    ("DryFire", "Weapons/DryFire", 1),
+    ("SwitchLocal", "Weapons/SwitchLocal", 1),
+    ("RestockLocal", "Weapons/RestockLocal", 1),
+    ("AimDownSight", "Weapons/AimDownSightLocal", 1),
+    ("Build", "Weapons/Block/Build", 1),
+    ("BlockRaise", "Weapons/Block/RaiseLocal", 1),
+    ("GrenadeBounce", "Weapons/Grenade/Bounce", 1),
+    ("GrenadeDebris", "Weapons/Grenade/Debris", 3),
+    ("GrenadeDropWater", "Weapons/Grenade/DropWater", 1),
+    ("GrenadeExplode1", "Weapons/Grenade/Explode1", 3),
+    ("GrenadeExplode2", "Weapons/Grenade/Explode2", 3),
+    ("GrenadeExplodeFar", "Weapons/Grenade/ExplodeFar", 2),
+    ("GrenadeFire", "Weapons/Grenade/Fire", 1),
+    ("GrenadeRaise", "Weapons/Grenade/RaiseLocal", 1),
+    ("GrenadeThrow", "Weapons/Grenade/Throw", 1),
+    ("GrenadeWaterExplode", "Weapons/Grenade/WaterExplode", 4),
+    ("ImpactBlock", "Weapons/Impacts/Block", 1),
+    *[(f"FleshLocal{i}", f"Weapons/Impacts/FleshLocal{i}", 1) for i in range(1, 5)],
+    *[(f"Ricochet{i}", f"Weapons/Impacts/Ricochet{i}", 1) for i in range(1, 5)],
+    *[(f"ImpactWater{i}", f"Weapons/Impacts/Water{i}", 1.2) for i in range(1, 5)],
+    ("RifleFire", "Weapons/Rifle/FireLocal", 1),
+    ("RifleFireStereo", "Weapons/Rifle/FireStereo", 1.5),
+    ("RifleAmbienceSmall", "Weapons/Rifle/V2AmbienceSmall", 1.8),
+    ("RifleAmbienceLarge", "Weapons/Rifle/V2AmbienceLarge", 2.2),
+    ("RifleRaise", "Weapons/Rifle/RaiseLocal", 1),
+    ("RifleReload", "Weapons/Rifle/ReloadLocal", 2.4),
+    *[(f"SmgFire{i}", f"Weapons/SMG/V2Local{i}", 1.2) for i in range(1, 5)],
+    ("SmgAmbienceSmall", "Weapons/SMG/V2AmbienceSmall1", 1.5),
+    ("SmgAmbienceLarge", "Weapons/SMG/V2AmbienceLarge1", 2),
+    ("SmgRaise", "Weapons/SMG/RaiseLocal", 1),
+    ("SmgReload", "Weapons/SMG/ReloadLocal", 2.5),
+    ("ShotgunFire", "Weapons/Shotgun/FireLocal", 1),
+    ("ShotgunFireStereo", "Weapons/Shotgun/FireStereo", 2),
+    ("ShotgunAmbienceSmall", "Weapons/Shotgun/V2AmbienceSmall", 1.1),
+    ("ShotgunAmbienceLarge", "Weapons/Shotgun/V2AmbienceLarge", 1.7),
+    ("ShotgunRaise", "Weapons/Shotgun/RaiseLocal", 1.3),
+    ("ShotgunReload", "Weapons/Shotgun/ReloadLocal", 1),
+    ("ShotgunCock", "Weapons/Shotgun/CockLocal", 1),
+    ("SpadeHitBlock", "Weapons/Spade/HitBlock", 1),
+    ("SpadeMiss", "Weapons/Spade/Miss", 1),
+    ("SpadeRaise", "Weapons/Spade/RaiseLocal", 1),
+]
+SOUND_RATE = 24000
+SHEET_SIZE = 256
+
+
+class Sources:
+    """Files of the pak first, then of Resources/, as the game itself does."""
+
+    def __init__(self, resources, pak):
+        self.resources = resources
+        self.pak = zipfile.ZipFile(pak)
+        self.names = set(self.pak.namelist())
+
+    def read(self, name):
+        if name in self.names:
+            return self.pak.read(name)
+        with open(os.path.join(self.resources, name), "rb") as f:
+            return f.read()
+
+    def image(self, name):
+        return Image.open(io.BytesIO(self.read(name))).convert("RGBA")
+
+
+def make_sound(sources, name, limit, adpenc, folder):
+    source = os.path.join(folder, "in.opus")
+    wave = os.path.join(folder, "out.wav")
+    packed = os.path.join(folder, "out.adp")
+    with open(source, "wb") as f:
+        f.write(sources.read(f"Sounds/{name}.opus"))
+    fade = min(0.25, limit / 4)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", source, "-t", str(limit),
+         # fades out only what is cut short
+         "-af", f"afade=t=out:st={limit - fade}:d={fade}",
+         "-ac", "1", "-ar", str(SOUND_RATE), "-c:a", "pcm_s16le",
+         "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", wave],
+        check=True)
+    subprocess.run([adpenc, wave, packed], check=True, stdout=subprocess.DEVNULL)
+    with open(packed, "rb") as f:
+        return f.read()
+
+
+class Sheet:
+    """One 256x256 picture with everything the display draws."""
+
+    def __init__(self):
+        self.image = Image.new("RGBA", (SHEET_SIZE, SHEET_SIZE), (255, 255, 255, 0))
+        self.x = self.y = self.row = 0
+
+    def add(self, picture):
+        # a clear pixel all around, because the GS filters across the border
+        w, h = picture.size
+        if self.x + w + 2 > SHEET_SIZE:
+            self.x, self.y, self.row = 0, self.y + self.row, 0
+        if self.y + h + 2 > SHEET_SIZE:
+            raise SystemExit("the picture sheet is full")
+        at = (self.x + 1, self.y + 1)
+        self.image.paste(picture, at)
+        self.x += w + 2
+        self.row = max(self.row, h + 2)
+        return (*at, w, h)
+
+    def pack(self):
+        """8-bit indices, then a 256 colour table with alpha 0..0x80."""
+        pixels = numpy.asarray(self.image).astype(numpy.int32).reshape(-1, 4)
+        pixels[pixels[:, 3] == 0] = (255, 255, 255, 0)
+        # text and icons are white with a soft edge: give those exact entries
+        table = [(255, 255, 255, a) for a in range(0, 256, 4)] + [(255, 255, 255, 255)]
+        white = {c: i for i, c in enumerate(table)}
+        rest = pixels[~((pixels[:, :3] == 255).all(axis=1))]
+        reduced = Image.fromarray(rest.astype(numpy.uint8).reshape(1, -1, 4), "RGBA").quantize(
+            256 - len(white), method=Image.Quantize.FASTOCTREE)
+        flat = reduced.getpalette("RGBA")
+        table += [tuple(flat[i:i + 4]) for i in range(0, len(flat), 4)][:256 - len(white)]
+        table += [(0, 0, 0, 0)] * (256 - len(table))
+        colors = numpy.array(table, dtype=numpy.int32)
+        unique, inverse = numpy.unique(pixels, axis=0, return_inverse=True)
+        best = [int(((colors - c) ** 2).sum(axis=1).argmin()) for c in unique]
+        indices = numpy.array(best, dtype=numpy.uint8)[inverse.reshape(-1)]
+        packed = b"".join(struct.pack("4B", r, g, b, (a * 128 + 127) // 255)
+                          for r, g, b, a in table)
+        return indices.tobytes() + packed
+
+
+def crop(picture, threshold=8):
+    box = picture.getchannel("A").point(lambda a: 255 if a >= threshold else 0).getbbox()
+    return picture.crop(box), box
+
+
+def make_sheet(sources):
+    sheet = Sheet()
+    out = []
+
+    def rect(name, r):
+        out.append(f"\tconstexpr SheetRect {name} = {{{r[0]}, {r[1]}, {r[2]}, {r[3]}}};")
+
+    # the text font (OpenSpades uses it at 16 pixels; a TV needs a little more)
+    size, ascent = 18, 15
+    font = ImageFont.truetype(io.BytesIO(sources.read("Gfx/Fonts/AlteDIN1451.ttf")), size)
+    glyphs = []
+    for code in range(32, 127):
+        advance = max(1, round(font.getlength(chr(code))))
+        glyph = Image.new("L", (advance + 2, 20), 0)
+        ImageDraw.Draw(glyph).text((1, ascent), chr(code), font=font, fill=255, anchor="ls")
+        picture = Image.new("RGBA", glyph.size, (255, 255, 255, 0))
+        picture.putalpha(glyph)
+        r = sheet.add(picture) if code > 32 else (0, 0, 0, 0)
+        glyphs.append((*r, advance))
+    out.append("\tconstexpr int TextHeight = 20;")
+    out.append("\tconstexpr GlyphRect TextGlyphs[95] = {")
+    out += [f"\t\t{{{x}, {y}, {w}, {h}, {a}}}," for x, y, w, h, a in glyphs]
+    out.append("\t};")
+
+    # the big numbers (`squareDesignFont`), placed as in FontData.h
+    big = sources.image("Gfx/Fonts/SquareFontBig.png")
+    places = [(380, 4, 29), (409, 4, 18), (427, 4, 29), (456, 4, 29), (10, 52, 29),
+              (39, 52, 29), (68, 52, 29), (97, 52, 29), (126, 52, 29), (155, 52, 29)]
+    numbers = []
+    for x, y, w in places:
+        picture = big.crop((x, y + 12, x + w, y + 42))
+        picture = Image.merge("RGBA", (*[Image.new("L", picture.size, 255)] * 3,
+                                       picture.getchannel("A")))
+        numbers.append((*sheet.add(picture), w - 10))
+    out.append(f"\tconstexpr int NumberHeight = 30;")
+    out.append("\tconstexpr GlyphRect NumberGlyphs[10] = {")
+    out += [f"\t\t{{{x}, {y}, {w}, {h}, {a}}}," for x, y, w, h, a in numbers]
+    out.append("\t};")
+
+    sight, box = crop(sources.image("Gfx/Sight.tga"))
+    if box[0] + box[2] != 64 or box[1] + box[3] != 64:
+        sight = sources.image("Gfx/Sight.tga").crop((22, 22, 42, 42))
+    rect("SightRect", sheet.add(sight))
+    rect("HitRect", sheet.add(sources.image("Gfx/HitFeedback.png").crop((16, 16, 48, 48))))
+    rect("PlayerRect", sheet.add(sources.image("Gfx/Map/Player.png")))
+    rect("PaletteRect", sheet.add(sources.image("Gfx/Palette.png")))
+    rect("BorderRect", sheet.add(sources.image("Gfx/MinimapBorder.png")))
+    rect("AlertRect", sheet.add(sources.image("Gfx/AlertIcon.png")))
+
+    def shrink(name, w, h):
+        return sources.image(name).resize((w, h), Image.LANCZOS)
+
+    rect("RifleBulletRect", sheet.add(shrink("Gfx/Bullet/7.62mm.png", 8, 32)))
+    rect("SmgBulletRect", sheet.add(shrink("Gfx/Bullet/9mm.png", 6, 24)))
+    rect("ShotgunBulletRect", sheet.add(shrink("Gfx/Bullet/12gauge.png", 32, 8)))
+
+    # the wedge that shows where you look; the apex is the centre of the picture
+    view = sources.image("Gfx/Map/View.png")
+    rect("ViewRect", sheet.add(view.crop((50, 40, 150, 100)).resize((50, 30), Image.LANCZOS)))
+    ball = sources.image("Gfx/Ball.png")
+    rect("BallRect", sheet.add(ball.resize((32, 32), Image.LANCZOS)))
+    # additive on the desktop: brightness becomes alpha
+    ring = sources.image("Gfx/HurtRing2.png").crop((144, 24, 368, 84)).resize((112, 30), Image.LANCZOS)
+    level = numpy.asarray(ring)[:, :, :3].max(axis=2)
+    ring = Image.merge("RGBA", (Image.new("L", ring.size, 255), Image.new("L", ring.size, 0),
+                                Image.new("L", ring.size, 0), Image.fromarray(level)))
+    rect("HurtRingRect", sheet.add(ring))
+    # somewhere fully white, for plain shapes
+    rect("WhiteRect", sheet.add(Image.new("RGBA", (4, 4), (255, 255, 255, 255))))
+    return sheet, out
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--resources", required=True)
+    parser.add_argument("--pak", required=True)
+    parser.add_argument("--adpenc", required=True)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args()
+
+    sources = Sources(args.resources, args.pak)
+    sheet, layout = make_sheet(sources)
+    blobs = [sheet.pack()]
+    blobs += [sources.read(path) for _, path in MODELS]
+    with tempfile.TemporaryDirectory() as folder:
+        blobs += [make_sound(sources, path, limit, args.adpenc, folder)
+                  for _, path, limit in SOUNDS]
+
+    # "OSP2", count, then offset and size of each; everything 64-byte aligned
+    position = (8 + len(blobs) * 8 + 63) & ~63
+    table, body = b"OSP2" + struct.pack("<I", len(blobs)), b""
+    for blob in blobs:
+        table += struct.pack("<II", position + len(body), len(blob))
+        body += blob + bytes(-len(blob) % 64)
+    os.makedirs(args.out, exist_ok=True)
+    with open(os.path.join(args.out, "assets.bin"), "wb") as f:
+        f.write(table.ljust(position, b"\0") + body)
+    sheet.image.save(os.path.join(args.out, "sheet.png"))
+
+    lines = ["// Generated by tools/make_assets.py.", "#pragma once", "", "namespace ps2 {",
+             "\tenum class ModelId {"]
+    lines += [f"\t\t{name}," for name, _ in MODELS]
+    lines += ["\t\tCount", "\t};", "\tenum class SoundId {"]
+    lines += [f"\t\t{name}," for name, _, _ in SOUNDS]
+    lines += ["\t\tCount", "\t};", ""]
+    lines += ["\tstruct SheetRect {", "\t\tshort x, y, w, h;", "\t};",
+              "\tstruct GlyphRect {", "\t\tshort x, y, w, h, advance;", "\t};",
+              f"\tconstexpr int SheetSize = {SHEET_SIZE};"]
+    lines += layout + ["} // namespace ps2", ""]
+    with open(os.path.join(args.out, "assets_gen.h"), "w") as f:
+        f.write("\n".join(lines))
+
+    sounds = sum(len(b) for b in blobs[1 + len(MODELS):])
+    print(f"assets: {len(blobs)} files, sounds {sounds // 1024} KiB, "
+          f"sheet filled to line {sheet.y + sheet.row}")
+
+
+if __name__ == "__main__":
+    main()

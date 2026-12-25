@@ -1,0 +1,59 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+//
+// What the game needs from the graphics hardware. `gfx_ps2.cpp` does it with the
+// GS; `host/gfx_host.cpp` does the same in software so that pictures can be
+// checked on a PC. Coordinates are pixels of the 640x448 picture.
+#pragma once
+
+#include <cstdint>
+
+#include "camera.h"
+
+namespace ps2 {
+	/** Colour in GS order. Alpha 0x80 is opaque. */
+	constexpr uint32_t RGBA(uint32_t r, uint32_t g, uint32_t b, uint32_t a = 0x80) {
+		return (a << 24) | (b << 16) | (g << 8) | r;
+	}
+
+	/** A corner of the world picture: position, 1/depth, and texel position. */
+	struct WorldVertex {
+		float x, y, q;
+		float u, v;
+	};
+
+	/** A corner of a plain triangle. `depth` is 0 (far) to 1 (near). */
+	struct SolidVertex {
+		float x, y, depth;
+		uint32_t color;
+	};
+
+	class Gfx {
+	public:
+		virtual ~Gfx() {}
+
+		/**
+		 * Draws the world: triangles textured, with perspective correction, from
+		 * `pixels`, which is 256 texels wide and `lines` high. The pixels must stay
+		 * as they are until the next frame is complete.
+		 */
+		virtual void World(const uint32_t *pixels, int lines, const WorldVertex *vertices,
+		                   int count) = 0;
+
+		/** Depth-tested triangles, three vertices each. */
+		virtual void Triangles(const SolidVertex *vertices, int count) = 0;
+		/** Makes whatever is drawn next appear in front of the triangles so far. */
+		virtual void ClearDepth() = 0;
+
+		virtual void Rect(float x, float y, float w, float h, uint32_t color) = 0;
+		/** Part of the picture sheet (see `assets.h`), multiplied by `color` (0x80 = 1). */
+		virtual void Image(float x, float y, float w, float h, float u, float v, float uw,
+		                   float vh, uint32_t color) = 0;
+		/** The same with free corners: top left, top right, bottom left, bottom right. */
+		virtual void ImageQuad(const float (&xy)[8], float u, float v, float uw, float vh,
+		                       uint32_t color, bool additive) = 0;
+		/** The minimap window, `MinimapSize` pixels square. */
+		virtual void Minimap(const uint16_t *pixels, bool changed, float x, float y) = 0;
+	};
+
+	constexpr int MinimapSize = 128;
+} // namespace ps2

@@ -1,0 +1,173 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+
+#include "gfx_host.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace ps2 {
+	namespace {
+		/** Calls `fn(x, y, w0, w1, w2)` for every pixel centre inside a triangle. */
+		template <class Fn>
+		void Rasterize(float x0, float y0, float x1, float y1, float x2, float y2, Fn fn) {
+			const float area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+			if (std::fabs(area) < 1.e-6f)
+				return;
+			const int left = std::max(0, (int)std::floor(std::min({x0, x1, x2})));
+			const int right = std::min<int>(HostGfx::Width - 1, (int)std::ceil(std::max({x0, x1, x2})));
+			const int top = std::max(0, (int)std::floor(std::min({y0, y1, y2})));
+			const int bottom =
+			  std::min<int>(HostGfx::Height - 1, (int)std::ceil(std::max({y0, y1, y2})));
+			for (int y = top; y <= bottom; y++)
+				for (int x = left; x <= right; x++) {
+					const float px = x + 0.5f, py = y + 0.5f;
+					const float w0 = ((x1 - px) * (y2 - py) - (x2 - px) * (y1 - py)) / area;
+					const float w1 = ((x2 - px) * (y0 - py) - (x0 - px) * (y2 - py)) / area;
+					const float w2 = 1.f - w0 - w1;
+					if (w0 >= 0.f && w1 >= 0.f && w2 >= 0.f)
+						fn(x, y, w0, w1, w2);
+				}
+		}
+
+		uint32_t Mix(uint32_t a, uint32_t b, float t) {
+			uint32_t out = 0;
+			for (int i = 0; i < 32; i += 8) {
+				const float v = ((a >> i) & 255) * (1.f - t) + ((b >> i) & 255) * t;
+				out |= (uint32_t)(v + 0.5f) << i;
+			}
+			return out;
+		}
+
+		uint32_t Modulate(uint32_t a, uint32_t b) {
+			uint32_t out = 0;
+			for (int i = 0; i < 32; i += 8)
+				out |= std::min(255U, (((a >> i) & 255) * ((b >> i) & 255)) >> 7) << i;
+			return out;
+		}
+	} // namespace
+
+	HostGfx::HostGfx() : color(Width * Height), depth(Width * Height) { Clear(); }
+
+	void HostGfx::Clear() {
+		std::fill(color.begin(), color.end(), 0x80000000U);
+		ClearDepth();
+	}
+	void HostGfx::ClearDepth() { std::fill(depth.begin(), depth.end(), 0.f); }
+
+	void HostGfx::SetSheet(std::vector<uint32_t> pixels, int width, int height) {
+		sheet = std::move(pixels);
+		sheetWidth = width;
+		sheetHeight = height;
+	}
+
+	void HostGfx::Blend(int x, int y, uint32_t c, bool additive) {
+		if (x < 0 || y < 0 || x >= Width || y >= Height)
+			return;
+		uint32_t &p = color[y * Width + x];
+		const int a = c >> 24;
+		uint32_t out = 0x80000000U;
+		for (int i = 0; i < 24; i += 8) {
+			const int s = (c >> i) & 255, d = (p >> i) & 255;
+			const int v = additive ? d + ((s * a) >> 7) : (((s - d) * a) >> 7) + d;
+			out |= (uint32_t)std::max(0, std::min(255, v)) << i;
+		}
+		p = out;
+	}
+
+	void HostGfx::World(const uint32_t *pixels, int lines, const WorldVertex *vertices,
+	                    int count) {
+		auto texel = [&](int u, int v) {
+			u = std::max(0, std::min(255, u));
+			v = std::max(0, std::min(lines - 1, v));
+			return pixels[v * 256 + u];
+		};
+		for (int i = 0; i + 2 < count; i += 3) {
+			const WorldVertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
+			Rasterize(a.x, a.y, b.x, b.y, c.x, c.y, [&](int x, int y, float wa, float wb, float wc) {
+				const float q = wa * a.q + wb * b.q + wc * c.q;
+				const float u = (wa * a.u * a.q + wb * b.u * b.q + wc * c.u * c.q) / q - 0.5f;
+				const float v = (wa * a.v * a.q + wb * b.v * b.q + wc * c.v * c.q) / q - 0.5f;
+				const int iu = (int)std::floor(u), iv = (int)std::floor(v);
+				color[y * Width + x] =
+				  Mix(Mix(texel(iu, iv), texel(iu + 1, iv), u - iu),
+				      Mix(texel(iu, iv + 1), texel(iu + 1, iv + 1), u - iu), v - iv);
+			});
+		}
+	}
+
+	void HostGfx::Triangles(const SolidVertex *vertices, int count) {
+		for (int i = 0; i + 2 < count; i += 3) {
+			const SolidVertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
+			Rasterize(a.x, a.y, b.x, b.y, c.x, c.y, [&](int x, int y, float wa, float wb, float wc) {
+				const float z = wa * a.depth + wb * b.depth + wc * c.depth;
+				float &d = depth[y * Width + x];
+				if (z < d)
+					return;
+				d = z;
+				Blend(x, y, c.color, false);
+			});
+		}
+	}
+
+	void HostGfx::Rect(float x, float y, float w, float h, uint32_t c) {
+		for (int j = (int)std::lround(y); j < (int)std::lround(y + h); j++)
+			for (int i = (int)std::lround(x); i < (int)std::lround(x + w); i++)
+				Blend(i, j, c, false);
+	}
+
+	void HostGfx::Image(float x, float y, float w, float h, float u, float v, float uw, float vh,
+	                    uint32_t c) {
+		const float xy[8] = {x, y, x + w, y, x, y + h, x + w, y + h};
+		ImageQuad(xy, u, v, uw, vh, c, false);
+	}
+
+	void HostGfx::ImageQuad(const float (&xy)[8], float u, float v, float uw, float vh,
+	                        uint32_t tint, bool additive) {
+		if (sheet.empty())
+			return;
+		auto texel = [&](int s, int t) {
+			s = std::max(0, std::min(sheetWidth - 1, s));
+			t = std::max(0, std::min(sheetHeight - 1, t));
+			return sheet[t * sheetWidth + s];
+		};
+		static const int corners[2][3] = {{0, 1, 2}, {3, 2, 1}};
+		for (const auto &t : corners) {
+			auto cu = [&](int k) { return u + ((k & 1) ? uw : 0.f); };
+			auto cv = [&](int k) { return v + ((k & 2) ? vh : 0.f); };
+			Rasterize(xy[t[0] * 2], xy[t[0] * 2 + 1], xy[t[1] * 2], xy[t[1] * 2 + 1],
+			          xy[t[2] * 2], xy[t[2] * 2 + 1], [&](int x, int y, float a, float b, float c) {
+				          const float s = a * cu(t[0]) + b * cu(t[1]) + c * cu(t[2]) - 0.5f;
+				          const float r = a * cv(t[0]) + b * cv(t[1]) + c * cv(t[2]) - 0.5f;
+				          const int is = (int)std::floor(s), ir = (int)std::floor(r);
+				          const uint32_t p =
+				            Mix(Mix(texel(is, ir), texel(is + 1, ir), s - is),
+				                Mix(texel(is, ir + 1), texel(is + 1, ir + 1), s - is), r - ir);
+				          Blend(x, y, Modulate(p, tint), additive);
+			          });
+		}
+	}
+
+	void HostGfx::Minimap(const uint16_t *pixels, bool, float x, float y) {
+		for (int j = 0; j < MinimapSize; j++)
+			for (int i = 0; i < MinimapSize; i++) {
+				const uint32_t p = pixels[j * MinimapSize + i];
+				Blend((int)x + i, (int)y + j,
+				      RGBA((p & 31) << 3, ((p >> 5) & 31) << 3, ((p >> 10) & 31) << 3), false);
+			}
+	}
+
+	bool HostGfx::Save(const std::string &path) const {
+		FILE *f = std::fopen(path.c_str(), "wb");
+		if (!f)
+			return false;
+		std::fprintf(f, "P6\n%d %d\n255\n", (int)Width, (int)Height);
+		for (uint32_t p : color) {
+			const unsigned char rgb[3] = {(unsigned char)p, (unsigned char)(p >> 8),
+			                              (unsigned char)(p >> 16)};
+			std::fwrite(rgb, 1, 3, f);
+		}
+		std::fclose(f);
+		return true;
+	}
+} // namespace ps2

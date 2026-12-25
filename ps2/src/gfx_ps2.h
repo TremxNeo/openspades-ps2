@@ -1,0 +1,69 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+#pragma once
+
+#include <gsKit.h>
+
+#include "assets.h"
+#include "gfx.h"
+
+namespace ps2 {
+	/**
+	 * Draws with the Graphics Synthesizer. A frame's commands are collected in a
+	 * packet, which the DMA controller feeds to the GS while the CPU works on the
+	 * next frame.
+	 */
+	class Ps2Gfx : public Gfx {
+	public:
+		explicit Ps2Gfx(bool progressive);
+
+		/** Has to come first, before anything but `Rect` is drawn. */
+		void SetSheet(const Assets &assets);
+
+		void Begin();
+		/** Shows the frame at the next vertical blank after the GS has drawn it. */
+		void End();
+
+		/** Time that the last `End` had to wait for the GS and the TV. */
+		float GetWaitTime() const { return waitTime; }
+
+		void World(const uint32_t *pixels, int lines, const WorldVertex *vertices,
+		           int count) override;
+		void Triangles(const SolidVertex *vertices, int count) override;
+		void ClearDepth() override;
+		void Rect(float x, float y, float w, float h, uint32_t color) override;
+		void Image(float x, float y, float w, float h, float u, float v, float uw, float vh,
+		           uint32_t color) override;
+		void ImageQuad(const float (&xy)[8], float u, float v, float uw, float vh, uint32_t color,
+		               bool additive) override;
+		void Minimap(const uint16_t *pixels, bool changed, float x, float y) override;
+
+	private:
+		/** What the GS registers are set up for. */
+		enum class State { None, Rect, Image, Other };
+
+		enum { PacketSize = 640 * 1024 };
+
+		GSGLOBAL *gs;
+		/** VRAM addresses, in units of 256 bytes. */
+		u32 worldBase, sheetBase, minimapBase, paletteBase;
+
+		u64 *packets[2];
+		int packetIndex = 0;
+		u64 *cursor = nullptr, *limit = nullptr;
+		u64 *dmaTag = nullptr, *gifTag = nullptr;
+		State state = State::None;
+		float waitTime = 0.f;
+		int drawBuffer = 0;
+
+		bool HasRoom(int words) const { return cursor + words < limit; }
+		void OpenDma();
+		void CloseDma();
+		void Reference(const void *data, int quadwords);
+		void SetRegisters(const u64 (*values)[2], int count);
+		void SetState(State s);
+		/** Continues or starts a list of two-corner shapes, and returns room for one. */
+		u64 *AddSprite(State s, int words);
+		void UploadImage(const void *data, u32 base, int bufferWidth, int format, int width,
+		                 int height, int quadwords, bool copy);
+	};
+} // namespace ps2
