@@ -37,6 +37,9 @@ namespace ps2 {
 		/** Time that VU1 and the GS took for the frame before the last one, or less. */
 		float GetDrawTime() const { return drawTime; }
 
+		/** Faces of the map in the last `Scene`, which draws them for each sample. */
+		int GetNumFaces() const { return numFaces; }
+
 		void Scene(const BlockScene &scene, const SolidVertex *models, int count) override;
 		void Spotlight(float x, float y, float radiusX, float radiusY, float strength) override;
 		void Triangles(const SolidVertex *vertices, int count) override;
@@ -84,6 +87,7 @@ namespace ps2 {
 		u64 *dmaTag = nullptr, *gifTag = nullptr;
 		State state = State::None;
 		float waitTime = 0.f, drawTime = 0.f;
+		int numFaces = 0;
 		u32 drawStart = 0;
 		int drawBuffer = 0;
 		/** Lines of the TV picture for each line of the layout. */

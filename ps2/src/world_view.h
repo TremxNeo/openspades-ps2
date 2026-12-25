@@ -30,6 +30,8 @@ namespace ps2 {
 		 */
 		void Prepare(const Camera &cam, float fogDistance, float waveTime);
 		const BlockScene &GetScene() const { return scene; }
+		/** How often a part of the map was made ready so far. */
+		uint32_t GetNumMade() const { return mesh.GetNumMade(); }
 
 	private:
 		const spades::client::GameMap &map;

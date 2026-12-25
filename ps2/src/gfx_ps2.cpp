@@ -400,32 +400,40 @@ namespace ps2 {
 			  batch->side == BlockSide::Water ? 2 : batch->side == BlockSide::Top ? 1 : 0;
 			if (wanted != kind) {
 				// The next table can only replace the last one when nobody uses it.
-				constexpr int Size = VuLayout::TableSize, Waves = VuLayout::NumWaves;
-				static_assert(+Size == +Atmosphere::TableSize && +Waves == +BlockScene::NumWaves &&
-				                VuLayout::Waves == VuLayout::Table + VuLayout::TableSize,
+				constexpr int Size = VuLayout::TableSize, Kinds = VuLayout::NumKinds;
+				static_assert(+Size == +Atmosphere::TableSize && +Kinds == +BlockScene::NumWaves &&
+				                +Kinds == +FaceSize::NumSizes &&
+				                VuLayout::Kinds == VuLayout::Table + VuLayout::TableSize,
 				              "different tables");
-				if (!HasRoom((Size + Waves) * 2 + 16))
+				if (!HasRoom((Size + Kinds) * 2 + 16))
 					break;
 				kind = wanted;
 				Tag(DmaContinue, 0, nullptr, pending, VifNop);
 				pending = VifNop;
-				Tag(DmaContinue, Size + Waves, nullptr, VifFlushE,
-				    VifUnpack(VuLayout::Table, Size + Waves));
+				Tag(DmaContinue, Size + Kinds, nullptr, VifFlushE,
+				    VifUnpack(VuLayout::Table, Size + Kinds));
 				std::memcpy(cursor, tables[kind], Size * 16);
 				cursor += Size * 2;
-				for (int i = 0; i < Waves; i++)
-					word(kind == 2 ? scene.waves[i] : 0, 0, 0, 0);
+				for (int i = 0; i < Kinds; i++) {
+					const FaceSize::Extra more = FaceSize::More(i);
+					if (kind == 2)
+						word(0, 0, 0, scene.waves[i]);
+					else
+						word(FloatBits(more.x), FloatBits(more.y), FloatBits(more.z), 0);
+				}
 			}
 
-			const int side = static_cast<int>(batch->side);
+			const FaceCorners c(batch->side, batch->x, batch->y, batch->spread);
 			const bool along = batch->side == BlockSide::North || batch->side == BlockSide::South;
-			const u32 entry = VifCall(batch->near ? VuNear : along ? VuAlong : VuWide);
+			const u32 entry = VifCall(batch->near ? (along ? VuNearAlong : VuNearWide)
+			                                      : (along ? VuAlong : VuWide));
 			for (int first = 0; first < batch->count; first += VuLayout::MaxFaces) {
 				if (!HasRoom(64))
 					break;
 				const int count = std::min<int>(batch->count - first, VuLayout::MaxFaces);
-				Tag(DmaContinue, 1, nullptr, pending, VifUnpack(VuLayout::Header, 1) | InBuffer);
-				word(FloatBits(batch->x), FloatBits(batch->y), count, VuLayout::Corners + side * 4);
+				Tag(DmaContinue, 2, nullptr, pending, VifUnpack(VuLayout::Header, 2) | InBuffer);
+				word(FloatBits(c.first[0]), FloatBits(c.first[1]), FloatBits(c.first[2]), count);
+				word(FloatBits(c.last[0]), FloatBits(c.last[1]), FloatBits(c.last[2]), 0);
 				Tag(DmaReference, (count + 1) / 2, batch->faces + first, VifNop,
 				    VifUnpackBytes(VuLayout::Input, count * 2) | InBuffer);
 				pending = entry;
@@ -455,6 +463,9 @@ namespace ps2 {
 	void Ps2Gfx::Scene(const BlockScene &scene, const SolidVertex *models, int count) {
 		if (!HasRoom(4096))
 			return;
+		numFaces = 0;
+		for (int i = 0; i < scene.count; i++)
+			numFaces += scene.batches[i].count;
 
 		// --- what VU1 needs to know -------------------------------------------------------
 		CloseDma();
@@ -475,10 +486,9 @@ namespace ps2 {
 		project(-cam.sinYaw, -cam.cosYaw * cam.sinPitch, cam.cosYaw * cam.cosPitch, 0.f, memory[0]);
 		project(cam.cosYaw, -cam.sinYaw * cam.sinPitch, cam.sinYaw * cam.cosPitch, 0.f, memory[1]);
 		project(0.f, cam.cosPitch, cam.sinPitch, 0.f, memory[2]);
-		const float eye[3] = {cam.x - scene.originX, cam.y - scene.originY, cam.z};
 		for (int i = 0; i < 4; i++) {
-			memory[3][i] = -(memory[0][i] * eye[0] + memory[1][i] * eye[1] + memory[2][i] * eye[2]);
-			memory[VuLayout::Eye][i] = i < 2 ? eye[i] : 0.f;
+			// the faces are already where they are from the eye, but not their height
+			memory[3][i] = -memory[2][i] * cam.z;
 			memory[VuLayout::ClipA][i] = i < 2 ? 1.f : 0.f;
 		}
 		memory[3][2] = ZMax * WorldDepth;
@@ -488,9 +498,8 @@ namespace ps2 {
 		constants[0][0] = fog.x;
 		constants[0][1] = fog.y;
 		constants[0][2] = fog.z;
-		constants[1][0] = scene.atmosphere->stepsPerBlock;
+		constants[1][0] = scene.atmosphere->stepsPerBlock * 0.5f;
 		constants[1][1] = Atmosphere::Steps;
-		constants[1][2] = 0.5f;
 		// these are `NeedsClipping`
 		constants[2][0] = centerX;
 		constants[2][1] = centerY;
@@ -499,17 +508,6 @@ namespace ps2 {
 		  GifTag(0, FormatPacked, 5) | (1ULL << 46) | (Prim(PrimTriangleStrip, false, false, false) << 47),
 		  RegRgbaq | (RegXyzf2 << 4) | (RegXyzf2 << 8) | (RegXyzf2 << 12) | (RegXyzf2 << 16)};
 		std::memcpy(memory[VuLayout::Tag], tag, 16);
-		// For the first four sides, x or y stays, and then the first two corners only
-		// differ in y. VU1 depends on that.
-		static const u8 corners[NumBlockSides][4][3] = {
-		  {{0, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 1, 1}}, {{1, 0, 0}, {1, 1, 0}, {1, 0, 1}, {1, 1, 1}},
-		  {{0, 0, 0}, {1, 0, 0}, {0, 0, 1}, {1, 0, 1}}, {{0, 1, 0}, {1, 1, 0}, {0, 1, 1}, {1, 1, 1}},
-		  {{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {1, 1, 0}}, {{0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {1, 1, 1}},
-		  {{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {1, 1, 0}}};
-		for (int i = 0; i < NumBlockSides * 4; i++)
-			for (int j = 0; j < 3; j++)
-				memory[VuLayout::Corners + i][j] = corners[i / 4][i % 4][j];
-
 		Tag(DmaContinue, 0, nullptr, VifFlush, VifCycle);
 		Tag(DmaContinue, 0, nullptr, VifBase(VuLayout::Buffers), VifOffset(VuLayout::BufferSize));
 		Tag(DmaContinue, VuLayout::Table, nullptr, VifNop, VifUnpack(0, VuLayout::Table));

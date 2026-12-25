@@ -47,9 +47,10 @@ namespace ps2 {
 			if (game)
 				game->RefreshPictures();
 		}
-		void SetSpeed(int framesPerSecond, float gameTime, float drawTime, int samples) {
+		void SetSpeed(int framesPerSecond, float gameTime, float drawTime, int samples,
+		              int numFaces) {
 			if (game)
-				game->SetSpeed(framesPerSecond, gameTime, drawTime, samples);
+				game->SetSpeed(framesPerSecond, gameTime, drawTime, samples, numFaces);
 		}
 		/** Something that the player should know. */
 		void Tell(const std::string &text) { message = text; }

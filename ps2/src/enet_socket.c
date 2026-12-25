@@ -33,11 +33,20 @@ static Slot slots[NumSlots];
 /* The thread only changes `written`, and the game only changes `taken`. */
 static volatile unsigned int written, taken;
 static volatile int receiving = ENET_SOCKET_NULL;
+/* The last time that a server has sent, when it came, and how many there were. */
+static volatile unsigned int numTimes;
+static unsigned int connection;
+static enet_uint16 serverTime;
+static enet_uint32 ownTime;
 /* whether the thread sleeps until there is a free slot */
 static volatile int full = 0;
 static int thread = -1;
 static unsigned char stack[0x4000] __attribute__((aligned(16)));
 extern void *_gp;
+
+static enet_uint32 Milliseconds(void) {
+	return (enet_uint32)(GetTimerSystemTime() / (kBUSCLK / 1000));
+}
 
 static void Receive(void *argument) {
 	const int socket = receiving;
@@ -57,6 +66,12 @@ static void Receive(void *argument) {
 			DelayThread(10000);
 			continue;
 		}
+		/* as in `ENetProtocolHeader` */
+		if (slot->length >= 4 && (slot->data[0] & (ENET_PROTOCOL_HEADER_FLAG_SENT_TIME >> 8))) {
+			serverTime = (enet_uint16)(slot->data[2] << 8 | slot->data[3]);
+			ownTime = Milliseconds();
+			numTimes++;
+		}
 		asm volatile("" ::: "memory");
 		written++;
 	}
@@ -73,14 +88,28 @@ static void StopReceiving(void) {
 	thread = -1;
 }
 
+/* For `Pace`. False if there is nothing new. The thread can come in between. */
+int Ps2TakeServerTime(unsigned int *whose, enet_uint16 *server, enet_uint32 *own) {
+	static unsigned int seen = 0;
+	unsigned int before;
+	if (seen == numTimes)
+		return 0;
+	do {
+		before = numTimes;
+		asm volatile("" ::: "memory");
+		*whose = connection;
+		*server = serverTime;
+		*own = ownTime;
+		asm volatile("" ::: "memory");
+	} while (before != numTimes);
+	seen = before;
+	return 1;
+}
+
 int enet_initialize(void) { return 0; }
 void enet_deinitialize(void) {}
 
 static enet_uint32 timeBase = 0;
-
-static enet_uint32 Milliseconds(void) {
-	return (enet_uint32)(GetTimerSystemTime() / (kBUSCLK / 1000));
-}
 
 enet_uint32 enet_host_random_seed(void) {
 	return (enet_uint32)GetTimerSystemTime() * 2654435761U;
@@ -170,6 +199,7 @@ int enet_socket_set_option(ENetSocket socket, ENetSocketOption option, int value
 		info.initial_priority = ThreadPriority;
 		StopReceiving();
 		written = taken = 0;
+		connection++;
 		full = 0;
 		thread = CreateThread(&info);
 		if (thread < 0)

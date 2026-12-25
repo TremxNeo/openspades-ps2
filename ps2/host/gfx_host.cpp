@@ -1,6 +1,7 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 
 #include "gfx_host.h"
+#include "../src/clip.h"
 
 #include <algorithm>
 #include <cmath>
@@ -97,34 +98,53 @@ namespace ps2 {
 		color = sum;
 	}
 
+	/** Whether one can see any of this polygon. */
+	static bool IsInPicture(Camera cam, const spades::Vector3 (&v)[4]) {
+		cam.tanX /= 1.5f; // `ViewClipper` leaves so much around the picture
+		cam.tanY /= 1.5f;
+		Corner corners[MaxClipped];
+		for (int i = 0; i < 4; i++) {
+			const spades::Vector3 &p = v[i < 2 ? i : 5 - i]; // around it, not across
+			corners[i] = {p.x, p.y, p.z, 0.f, 0.f};
+		}
+		return ViewClipper(cam, 0.05f).Clip(corners, 4) >= 3;
+	}
+
 	void HostGfx::Batch(const BlockScene &scene, const BlockBatch &batch, float shiftX,
 	                    float shiftY) {
-		static const float corners[NumBlockSides][4][3] = {
-		  {{0, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 1, 1}}, {{1, 0, 0}, {1, 1, 0}, {1, 0, 1}, {1, 1, 1}},
-		  {{0, 0, 0}, {1, 0, 0}, {0, 0, 1}, {1, 0, 1}}, {{0, 1, 0}, {1, 1, 0}, {0, 1, 1}, {1, 1, 1}},
-		  {{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {1, 1, 0}}, {{0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {1, 1, 1}},
-		  {{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {1, 1, 0}}};
+		const FaceCorners c(batch.side, batch.x, batch.y, batch.spread);
+		const bool along = batch.side == BlockSide::North || batch.side == BlockSide::South;
 		const Camera &cam = scene.cam;
+		faces += batch.count;
 		const float scaleX = Width * 0.5f / cam.tanX, scaleY = Height * 0.5f / cam.tanY;
 		for (int i = 0; i < batch.count; i++) {
 			const BlockFace &face = batch.faces[i];
-			const float bx = batch.x + scene.originX + face.x, by = batch.y + scene.originY + face.y;
+			const bool water = batch.side == BlockSide::Water;
+			const FaceSize::Extra more = water ? FaceSize::Extra{0, 0, 0} : FaceSize::More(face.kind);
+			const float at[2][3] = {
+			  {face.x + c.first[0], face.y + c.first[1], face.z + c.first[2]},
+			  {face.x + c.last[0] + more.x, face.y + c.last[1] + more.y, face.z + c.last[2] + more.z}};
 			float p[4][3];
 			bool bad = false;
+			spades::Vector3 seen[4];
 			for (int k = 0; k < 4; k++) {
-				const float *const c = corners[(int)batch.side][k];
-				const spades::Vector3 v =
-				  cam.ToView(spades::MakeVector3(bx + c[0], by + c[1], face.z + c[2]));
+				// as in `CORNERS` of tools/make_vu_program.py
+				const int low = k & 1, high = k >> 1;
+				const spades::Vector3 v = seen[k] = cam.ToView(spades::MakeVector3(
+				  cam.x + at[along ? low : high][0], cam.y + at[along ? 0 : low][1], at[high][2]));
 				if (NeedsClipping(v.x * scaleX, v.y * scaleY, v.z)) {
 					bad = true;
-					break;
+					continue;
 				}
-				p[k][0] = Width * 0.5f + v.x * scaleX / v.z + shiftX;
-				p[k][1] = Height * 0.5f + v.y * scaleY / v.z + shiftY;
+				// the GS knows 16 places in a pixel
+				p[k][0] = std::floor((Width * 0.5f + v.x * scaleX / v.z + shiftX) * 16.f) / 16.f;
+				p[k][1] = std::floor((Height * 0.5f + v.y * scaleY / v.z + shiftY) * 16.f) / 16.f;
 				p[k][2] = WorldDepth / v.z;
 			}
 			if (bad) {
-				if (!batch.near)
+				// `WorldView::AddNearFaces` only has single blocks
+				const bool large = more.x + more.y + more.z > 0;
+				if (!batch.near || (large && IsInPicture(cam, seen)))
 					missingFaces++;
 				continue;
 			}
@@ -132,10 +152,10 @@ namespace ps2 {
 			const Atmosphere::Seen *const table = batch.side == BlockSide::Water ? air.water
 			                                      : batch.side == BlockSide::Top ? air.ground
 			                                                                     : air.sides;
-			const float dx = bx + 0.5f - cam.x, dy = by + 0.5f - cam.y;
-			const uint32_t c =
+			const float dx = (at[0][0] + at[1][0]) * 0.5f, dy = (at[0][1] + at[1][1]) * 0.5f;
+			const uint32_t shown =
 			  air.Fog(RGBA(face.r, face.g, face.b, face.glow), table, std::sqrt(dx * dx + dy * dy),
-			          batch.side == BlockSide::Water ? scene.waves[face.wave] : 0);
+			          batch.side == BlockSide::Water ? scene.waves[face.kind] : 0);
 			for (int t = 0; t < 2; t++)
 				Rasterize(p[t][0], p[t][1], p[t + 1][0], p[t + 1][1], p[t + 2][0], p[t + 2][1],
 				          [&](int x, int y, float a, float b, float d) {
@@ -143,7 +163,7 @@ namespace ps2 {
 					          float &old = depth[y * Width + x];
 					          if (z > old) {
 						          old = z;
-						          color[y * Width + x] = c;
+						          color[y * Width + x] = shown;
 					          }
 				          });
 		}

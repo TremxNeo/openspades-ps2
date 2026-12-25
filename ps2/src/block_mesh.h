@@ -22,15 +22,33 @@ namespace ps2 {
 		/** Columns along a chunk, and chunks along the map. */
 		enum { Size = 16, PerSide = 512 / Size };
 
+		/**
+		 * Closer than this, a face can be partly behind the eye or too far beside the picture
+		 * for the GS, and still be in view. `WorldView` cuts those to size, block by block, so
+		 * they have to be single there.
+		 */
+		static constexpr float DetailDistance = 12.f;
+		enum {
+			NoDetail = -1000,
+			/** How far it reaches up and down, and how far the eye can go from there. */
+			DetailHeight = 18,
+			DetailSlack = 5
+		};
+		static_assert(DetailHeight - DetailSlack > DetailDistance, "faces would be missing");
+
 		struct Chunk {
 			/** Null if it has not been made yet. */
 			BlockFace *faces = nullptr;
+			/** Around this height all faces are single ones; `NoDetail` if nowhere. */
+			int16_t detail = NoDetail;
+			/** The last frame in which someone asked for it. */
+			uint32_t lastUse = 0;
 			/** Each side starts at a multiple of 16 bytes. */
 			uint32_t first[NumBlockSides];
 			uint16_t count[NumBlockSides] = {};
 			/** z of its highest block. */
 			uint8_t top;
-			bool outdated;
+			bool outdated = false;
 			uint32_t bytes;
 		};
 
@@ -39,11 +57,11 @@ namespace ps2 {
 		BlockMesh(const BlockMesh &) = delete;
 		void operator=(const BlockMesh &) = delete;
 
-		/** The light on the faces, which are all made again if it changed. */
-		void SetAtmosphere(const Atmosphere &atmosphere) {
-			air = &atmosphere;
-			Clear();
-		}
+		/**
+		 * The light on the faces. If it has changed, all of them are made again, but not at
+		 * once: a server can do that all the time.
+		 */
+		void SetAtmosphere(const Atmosphere &atmosphere);
 
 		/**
 		 * Chunk coordinates can be anything, because the map repeats itself beyond its
@@ -54,7 +72,10 @@ namespace ps2 {
 			cx &= PerSide - 1;
 			cy &= PerSide - 1;
 			Chunk &chunk = chunks[cy * PerSide + cx];
-			if (!chunk.faces && totalBytes < mostBytes)
+			chunk.lastUse = frame;
+			// what is forgotten now is still in memory for a while
+			constexpr uint32_t MostRetired = 256 << 10;
+			if (!chunk.faces && (totalBytes < mostBytes || (retiredBytes < MostRetired && Forget(-1))))
 				Make(cx, cy);
 			return chunk;
 		}
@@ -64,7 +85,10 @@ namespace ps2 {
 		 * new or outdated, up to `radius` blocks away, and forgets the furthest ones if
 		 * there are too many.
 		 */
-		void Update(float eyeX, float eyeY, float radius);
+		void Update(spades::Vector3 eye, float radius);
+
+		/** How often a chunk was made. */
+		uint32_t GetNumMade() const { return numMade; }
 
 		/** Calls `fn(z, side, color)` for the faces of a column, `mask` limits the blocks. */
 		template <class Fn> void ForEachFace(int x, int y, uint64_t mask, Fn fn) const;
@@ -76,26 +100,48 @@ namespace ps2 {
 		const std::vector<Offset> &GetOffsets() const { return offsets; }
 
 	private:
-		enum { FramesInUse = 3 };
+		enum {
+			FramesInUse = 3,
+			/** What was in view a moment ago will soon be again. */
+			FramesToKeep = 60
+		};
 		struct Retired {
 			BlockFace *faces;
+			uint32_t bytes;
 			int framesLeft;
 		};
 
 		const spades::client::GameMap &map;
 		SurfaceMap &surface;
 		const Atmosphere *air = nullptr;
+		/** What the faces were made with. */
+		Atmosphere::Lights lights = {};
 		Chunk chunks[PerSide * PerSide];
 		std::vector<Offset> offsets;
 		/** The GS may still be reading these. */
 		std::vector<Retired> retired;
 		std::vector<BlockFace> lists[NumBlockSides];
-		uint32_t totalBytes = 0;
+		/** For `Make`: the last face at each place that one more block could go on with. */
+		uint16_t open[NumBlockSides][Size][64], openRow[2][64];
+		spades::Vector3 eye;
+		uint32_t frame = 0, numMade = 0;
+		uint32_t totalBytes = 0, retiredBytes = 0;
 		/** How large all chunks together may be, and what is made without need. */
 		uint32_t mostBytes = 0, usualBytes = 0;
 
-		void Clear();
+		/** The way from the eye to a chunk along the ground, 0 inside of it. */
+		float GetDistance(int cx, int cy) const;
+		/** Whether the faces around the eye are single ones where they have to be. */
+		bool HasDetail(const Chunk &chunk, float distance, float slack) const;
+		/**
+		 * Makes room: throws away the furthest chunk that nobody has asked for lately, if it
+		 * is further away than `distance`.
+		 */
+		bool Forget(int distance);
+
 		void Make(int cx, int cy);
+		void JoinColumn(BlockSide side, std::size_t begin, int detail);
+		void JoinRow(BlockSide side, std::size_t begin, int detail);
 		void Store(Chunk &chunk);
 		void Retire(Chunk &chunk);
 	};

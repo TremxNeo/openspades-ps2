@@ -109,13 +109,18 @@ The page "Graphics":
 - **Screen shape**: choose 16:9 if the TV stretches 480p to the whole screen.
 - **Smooth edges**: draws the world 2 or 4 times, each a part of a pixel further, and
   mixes the pictures, against jagged and flickering edges. Automatic does as much
-  as there is time for. 720p has no memory for it.
+  as there is time for. In an emulator the graphics chip seems to take no time at
+  all, so there it depends on how much is in view, and online on whether the game
+  runs in slow motion. 720p has no memory for it.
 - **View distance** and **field of view**.
 - **Sun and shade**: shadows, bluish shade and darker corners.
 - **Fog**: the desktop version's fog, clear nearby and bluish far away.
 - **Water**: waves, and the sky's reflection in it.
 - **Glow**, **lens flare** and **motion blur**, which the graphics chip draws. Only
   motion blur is off at first.
+
+"Button list" in the menu ends with how long the game and the graphics take, and how
+much of the map is drawn. That helps to find out why a map is slow.
 
 If the sound chip cannot be started, the game says so on the screen and runs
 without sound.
@@ -152,6 +157,11 @@ Written for the PS2, in `ps2/src/`:
   and `offline_game.cpp` has the server's part of the rules for one player.
 - `world_view.cpp`, `block_mesh.cpp`: which parts of the map are in view, and the
   visible faces of its blocks in chunks of 16x16 columns.
+  Neighbouring blocks of the same colour share a face, except close to the eye.
+- `pace.cpp`: an emulator that cannot keep up runs in slow motion, together with the
+  console's clock. Online, the game compares that clock with the server's. Then it
+  moves on by the time that has really passed, and the FPS counter shows how many
+  pictures there really are in a second.
 - `tools/make_vu_program.py`: writes the program for the vector unit VU1, which turns
   those faces into polygons while the CPU does something else.
 - `gfx_ps2.cpp`: graphics chip packets, built while the last one is drawn.

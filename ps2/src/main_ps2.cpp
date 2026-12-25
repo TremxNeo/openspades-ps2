@@ -27,6 +27,7 @@
 #include "gfx_ps2.h"
 #include "memory_card.h"
 #include "network_ps2.h"
+#include "pace.h"
 #include "platform.h"
 #include "settings.h"
 #include "ui.h"
@@ -37,6 +38,9 @@ extern unsigned int size_map_vxl;
 extern unsigned char asset_pack[];
 extern unsigned int size_asset_pack;
 }
+
+/** From enet_socket.c. */
+extern "C" int Ps2TakeServerTime(unsigned *connection, u16 *server, u32 *own);
 
 double ps2::GetSeconds() { return static_cast<double>(GetTimerSystemTime()) / kBUSCLK; }
 
@@ -164,6 +168,21 @@ namespace {
 		return "Nothing was saved. Is there a memory card with some space left?";
 	}
 
+	/** Whether the graphics chip takes no time, which only happens in an emulator. */
+	bool IsDrawingFree(ps2::Ps2Gfx &gfx) {
+		using namespace ps2;
+		// all pixels 24 times, which takes the real one about 3 ms
+		gfx.Begin();
+		for (int i = 0; i < 24; i++)
+			gfx.Rect(0, 0, ViewW, ViewH, RGBA(0, 0, 0, 0x40));
+		gfx.End();
+		// the next frame waits for that one, and then knows how long it took
+		gfx.Begin();
+		gfx.Rect(0, 0, ViewW, ViewH, RGBA(0, 0, 0));
+		gfx.End();
+		return gfx.GetDrawTime() < 0.0005f;
+	}
+
 	/**
 	 * Decides how smooth edges can be, so that the game keeps up with the TV's 60
 	 * pictures a second where it can.
@@ -173,23 +192,37 @@ namespace {
 		int GetSamples() const { return samples; }
 		float GetGameTime() const { return game; }
 		float GetDrawTime() const { return draw; }
-		/** Times of the last frame, without waiting for the TV. */
-		void Update(float gameTime, float drawTime, float elapsed) {
+		/**
+		 * An emulator can draw anything in no time by the console's clock, however long it
+		 * really takes. `SetEmulated` says that this is one.
+		 */
+		void SetEmulated(bool on) { emulated = on; }
+		/**
+		 * Times of the last frame, without waiting for the TV, and what `Pace` says.
+		 * `numFaces` is for one sample.
+		 */
+		void Update(float gameTime, float drawTime, float elapsed, int numFaces, float pace) {
 			game += (gameTime - game) * 0.1f;
 			draw += (drawTime - draw) * 0.1f;
 			sinceChange += elapsed;
 			if (sinceChange < 1.f)
 				return;
+			// The offline map with most smoothing has 80000, and runs well on a phone.
+			constexpr int MostFaces = 64000;
+			const int most = emulated ? std::max(1, std::min(MostFaces / std::max(numFaces, 1), 4)) : 4;
+			// `Pace` needs some time to notice what has changed
+			const bool slow = pace > 1.f && sinceChange > 5.f;
 			// how long it takes with one sample more
 			const float more = draw * (samples + 1.2f) / (samples + 0.2f);
-			if (draw > 0.0160f && samples > 1)
+			if ((draw > 0.0160f || slow || samples > most) && samples > 1)
 				Change(samples - 1);
-			else if (more < 0.0145f && samples < 4 && sinceChange > wait)
+			else if (more < 0.0145f && samples < most && pace <= 1.f && sinceChange > wait)
 				Change(samples + 1);
 		}
 
 	private:
 		int samples = 2;
+		bool emulated = false;
 		float game = 0.f, draw = 0.012f, sinceChange = 0.f;
 		/** Until the next try with more. It grows if it does not work out. */
 		float wait = 2.f;
@@ -221,6 +254,9 @@ int main() {
 		gfx->Rect(0, 0, ps2::ViewW, ps2::ViewH, ps2::RGBA(0, 0, 0));
 		gfx->End();
 
+		SmoothingControl smoothing;
+		smoothing.SetEmulated(IsDrawingFree(*gfx));
+
 		ShowLoading(*gfx, progressive, "Loading sounds...");
 		std::unique_ptr<ps2::Ps2Audio> audio(new ps2::Ps2Audio());
 		const bool sound = audio->Init(assets);
@@ -242,7 +278,7 @@ int main() {
 		if (!sound || audio->GetError()[0])
 			app->Tell(audio->GetError());
 
-		SmoothingControl smoothing;
+		ps2::Pace pace;
 		ps2::Settings::Video shownVideo = settings.video;
 		u64 last = GetTimerSystemTime();
 		float elapsed = 1.f / 60.f;
@@ -252,9 +288,16 @@ int main() {
 		for (;;) {
 			const ps2::PadState pad = ReadPad();
 
+			unsigned connection;
+			u16 serverTime;
+			u32 ownTime;
+			if (Ps2TakeServerTime(&connection, &serverTime, &ownTime))
+				pace.Add(connection, serverTime, ownTime);
+			pace.Update(static_cast<u32>(last / (kBUSCLK / 1000)));
+
 			// As on the desktop, the game moves on by the time that has really passed,
 			// or turning and walking would look uneven. Only long frames are split.
-			const float time = std::min(elapsed, 0.1f);
+			const float time = std::min(elapsed * pace.Get(), 0.1f);
 			const int steps = static_cast<int>(time * 30.f) + 1;
 			for (int i = 0; i < steps; i++)
 				app->Update(time / steps, pad);
@@ -279,14 +322,15 @@ int main() {
 			  static_cast<float>(static_cast<u32>(now - last)) / static_cast<float>(kBUSCLK);
 			last = now;
 			if (app->IsWorldShown())
-				smoothing.Update(elapsed - gfx->GetWaitTime(), gfx->GetDrawTime(), elapsed);
+				smoothing.Update(elapsed - gfx->GetWaitTime(), gfx->GetDrawTime(), elapsed,
+				                 gfx->GetNumFaces(), pace.Get());
 
 			frames++;
 			second += elapsed;
 			if (second >= 1.f) {
-				app->SetSpeed(static_cast<int>(frames / second + 0.5f),
+				app->SetSpeed(static_cast<int>(frames / (second * pace.Get()) + 0.5f),
 				              smoothing.GetGameTime() * 1000.f, smoothing.GetDrawTime() * 1000.f,
-				              gfx->GetSamples());
+				              gfx->GetSamples(), gfx->GetNumFaces());
 				frames = 0;
 				second = 0.f;
 			}

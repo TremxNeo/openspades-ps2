@@ -17,8 +17,8 @@ import argparse
 import re
 
 # has to match src/vu_layout.h
-LAYOUT = dict(Matrix=0, Fog=4, Eye=5, Misc=6, Tag=7, ClipA=8, ClipB=9, ClipC=10,
-              Table=40, Waves=200, OutTag=20, Header=276, Input=277, MaxAtOnce=5)
+LAYOUT = dict(Matrix=0, Fog=4, Misc=5, Tag=6, ClipA=7, ClipB=8, ClipC=9,
+              Table=40, Kinds=200, OutTag=20, Header=276, Input=278, MaxAtOnce=5)
 
 UPPER = {'itof0', 'ftoi0', 'ftoi4', 'add', 'sub', 'mul', 'mulq', 'mulaw', 'mula', 'adda', 'maddaz',
          'maddax', 'madday', 'maddy', 'maddaw', 'msubw', 'mulx', 'mulz', 'mulw', 'miniy', 'clipw'}
@@ -215,8 +215,8 @@ class Program:
 
 
 # --- registers ---------------------------------------------------------------------
-# vf01-04 matrix, 05-08 corner offsets, 09 centre offset, 10 fog, 11 misc
-# misc: x = table steps per block, y = last step, z = 0.5
+# vf01-04 matrix, 05 first corner, 08 last corner, 10 fog, 11 misc
+# misc: x = table steps per half a block, y = last step
 # vi02 start of the buffer, 03 input, 04 output, 05 end, 06 count
 
 def start(p, L):
@@ -225,23 +225,10 @@ def start(p, L):
         ['xtop vi02'] +
         ['lq.xyzw vf%02d, %d(vi00)' % (1 + i, L['Matrix'] + i) for i in range(4)] + [
             'lq.xyzw vf10, %d(vi00)' % L['Fog'],
-            'lq.xyzw vf12, %d(vi00)' % L['Eye'],
             'lq.xyzw vf11, %d(vi00)' % L['Misc'],
-            'lq.xyzw vf13, %d(vi02)' % L['Header'],
-            'ilw.z vi06, %d(vi02)z' % L['Header'],
-            'ilw.w vi07, %d(vi02)w' % L['Header'],
-            'lq.xyzw vf05, 0(vi07)',
-            'lq.xyzw vf06, 1(vi07)',
-            'lq.xyzw vf07, 2(vi07)',
-            'lq.xyzw vf08, 3(vi07)',
-            'add.xy vf09, vf05, vf08',
-            'mulz.xy vf09, vf09, vf11z',
-            'add.xy vf09, vf09, vf13',
-            'sub.xy vf09, vf09, vf12',
-            'add.xy vf05, vf05, vf13',
-            'add.xy vf06, vf06, vf13',
-            'add.xy vf07, vf07, vf13',
-            'add.xy vf08, vf08, vf13',
+            'lq.xyzw vf05, %d(vi02)' % L['Header'],
+            'lq.xyzw vf08, %d(vi02)' % (L['Header'] + 1),
+            'ilw.w vi06, %d(vi02)w' % L['Header'],
             'sub.xyzw vf14, vf14, vf14',
             'iaddiu vi03, vi02, %d' % L['Input'],
             'iaddiu vi04, vi02, %d' % (L['OutTag'] + 1),
@@ -258,10 +245,17 @@ def finish(p, L):
           'end')
 
 
-def read_face():
-    """vf15 = position, vf17 = colour, vf14 = distance to the eye"""
+def read_face(L):
+    """
+    vf17 = colour, vf21 and vf22 = opposite corners, vf14 = twice the way from the eye to
+    the middle
+    """
     return ['lq.xyzw vf15, 0(vi03)', 'lq.xyzw vf17, 1(vi03)', 'itof0.xyzw vf16, vf15',
-            'itof0.xyzw vf18, vf17', 'add.xy vf14, vf16, vf09']
+            'itof0.xyzw vf18, vf17',
+            # some faces are larger than a block
+            'ilw.w vi10, 0(vi03)w', 'lq.xyzw vf09, %d(vi10)' % L['Kinds'],
+            'add.xyz vf21, vf16, vf05', 'add.xyz vf12, vf16, vf08', 'add.xyz vf22, vf12, vf09',
+            'add.xy vf14, vf21, vf22']
 
 
 def shade_face(L):
@@ -269,20 +263,24 @@ def shade_face(L):
     return ['eleng P, vf14', 'mfp.x vf19, P', 'mulx.x vf19, vf19, vf11x',
             'miniy.x vf19, vf19, vf11y', 'ftoi0.x vf19, vf19', 'mtir vi09, vf19x',
             # waves on water move this a little
-            'ilw.w vi10, 0(vi03)w', 'ilw.x vi11, %d(vi10)x' % L['Waves'],
+            'ilw.w vi11, %d(vi10)w' % L['Kinds'],
             'iadd vi09, vi09, vi11', 'lq.xyzw vf20, %d(vi09)' % L['Table'],
             'sub.xyzw vf18, vf18, vf10', 'mul.xyzw vf18, vf18, vf20',
             'add.xyzw vf18, vf18, vf10', 'ftoi0.xyzw vf18, vf18', 'sq.xyzw vf18, 0(vi04)']
 
 
-def transform(out, zx, y, first=True):
-    """
-    A corner to the picture, times its depth. Always in the order w, z, x, y: faces
-    that share a corner have to get exactly the same result, or there are cracks.
-    """
-    ops = ['mulaw.xyzw ACC, vf04, vf00w', 'maddaz.xyzw ACC, vf03, %sz' % zx,
-           'maddax.xyzw ACC, vf01, %sx' % zx] if first else []
-    return ops + ['maddy.xyzw %s, vf02, %sy' % (out, y)]
+def transform(out, x, y, z):
+    """A corner to the picture, times its depth."""
+    return ['mulaw.xyzw ACC, vf04, vf00w', 'maddaz.xyzw ACC, vf03, %sz' % z,
+            'maddax.xyzw ACC, vf01, %sx' % x, 'maddy.xyzw %s, vf02, %sy' % (out, y)]
+
+
+# The corners of a face, each made of the first and the last one. The first two corners
+# of `Wide` only differ in y, and so do the last two. `Along` is for faces that look
+# along y.
+A, B = 'vf21', 'vf22'
+CORNERS = dict(Wide=[(A, A, A), (A, B, A), (B, A, B), (B, B, B)],
+               Along=[(A, A, A), (B, A, A), (A, A, B), (B, A, B)])
 
 
 def project(reg, slot):
@@ -315,51 +313,47 @@ def fast(p, L, name, texts):
 def make(L):
     p = Program()
 
-    # Faces with corners at two different y: two pairs of corners that only differ in
-    # their last step.
-    body = read_face() + ['add.xyz vf21, vf16, vf05', 'add.xyz vf22, vf16, vf08']
-    body += transform('vf23', 'vf21', 'vf21') + transform('vf24', 'vf21', 'vf22', False)
-    body += transform('vf25', 'vf22', 'vf21') + transform('vf26', 'vf22', 'vf22', False)
-    for i in range(4):
-        body += project('vf%d' % (23 + i), i + 1)
-    fast(p, L, 'Wide', body + shade_face(L))
+    for name, corners in CORNERS.items():
+        body = read_face(L)
+        for i, corner in enumerate(corners):
+            ops = transform('vf%d' % (23 + i), *corner)
+            # the second of each pair only needs the last step
+            body += ops[3:] if name == 'Wide' and i % 2 else ops
+        for i in range(4):
+            body += project('vf%d' % (23 + i), i + 1)
+        fast(p, L, name, body + shade_face(L))
+    for name, corners in CORNERS.items():
+        near(p, L, 'Near' + name, corners)
+    return p
 
-    # faces that look along y
-    body = read_face() + ['add.xyz vf21, vf16, vf05', 'add.xyz vf22, vf16, vf08']
-    for i, (z, x) in enumerate([('vf21', 'vf21'), ('vf21', 'vf22'), ('vf22', 'vf21'),
-                                ('vf22', 'vf22')]):
-        out = 'vf%d' % (23 + i)
-        body += ['mulaw.xyzw ACC, vf04, vf00w', 'maddaz.xyzw ACC, vf03, %sz' % z,
-                 'maddax.xyzw ACC, vf01, %sx' % x, 'maddy.xyzw %s, vf02, vf21y' % out]
-    for i in range(4):
-        body += project('vf%d' % (23 + i), i + 1)
-    fast(p, L, 'Along', body + shade_face(L))
 
-    # The same for all directions, and leaves out faces that the GS cannot draw as they
-    # are: those that reach behind the eye or too far beside the picture.
-    p.label('Near')
+def near(p, L, name, corners):
+    """
+    Leaves out faces that the GS cannot draw as they are: those that reach behind the eye
+    or too far beside the picture.
+    """
+    p.label(name)
     start(p, L)
     p.add('lq.xyzw vf28, %d(vi00)' % L['ClipA'], 'lq.xyzw vf29, %d(vi00)' % L['ClipB'],
           'lq.xyzw vf30, %d(vi00)' % L['ClipC'],
           'iadd vi05, vi06, vi06', 'iadd vi05, vi05, vi03', 'iaddiu vi08, vi00, 0x7fff',
           'iaddiu vi08, vi08, 1')
-    p.label('NearLoop')
-    body = read_face()
+    p.label(name + 'Loop')
+    body = read_face(L)
     for i in range(4):
         r = 'vf%d' % (23 + i)
-        body += ['add.xyz vf21, vf16, vf%02d' % (5 + i)] + transform(r, 'vf21', 'vf21')
-        body += ['mul.xyzw vf22, %s, vf28' % r, 'mulaw.xyzw ACC, vf22, vf00w',
-                 'maddaw.xyzw ACC, vf30, vf00w', 'msubw.xyzw vf22, vf29, %sw' % r,
-                 'mulw.w vf27, vf29, %sw' % r, 'clipw.xyz vf22, vf27w']
+        body += transform(r, *corners[i])
+        body += ['mul.xyzw vf06, %s, vf28' % r, 'mulaw.xyzw ACC, vf06, vf00w',
+                 'maddaw.xyzw ACC, vf30, vf00w', 'msubw.xyzw vf06, vf29, %sw' % r,
+                 'mulw.w vf27, vf29, %sw' % r, 'clipw.xyz vf06, vf27w']
     for i in range(4):
         body += project('vf%d' % (23 + i), i + 1)
     p.block(body + shade_face(L) + ['fcand vi01, 0xffffff'])
-    p.add('iaddiu vi03, vi03, 2', 'nop', 'nop', 'ibne vi01, vi00, NearSkip', 'nop',
+    p.add('iaddiu vi03, vi03, 2', 'nop', 'nop', 'ibne vi01, vi00, %sSkip' % name, 'nop',
           'iaddiu vi04, vi04, 5', 'iaddiu vi08, vi08, 1')
-    p.label('NearSkip')
-    p.add('nop', 'nop', 'ibne vi03, vi05, NearLoop', 'nop')
+    p.label(name + 'Skip')
+    p.add('nop', 'nop', 'ibne vi03, vi05, %sLoop' % name, 'nop')
     finish(p, L)
-    return p
 
 
 def check_layout(path):
@@ -392,7 +386,7 @@ def main():
         f.write('// Made by tools/make_vu_program.py\n#pragma once\n\nnamespace ps2 {\n'
                 '\t/** Where the parts of the VU1 program start, in instructions. */\n'
                 '\tenum VuEntry {\n')
-        for name in ('Wide', 'Along', 'Near'):
+        for name in ('Wide', 'Along', 'NearWide', 'NearAlong'):
             f.write('\t\tVu%s = %d,\n' % (name, p.labels[name]))
         f.write('\t};\n} // namespace ps2\n')
 

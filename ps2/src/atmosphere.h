@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 
 #include <Core/Math.h>
 
@@ -78,7 +79,7 @@ namespace ps2 {
 		 * the flashlight makes it (0x80 is twice as bright), for `Gfx::Spotlight`.
 		 */
 		uint32_t Light(uint32_t color, Level level) const {
-			const uint16_t(&l)[4] = light[level];
+			const uint16_t(&l)[4] = light.part[level];
 			auto part = [](uint32_t v, uint32_t f) {
 				v = v * f >> 8;
 				return v < 255U ? v : 255U;
@@ -95,9 +96,23 @@ namespace ps2 {
 			       (static_cast<uint32_t>((color >> 24) * seen.glow) << 24);
 		}
 
-	private:
 		/** The light of each level, and the flashlight's: 256 is 1. */
-		uint16_t light[NumLevels][4];
+		struct Lights {
+			uint16_t part[NumLevels][4];
+
+			/** Whether anyone would see the difference. */
+			bool IsLike(const Lights &other) const {
+				for (int i = 0; i < NumLevels; i++)
+					for (int j = 0; j < 4; j++)
+						if (std::abs(part[i][j] - other.part[i][j]) > 5)
+							return false;
+				return true;
+			}
+		};
+		const Lights &GetLights() const { return light; }
+
+	private:
+		Lights light;
 
 		int Step(float t) const {
 			const float step = t * stepsPerBlock;

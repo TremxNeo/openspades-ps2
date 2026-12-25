@@ -330,7 +330,9 @@ void CheckAppOnline(const std::vector<unsigned char> &vxl, const Assets &assets,
 	c.Tap(ButtonCross);
 	c.Idle(1.f, true);
 	c.Save("app_online");
-	Check(c.app->GetGame() && c.app->GetGame()->GetWorld().GetLocalPlayer(), "and gets into a team");
+	Check(c.app->GetGame() && c.app->GetGame()->HasWorld() &&
+	        c.app->GetGame()->GetWorld().GetLocalPlayer(),
+	      "and gets into a team");
 	c.Tap(ButtonStart);
 	c.Tap(ButtonUp);
 	c.Tap(ButtonCross);

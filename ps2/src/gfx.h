@@ -39,10 +39,65 @@ namespace ps2 {
 	struct BlockFace {
 		/** The block's place in its chunk. */
 		uint8_t x, y, z;
-		/** Which of `BlockScene::waves` it moves with; 0 unless it is water. */
-		uint8_t wave;
+		/** Water: which of `BlockScene::waves` it moves with. Others: a `FaceSize`. */
+		uint8_t kind;
 		/** Without the fog. */
 		uint8_t r, g, b, glow;
+	};
+
+	/**
+	 * Blocks next to each other that look the same share a face. This is how large it is:
+	 * a number for each size that there is, first those of faces that look along x, then
+	 * along y, then up or down.
+	 */
+	struct FaceSize {
+		enum {
+			NumSizes = 64,
+			/** Blocks along the ground, and blocks up. */
+			MostAlong = 3,
+			MostUp = 8,
+			/** In both directions for floors and ceilings. */
+			MostFlat = 4,
+			AlongY = MostAlong * MostUp,
+			Flat = AlongY * 2
+		};
+		static_assert(Flat + MostFlat * MostFlat == NumSizes, "sizes without a number");
+
+		/** What to add to the number of a single block for one more in some direction. */
+		enum { OneUp = 1, OneAlong = MostUp, OneFlatY = 1, OneFlatX = MostFlat };
+
+		/** The number for a single block. */
+		static constexpr int Single(BlockSide side) {
+			return side <= BlockSide::East ? 0 : side <= BlockSide::South ? +AlongY : +Flat;
+		}
+		/** How much larger than a single block it is. */
+		struct Extra {
+			int x, y, z;
+		};
+		static constexpr Extra More(int size) {
+			return size < AlongY ? Extra{0, size / OneAlong, size % OneAlong}
+			       : size < Flat ? Extra{(size - AlongY) / OneAlong, 0, (size - AlongY) % OneAlong}
+			                     : Extra{(size - Flat) / OneFlatX, (size - Flat) % OneFlatX, 0};
+		}
+	};
+
+	/** The first and the last corner of a single block's face, from the block's place. */
+	struct FaceCorners {
+		float first[3], last[3];
+
+		FaceCorners(BlockSide side, float x, float y, float spread) {
+			const int across = side <= BlockSide::East ? 0 : side <= BlockSide::South ? 1 : 2;
+			const bool far = side == BlockSide::East || side == BlockSide::South ||
+			                 side == BlockSide::Bottom;
+			for (int i = 0; i < 3; i++) {
+				first[i] = i == across ? (far ? 1.f : 0.f) : -spread;
+				last[i] = i == across ? first[i] : 1.f + spread;
+			}
+			first[0] += x;
+			first[1] += y;
+			last[0] += x;
+			last[1] += y;
+		}
 	};
 
 	/** Faces of one chunk that look the same way. */
@@ -56,8 +111,14 @@ namespace ps2 {
 		 * GS cannot draw it. `Gfx` leaves such faces out. See `NeedsClipping`.
 		 */
 		bool near;
-		/** Where the chunk is, from `BlockScene::origin`. */
+		/** Where the chunk is, from the eye. */
 		float x, y;
+		/**
+		 * How much larger the faces are drawn on every side, in blocks. A corner of a small
+		 * face can be in the middle of the edge of a large one, and the GS rounds them to
+		 * different places. This covers the gap.
+		 */
+		float spread;
 		/** The rows of the picture that it is in. */
 		float top, bottom;
 	};
@@ -65,8 +126,6 @@ namespace ps2 {
 	/** The map as seen from somewhere. */
 	struct BlockScene {
 		Camera cam;
-		/** The block that the eye is in. Everything is relative to it, for precision. */
-		int originX, originY;
 		const Atmosphere *atmosphere;
 		enum { NumWaves = 64 };
 		uint8_t waves[NumWaves];

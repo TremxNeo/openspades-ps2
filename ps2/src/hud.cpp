@@ -500,7 +500,7 @@ namespace ps2 {
 		  {"Select", "Close this list"},
 		};
 		constexpr int count = sizeof(lines) / sizeof(lines[0]);
-		const float w = 410.f, h = (count + 1) * LineHeight + 28.f;
+		const float w = 410.f, h = (count + 2) * LineHeight + 28.f;
 		const float x = (ViewW - w) * 0.5f, y = (ViewH - h) * 0.5f;
 		gfx.Rect(x, y, w, h, RGBA(0, 0, 0, 90));
 		for (int i = 0; i < count; i++) {
@@ -513,5 +513,8 @@ namespace ps2 {
 		              static_cast<int>(state.drawTime), static_cast<int>(state.drawTime * 10.f) % 10,
 		              state.samples);
 		DrawText(gfx, x + 16.f, y + 14.f + count * LineHeight, text, Tint(.7f, .7f, .7f));
+		std::snprintf(text, sizeof(text), "Map: %d faces, %d parts made per second", state.numFaces,
+		              state.numMade);
+		DrawText(gfx, x + 16.f, y + 14.f + (count + 1) * LineHeight, text, Tint(.7f, .7f, .7f));
 	}
 } // namespace ps2

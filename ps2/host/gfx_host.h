@@ -36,6 +36,8 @@ namespace ps2 {
 		int samples = 1;
 		/** Faces that nobody drew: too close, but in a batch that does not say so. */
 		int missingFaces = 0;
+		/** How many were sent, for all samples together. */
+		long faces = 0;
 
 		uint32_t At(int x, int y) const { return color[y * Width + x]; }
 		bool Save(const std::string &path) const;

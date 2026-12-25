@@ -4,6 +4,7 @@
 #include "platform.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <malloc.h>
@@ -44,36 +45,174 @@ namespace ps2 {
 	void BlockMesh::Retire(Chunk &chunk) {
 		if (!chunk.faces)
 			return;
-		retired.push_back({chunk.faces, FramesInUse});
+		retired.push_back({chunk.faces, chunk.bytes, FramesInUse});
+		retiredBytes += chunk.bytes;
 		totalBytes -= chunk.bytes;
 		chunk.faces = nullptr;
 		std::fill(chunk.count, chunk.count + NumBlockSides, 0);
 	}
 
-	void BlockMesh::Clear() {
+	void BlockMesh::SetAtmosphere(const Atmosphere &atmosphere) {
+		air = &atmosphere;
+		if (lights.IsLike(air->GetLights()))
+			return;
+		lights = air->GetLights();
 		for (Chunk &chunk : chunks)
-			Retire(chunk);
+			chunk.outdated = true;
+	}
+
+	float BlockMesh::GetDistance(int cx, int cy) const {
+		// the map repeats itself, so take the shorter way
+		const auto along = [](int c, float e) {
+			float d = static_cast<float>(c * Size) + Size * 0.5f - e;
+			d -= floorf(d * (1.f / 512.f) + 0.5f) * 512.f;
+			return std::max(fabsf(d) - Size * 0.5f, 0.f);
+		};
+		const float x = along(cx, eye.x), y = along(cy, eye.y);
+		return sqrtf(x * x + y * y);
+	}
+
+	bool BlockMesh::HasDetail(const Chunk &chunk, float distance, float slack) const {
+		return distance >= DetailDistance || (chunk.detail != NoDetail &&
+		                                      fabsf(chunk.detail - eye.z) <= slack);
+	}
+
+	namespace {
+		inline bool IsSingle(int z, int detail) {
+			return std::abs(z - detail) <= BlockMesh::DetailHeight;
+		}
+		inline bool SameColor(const BlockFace &a, const BlockFace &b) {
+			return a.r == b.r && a.g == b.g && a.b == b.b && a.glow == b.glow;
+		}
+	} // namespace
+
+	/**
+	 * The faces from `begin` on are those of one column that look to `side`, from top to
+	 * bottom. Joins them with each other, and then with those of the column before.
+	 */
+	void BlockMesh::JoinColumn(BlockSide side, std::size_t begin, int detail) {
+		std::vector<BlockFace> &list = lists[static_cast<int>(side)];
+		const bool alongY = side == BlockSide::West || side == BlockSide::East;
+		const int first = FaceSize::Single(side);
+		std::size_t end = begin;
+		for (std::size_t i = begin; i < list.size();) {
+			BlockFace face = list[i];
+			int up = 1;
+			if (IsSingle(face.z, detail)) {
+				i++;
+			} else {
+				for (i++; i < list.size() && up < FaceSize::MostUp && list[i].z == face.z + up &&
+				          SameColor(list[i], face) && !IsSingle(list[i].z, detail);
+				     i++)
+					up++;
+				face.kind = static_cast<uint8_t>(first + (up - 1) * FaceSize::OneUp);
+				uint16_t &place = open[static_cast<int>(side)][alongY ? face.x : face.y][face.z];
+				if (place < begin) {
+					// `place` can be from another chunk, so it has to match in everything
+					BlockFace &before = list[place];
+					const FaceSize::Extra more = FaceSize::More(before.kind);
+					const int along = (alongY ? more.y : more.x) + 1;
+					if (before.z == face.z && more.z + 1 == up && SameColor(before, face) &&
+					    along < FaceSize::MostAlong &&
+					    (alongY ? before.x == face.x && before.y + along == face.y
+					            : before.y == face.y && before.x + along == face.x)) {
+						before.kind += FaceSize::OneAlong;
+						continue;
+					}
+				}
+				place = static_cast<uint16_t>(end);
+			}
+			list[end++] = face;
+		}
+		list.resize(end);
+	}
+
+	/**
+	 * The same for floors and ceilings. The faces from `begin` on are those of one row,
+	 * which `Make` has already joined along x.
+	 */
+	void BlockMesh::JoinRow(BlockSide side, std::size_t begin, int detail) {
+		std::vector<BlockFace> &list = lists[static_cast<int>(side)];
+		std::size_t end = begin;
+		for (std::size_t i = begin; i < list.size(); i++) {
+			const BlockFace face = list[i];
+			uint16_t &place = open[static_cast<int>(side)][face.x][face.z];
+			if (place < begin) {
+				BlockFace &before = list[place];
+				const FaceSize::Extra more = FaceSize::More(before.kind),
+				                      mine = FaceSize::More(face.kind);
+				if (before.x == face.x && before.z == face.z && before.y + more.y + 1 == face.y &&
+				    more.x == mine.x && more.y + 1 < FaceSize::MostFlat && SameColor(before, face) &&
+				    !IsSingle(face.z, detail)) {
+					before.kind += FaceSize::OneFlatY;
+					continue;
+				}
+			}
+			place = static_cast<uint16_t>(end);
+			list[end++] = face;
+		}
+		list.resize(end);
 	}
 
 	void BlockMesh::Make(int cx, int cy) {
 		Chunk &chunk = chunks[cy * PerSide + cx];
 		Retire(chunk);
+		numMade++;
 		for (auto &list : lists)
 			list.clear();
+		// a little earlier than it has to be
+		const int detail =
+		  GetDistance(cx, cy) < DetailDistance + 4.f ? static_cast<int>(eye.z) : +NoDetail;
+
 		int top = 63;
-		for (int y = 0; y < Size; y++)
+		for (int y = 0; y < Size; y++) {
+			std::size_t row[2];
+			for (int i = 0; i < 2; i++)
+				row[i] = lists[static_cast<int>(BlockSide::Top) + i].size();
 			for (int x = 0; x < Size; x++) {
 				const int mx = cx * Size + x, my = cy * Size + y;
+				std::size_t column[4];
+				for (int i = 0; i < 4; i++)
+					column[i] = lists[i].size();
 				ForEachFace(mx, my, ~0ULL, [&](int z, BlockSide side, uint32_t color) {
-					lists[static_cast<int>(side)].push_back(
-					  {static_cast<uint8_t>(x), static_cast<uint8_t>(y), static_cast<uint8_t>(z),
-					   side == BlockSide::Water ? WaveOf(mx, my) : static_cast<uint8_t>(0),
-					   static_cast<uint8_t>(color), static_cast<uint8_t>(color >> 8),
-					   static_cast<uint8_t>(color >> 16), static_cast<uint8_t>(color >> 24)});
+					const int number = static_cast<int>(side);
+					std::vector<BlockFace> &list = lists[number];
+					const BlockFace face = {
+					  static_cast<uint8_t>(x),
+					  static_cast<uint8_t>(y),
+					  static_cast<uint8_t>(z),
+					  side == BlockSide::Water ? WaveOf(mx, my)
+					                           : static_cast<uint8_t>(FaceSize::Single(side)),
+					  static_cast<uint8_t>(color),
+					  static_cast<uint8_t>(color >> 8),
+					  static_cast<uint8_t>(color >> 16),
+					  static_cast<uint8_t>(color >> 24)};
+					if (side == BlockSide::Top || side == BlockSide::Bottom) {
+						// does it go on from the block before?
+						const int i = number - static_cast<int>(BlockSide::Top);
+						uint16_t &place = openRow[i][z];
+						if (place >= row[i] && place < list.size() && !IsSingle(z, detail)) {
+							BlockFace &before = list[place];
+							const int along = FaceSize::More(before.kind).x + 1;
+							if (before.z == z && before.x + along == x && along < FaceSize::MostFlat &&
+							    SameColor(before, face)) {
+								before.kind += FaceSize::OneFlatX;
+								return;
+							}
+						}
+						place = static_cast<uint16_t>(list.size());
+					}
+					list.push_back(face);
 				});
+				for (int i = 0; i < 4; i++)
+					JoinColumn(static_cast<BlockSide>(i), column[i], detail);
 				top = std::min(top, SurfaceMap::Top(surface.At(mx, my)));
 			}
+			for (int i = 0; i < 2; i++)
+				JoinRow(static_cast<BlockSide>(static_cast<int>(BlockSide::Top) + i), row[i], detail);
+		}
 		chunk.top = static_cast<uint8_t>(top);
+		chunk.detail = static_cast<int16_t>(detail);
 		Store(chunk);
 	}
 
@@ -97,13 +236,36 @@ namespace ps2 {
 		totalBytes += chunk.bytes;
 	}
 
-	void BlockMesh::Update(float eyeX, float eyeY, float radius) {
+	bool BlockMesh::Forget(int distance) {
+		const int ex = static_cast<int>(floorf(eye.x)) >> 4, ey = static_cast<int>(floorf(eye.y)) >> 4;
+		Chunk *furthest = nullptr;
+		for (int i = 0; i < PerSide * PerSide; i++) {
+			Chunk &chunk = chunks[i];
+			if (!chunk.faces || frame - chunk.lastUse < FramesToKeep)
+				continue;
+			// the shorter way around
+			const int dx = ((i % PerSide - ex + PerSide / 2) & (PerSide - 1)) - PerSide / 2,
+			          dy = ((i / PerSide - ey + PerSide / 2) & (PerSide - 1)) - PerSide / 2;
+			if (dx * dx + dy * dy > distance) {
+				distance = dx * dx + dy * dy;
+				furthest = &chunk;
+			}
+		}
+		if (furthest)
+			Retire(*furthest);
+		return furthest != nullptr;
+	}
+
+	void BlockMesh::Update(spades::Vector3 newEye, float radius) {
+		eye = newEye;
+		frame++;
 		for (std::size_t i = 0; i < retired.size();) {
 			if (--retired[i].framesLeft > 0) {
 				i++;
 				continue;
 			}
 			std::free(retired[i].faces);
+			retiredBytes -= retired[i].bytes;
 			retired[i] = retired.back();
 			retired.pop_back();
 		}
@@ -117,51 +279,45 @@ namespace ps2 {
 			usualBytes = mostBytes / 9 * 7;
 		}
 
-		const int ex = static_cast<int>(eyeX) / Size, ey = static_cast<int>(eyeY) / Size;
+		const int ex = static_cast<int>(floorf(eye.x)) >> 4, ey = static_cast<int>(floorf(eye.y)) >> 4;
 		const int reach = static_cast<int>(radius) / Size + 2;
-		const bool full = totalBytes > usualBytes;
-		int furthest = -1, distance = 0;
-		auto findFurthest = [&] {
-			furthest = -1;
-			distance = 0;
-			for (int i = 0; i < PerSide * PerSide; i++) {
-				// the shorter way around
-				const int dx = ((i % PerSide - ex + PerSide / 2) & (PerSide - 1)) - PerSide / 2,
-				          dy = ((i / PerSide - ey + PerSide / 2) & (PerSide - 1)) - PerSide / 2;
-				if (chunks[i].faces && dx * dx + dy * dy > distance) {
-					distance = dx * dx + dy * dy;
-					furthest = i;
-				}
-			}
-		};
-		if (full)
-			findFurthest();
-
-		int toMake = full ? 1 : 2, toUpdate = 4;
+		// Not more than one after this much time, or the game would not run smoothly.
+		constexpr double MostTime = 0.003;
+		const double start = GetSeconds();
+		int toMake = 2, toUpdate = 4;
 		for (const Offset &o : offsets) {
 			const int away = o.x * o.x + o.y * o.y;
 			if (away > reach * reach || (!toMake && !toUpdate))
 				break;
 			const int cx = (ex + o.x) & (PerSide - 1), cy = (ey + o.y) & (PerSide - 1);
 			const Chunk &chunk = chunks[cy * PerSide + cx];
-			int &budget = chunk.faces ? toUpdate : toMake;
-			if (!budget || (chunk.faces ? !chunk.outdated : full && away >= distance))
-				continue;
-			if (full && !chunk.faces) {
-				// this one matters more
-				Retire(chunks[furthest]);
-				findFurthest();
+			if (chunk.faces) {
+				const float distance = GetDistance(cx, cy);
+				const bool needed = !HasDetail(chunk, distance, DetailSlack);
+				if (!needed) {
+					const bool wanted = chunk.outdated ||
+					                    !HasDetail(chunk, distance - 2.f, DetailSlack - 2) ||
+					                    (chunk.detail != NoDetail && distance > DetailDistance + 12.f);
+					if (!wanted || !toUpdate)
+						continue;
+				}
+				toUpdate = std::max(toUpdate - 1, 0);
+			} else {
+				if (!toMake)
+					continue;
+				// this one matters more than one that is further away
+				if (totalBytes > usualBytes && !Forget(away)) {
+					toMake = 0;
+					continue;
+				}
+				toMake--;
 			}
 			Make(cx, cy);
-			budget--;
+			if (GetSeconds() - start > MostTime)
+				toMake = toUpdate = 0;
 		}
-
-		for (int i = 0; i < 4 && totalBytes > usualBytes; i++) {
-			if (!full || i)
-				findFurthest();
-			if (furthest < 0 || (distance <= reach * reach && totalBytes <= mostBytes))
+		for (int i = 0; i < 4 && totalBytes > usualBytes; i++)
+			if (!Forget(totalBytes > mostBytes ? -1 : reach * reach))
 				break;
-			Retire(chunks[furthest]);
-		}
 	}
 } // namespace ps2

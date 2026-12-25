@@ -86,6 +86,7 @@ namespace ps2 {
 		surface.reset(new SurfaceMap(*map, world->GetFogColor()));
 		surface->SetSunlight(settings.sunlight);
 		worldView.reset(new WorldView(*map, *surface));
+		numMade = 0;
 		effects.reset(new Effects(*map, *surface));
 		hud.reset(new Hud(*surface));
 		shownDistance = 0;

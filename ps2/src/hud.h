@@ -47,6 +47,8 @@ namespace ps2 {
 			/** For the controls page: milliseconds per frame, and samples per pixel. */
 			float gameTime = 0.f, drawTime = 0.f;
 			int samples = 1;
+			/** Also for that page: faces of the map, and parts made ready in a second. */
+			int numFaces = 0, numMade = 0;
 			bool padConnected = true;
 			bool showSpeed = true;
 			/** The picture is shown on a 16:9 screen. */

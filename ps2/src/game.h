@@ -63,11 +63,17 @@ namespace ps2 {
 				hud->ShowAlert(text, type, 6.f);
 		}
 		/** For display only. The times are in milliseconds per frame. */
-		void SetSpeed(int framesPerSecond, float gameTime, float drawTime, int samples) {
+		void SetSpeed(int framesPerSecond, float gameTime, float drawTime, int samples,
+		              int numFaces) {
 			hudState.framesPerSecond = framesPerSecond;
 			hudState.gameTime = gameTime;
 			hudState.drawTime = drawTime;
 			hudState.samples = samples;
+			hudState.numFaces = numFaces;
+			if (worldView) {
+				hudState.numMade = static_cast<int>(worldView->GetNumMade() - numMade);
+				numMade = worldView->GetNumMade();
+			}
 		}
 
 		bool HasWorld() const { return world != nullptr; }
@@ -207,6 +213,8 @@ namespace ps2 {
 		spades::IntVector3 shownFog;
 		/** Until the light may follow the colour of the sky again. */
 		float fogWait = 0.f;
+		/** `WorldView::GetNumMade` a second ago. */
+		uint32_t numMade = 0;
 		/** The light on what the player holds. */
 		spades::Vector3 heldLight;
 

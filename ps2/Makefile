@@ -25,7 +25,7 @@ CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
 ENET := callbacks compress host list packet peer protocol
 PORT := app assets atmosphere block_mesh bodies camera controls effects game hittest_stub hud keyboard \
         lens_flare map_loader map_screen map_wrapper menu messages model network offline_game online_game online_screens \
-        platform_stubs server_list settings surface_map tint title_scene ui view_weapon world_view
+        pace platform_stubs server_list settings surface_map tint title_scene ui view_weapon world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
 CXXSTD := -std=gnu++17 -fsingle-precision-constant

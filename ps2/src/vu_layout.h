@@ -10,19 +10,17 @@ namespace ps2 {
 		enum {
 			Matrix = 0,
 			Fog = 4,
-			Eye = 5,
-			Misc = 6,
-			Tag = 7,
-			ClipA = 8,
-			ClipB = 9,
-			ClipC = 10,
-			/** Four corners for each direction. */
-			Corners = 12,
+			Misc = 5,
+			Tag = 6,
+			ClipA = 7,
+			ClipB = 8,
+			ClipC = 9,
 			/** What distance does to a colour. */
 			Table = 40,
 			TableSize = 160,
-			Waves = 200,
-			NumWaves = 64,
+			/** How much larger than a block a face is; or for water, how the waves are. */
+			Kinds = 200,
+			NumKinds = 64,
 
 			/** One buffer is filled while the program works on the other. */
 			Buffers = 264,
@@ -31,8 +29,9 @@ namespace ps2 {
 			// writes up to that many before the first and after the last one.
 			MaxAtOnce = 5,
 			OutTag = 20,
+			/** The first corner of a face from its block and the number of faces, and the last corner. */
 			Header = 276,
-			Input = 277,
+			Input = 278,
 			MaxFaces = 48
 		};
 	};

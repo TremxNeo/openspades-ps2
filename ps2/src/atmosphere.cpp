@@ -84,7 +84,7 @@ namespace ps2 {
 			const float parts[4] = {lights[i].x * 256.f, lights[i].y * 256.f, lights[i].z * 256.f,
 			                        shown[i] * 128.f};
 			for (int j = 0; j < 4; j++)
-				light[i][j] = static_cast<uint16_t>(parts[j] + 0.5f);
+				light.part[i][j] = static_cast<uint16_t>(parts[j] + 0.5f);
 		}
 
 		for (int step = 0; step < TableSize; step++) {
