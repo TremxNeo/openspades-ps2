@@ -7,7 +7,7 @@
 using spades::Vector3;
 
 namespace ps2 {
-	Camera Camera::Look(Vector3 eye, Vector3 front, float zoom) {
+	Camera Camera::Look(Vector3 eye, Vector3 front, float tanY, float aspect) {
 		Camera c;
 		c.x = eye.x;
 		c.y = eye.y;
@@ -23,8 +23,8 @@ namespace ps2 {
 			c.cosPitch = flat / length;
 			c.sinPitch = front.z / length;
 		}
-		c.tanY = 0.67451f / zoom; // tan(68 / 2 degrees)
-		c.tanX = c.tanY * (4.f / 3.f);
+		c.tanY = tanY;
+		c.tanX = tanY * aspect;
 		return c;
 	}
 

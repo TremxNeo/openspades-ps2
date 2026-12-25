@@ -50,6 +50,7 @@ namespace ps2 {
 	HostGfx::HostGfx() : color(Width * Height), depth(Width * Height) { Clear(); }
 
 	void HostGfx::Clear() {
+		SetSqueeze(1.f, 0.f);
 		std::fill(color.begin(), color.end(), 0x80000000U);
 		ClearDepth();
 	}
@@ -111,8 +112,9 @@ namespace ps2 {
 	}
 
 	void HostGfx::Rect(float x, float y, float w, float h, uint32_t c) {
+		const int left = (int)std::lround(Squeezed(x)), right = (int)std::lround(Squeezed(x + w));
 		for (int j = (int)std::lround(y); j < (int)std::lround(y + h); j++)
-			for (int i = (int)std::lround(x); i < (int)std::lround(x + w); i++)
+			for (int i = left; i < right; i++)
 				Blend(i, j, c, false);
 	}
 
@@ -135,8 +137,9 @@ namespace ps2 {
 		for (const auto &t : corners) {
 			auto cu = [&](int k) { return u + ((k & 1) ? uw : 0.f); };
 			auto cv = [&](int k) { return v + ((k & 2) ? vh : 0.f); };
-			Rasterize(xy[t[0] * 2], xy[t[0] * 2 + 1], xy[t[1] * 2], xy[t[1] * 2 + 1],
-			          xy[t[2] * 2], xy[t[2] * 2 + 1], [&](int x, int y, float a, float b, float c) {
+			Rasterize(Squeezed(xy[t[0] * 2]), xy[t[0] * 2 + 1], Squeezed(xy[t[1] * 2]),
+			          xy[t[1] * 2 + 1], Squeezed(xy[t[2] * 2]), xy[t[2] * 2 + 1],
+			          [&](int x, int y, float a, float b, float c) {
 				          const float s = a * cu(t[0]) + b * cu(t[1]) + c * cu(t[2]) - 0.5f;
 				          const float r = a * cv(t[0]) + b * cv(t[1]) + c * cv(t[2]) - 0.5f;
 				          const int is = (int)std::floor(s), ir = (int)std::floor(r);
@@ -149,10 +152,12 @@ namespace ps2 {
 	}
 
 	void HostGfx::Minimap(const uint16_t *pixels, bool, float x, float y) {
+		const int left = (int)std::lround(Squeezed(x));
+		const int width = (int)std::lround(MinimapSize * squeeze);
 		for (int j = 0; j < MinimapSize; j++)
-			for (int i = 0; i < MinimapSize; i++) {
-				const uint32_t p = pixels[j * MinimapSize + i];
-				Blend((int)x + i, (int)y + j,
+			for (int i = 0; i < width; i++) {
+				const uint32_t p = pixels[j * MinimapSize + i * MinimapSize / width];
+				Blend(left + i, (int)y + j,
 				      RGBA((p & 31) << 3, ((p >> 5) & 31) << 3, ((p >> 10) & 31) << 3), false);
 			}
 	}

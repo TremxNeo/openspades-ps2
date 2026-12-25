@@ -187,14 +187,13 @@ namespace ps2 {
 		float x, y;
 		cam.ViewToScreen(v, x, y);
 		const float q = 1.f / v.z;
-		float half = size * 0.5f * q * (ViewH * 0.5f) / cam.tanY;
-		if (half < 1.f)
-			half = 1.f;
+		const float w = std::max(size * 0.5f * q * (ViewW * 0.5f) / cam.tanX, 1.f);
+		const float h = std::max(size * 0.5f * q * (ViewH * 0.5f) / cam.tanY, 1.f);
 		const float depth = q * NearClip;
-		const SolidVertex corners[4] = {{x - half, y - half, depth, color},
-		                                {x + half, y - half, depth, color},
-		                                {x - half, y + half, depth, color},
-		                                {x + half, y + half, depth, color}};
+		const SolidVertex corners[4] = {{x - w, y - h, depth, color},
+		                                {x + w, y - h, depth, color},
+		                                {x - w, y + h, depth, color},
+		                                {x + w, y + h, depth, color}};
 		for (int i : {0, 1, 2, 2, 1, 3})
 			triangles.push_back(corners[i]);
 	}

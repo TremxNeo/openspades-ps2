@@ -375,16 +375,16 @@ namespace ps2 {
 				continue;
 			float x, y;
 			cam.ViewToScreen(v, x, y);
-			const float half = std::min(s.radius / v.z * (ViewH * 0.5f) / cam.tanY, 400.f);
-			if (x < -half || y < -half || x > ViewW + half || y > ViewH + half)
+			const float size = std::min(s.radius / v.z, 1.2f);
+			const float w = size * (ViewW * 0.5f) / cam.tanX, h = size * (ViewH * 0.5f) / cam.tanY;
+			if (x < -w || y < -h || x > ViewW + w || y > ViewH + h)
 				continue;
 			const float alpha =
 			  s.opacity * std::min(1.f, (s.lifeTime - s.age) / s.fadeTime);
 			const uint32_t color =
 			  RGBA(static_cast<uint32_t>(s.r * 128.f), static_cast<uint32_t>(s.g * 128.f),
 			       static_cast<uint32_t>(s.b * 128.f), static_cast<uint32_t>(alpha * 128.f));
-			const float xy[8] = {x - half, y - half, x + half, y - half,
-			                     x - half, y + half, x + half, y + half};
+			const float xy[8] = {x - w, y - h, x + w, y - h, x - w, y + h, x + w, y + h};
 			gfx.ImageQuad(xy, BallRect.x, BallRect.y, BallRect.w, BallRect.h, color, s.glow);
 		}
 	}

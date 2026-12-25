@@ -16,17 +16,36 @@ the game starts** for interlaced output instead.
 
 | Button | Action |
 | --- | --- |
-| Left stick / right stick | Move / look |
+| Left stick | Move. A light push walks quietly |
+| Right stick | Look |
+| R2 | Shoot, dig, throw. Block: hold and move to build a line |
+| L2 | Block: place. Gun: aim. Spade: dig 3 blocks down |
+| L1 / R1 | Previous / next item |
 | Cross / Circle | Jump / crouch |
-| L3 / R3 | Sprint / sneak |
-| R1 | Shoot, dig, build, throw |
-| L1 | Gun: aim. Spade: dig 3 blocks. Block: build a line |
-| L2 / R2 | Previous / next tool |
-| Triangle | Spade / block |
+| L3 | Sprint, until you stop or use what you hold |
+| R3 | Sneak |
 | Square | Gun: reload. Block: copy the colour you aim at |
-| D-pad | Block: choose a colour. Gun: rifle, SMG or shotgun |
-| Start | Respawn with full supplies |
+| Triangle | Spade / block |
+| D-pad up | Map. Left / right there changes the small map |
+| D-pad left / right | Gun: rifle, SMG or shotgun. Block: colour |
+| D-pad down | Block: next row of colours |
+| Start | Settings |
 | Select | Show the controls, the detail level and the time per frame |
+
+## Settings
+
+The menu has the speed of looking and aiming, inverted looking, holding or
+pressing to crouch, and respawning. For the picture:
+
+- **Video mode**: 480i, 480p or 720p. A new mode has to be confirmed within 12
+  seconds, or the old one comes back. In 720p the game draws 640x720 pixels in 16
+  bit colour and the graphics chip doubles them sideways, because a full 1280x720
+  picture does not fit into the 4 MiB of video memory.
+- **Screen shape**: choose 16:9 if the TV stretches 480p to the whole screen.
+- **Detail**: how fine the world is drawn. Automatic follows the speed.
+- **View distance** and **field of view**.
+
+Settings are not saved yet.
 
 If the sound chip cannot be started, the game says so on the screen and runs
 without sound.
@@ -59,9 +78,10 @@ Written for the PS2, in `ps2/src/`:
 - `gfx_ps2.cpp`: graphics chip packets, built while the last one is drawn.
 - `audio_ps2.cpp`: plays sounds on the SPU2 from its own thread.
 - `map_wrapper.cpp`: falling blocks without the 16 MiB link table.
-- `game.cpp`: controls, and the server's part of the rules for offline play.
+- `controls.cpp`, `menu.cpp`, `map_screen.cpp`: the controller, settings and map.
+- `game.cpp`: the server's part of the rules for offline play.
 
-Not ported yet: networking, other players, menus, loading maps from USB.
+Not ported yet: networking, other players, loading maps from USB.
 
 The bundled map is the grey title screen backdrop; it is tinted by height when
 it loads.

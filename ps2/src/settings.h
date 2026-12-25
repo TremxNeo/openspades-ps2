@@ -1,0 +1,41 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+#pragma once
+
+namespace ps2 {
+	/** What the player can change in the menu and on the map screen. */
+	struct Settings {
+		enum { MaxSpeed = 10 };
+		/** 1 to `MaxSpeed`. */
+		int lookSpeed = 5, aimSpeed = 5;
+		bool invertLook = false;
+		bool holdToCrouch = false;
+
+		enum { NumVideoModes = 3 };
+		enum class Video { Interlaced480, Progressive480, Progressive720 };
+		Video video = Video::Progressive480;
+		/** Whether the TV stretches 480 lines to 16:9. 720p always is 16:9. */
+		bool wideScreen = false;
+		bool IsWide() const { return wideScreen || video == Video::Progressive720; }
+
+		enum { NumDetails = 4, NumDistances = 3, NumFields = 5 };
+		/** Index into `DetailNames`; the first one follows the speed. */
+		int detail = 0;
+		/** Index into `Distances`. */
+		int distance = 2;
+		/** Index into `Fields`. */
+		int field = 1;
+		bool showSpeed = true;
+
+		enum class SmallMap { Near, Far, Off };
+		SmallMap smallMap = SmallMap::Near;
+
+		static constexpr const char *DetailNames[NumDetails] = {"Automatic", "Low", "Medium",
+		                                                        "High"};
+		/** Lines of the world picture for each step (see `WorldView::Render`). */
+		static constexpr int DetailLines[NumDetails] = {0, 176, 272, 384};
+		/** How many blocks away the fog hides everything. */
+		static constexpr int Distances[NumDistances] = {64, 96, 128};
+		/** Vertical field of view in degrees. 68 is the desktop game's `cg_fov`. */
+		static constexpr int Fields[NumFields] = {60, 68, 75, 82, 90};
+	};
+} // namespace ps2

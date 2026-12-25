@@ -32,12 +32,15 @@ namespace ps2 {
 
 		/**
 		 * `detail` is how many lines a level view gets. More is sharper and slower.
+		 * Nothing is drawn beyond `fogDistance`.
 		 */
 		void Render(const spades::client::GameMap &map, const SurfaceMap &surface,
-		            const Camera &cam, spades::IntVector3 fogColor, int detail);
+		            const Camera &cam, spades::IntVector3 fogColor, float fogDistance,
+		            int detail);
 		void Draw(Gfx &gfx) const;
 
-		int GetNumLines() const { return numLines; }
+		/** The buffer that the GS is not reading, for `Rows` x `MaxLines` pixels of any kind. */
+		uint32_t *NextBuffer();
 
 	private:
 		struct LineRange {

@@ -15,7 +15,6 @@ using spades::client::GameMap;
 namespace ps2 {
 	namespace {
 		constexpr float Pi = 3.14159265f;
-		constexpr float FogDistance = 128.f;
 		/** Stands in for "straight up/down", where the slope would be infinite. */
 		constexpr float Steep = 1.e+6f;
 		constexpr float NearClip = 0.01f;
@@ -72,6 +71,7 @@ namespace ps2 {
 			/** Bit z is set if the bottom of a block at z is above the eye. */
 			uint64_t aboveEye;
 			uint32_t fogRedBlue, fogGreen, sky, water;
+			float fogDistance, fogPerBlock;
 			/** Height of each z above (-) or below (+) the eye, and its inverse. */
 			float dz[65], invDz[65];
 			/** Slope of the ray through the middle of each row. */
@@ -80,7 +80,7 @@ namespace ps2 {
 			/** `shade` is in quarters (4 = full), `t` the horizontal distance. */
 			inline uint32_t Shade(uint32_t color, int shade, float t) const {
 				// linear fog, as in SWRenderer::ApplyFog
-				int fog = static_cast<int>(t * (256.f / FogDistance));
+				int fog = static_cast<int>(t * fogPerBlock);
 				if (fog > 256)
 					fog = 256;
 				const uint32_t keep = static_cast<uint32_t>((256 - fog) * shade) >> 2;
@@ -220,7 +220,7 @@ namespace ps2 {
 					Span &span = spans[count - 1];
 					for (; span.hi > span.lo; span.hi--) {
 						const float slope = f.slope[span.hi - 1];
-						if (slope * FogDistance <= depth)
+						if (slope * f.fogDistance <= depth)
 							return;
 						const float t = depth / slope;
 						pixels[span.hi - 1] = f.Shade(f.water, 4, t);
@@ -260,7 +260,7 @@ namespace ps2 {
 				const float exitX = (east ? 512.f - f.x : f.x) * deltaX;
 				const float exitY = (south ? 512.f - f.y : f.y) * deltaY;
 				const float exit = exitX < exitY ? exitX : exitY;
-				float end = exit < FogDistance ? exit : FogDistance;
+				float end = exit < f.fogDistance ? exit : f.fogDistance;
 				// ... or when even the lowest ground is above the rows we need
 				if (f.slope[lo] > 0.f && end * f.slope[lo] > f.dz[63])
 					end = f.dz[63] / f.slope[lo];
@@ -385,6 +385,11 @@ namespace ps2 {
 	}
 	WorldView::~WorldView() { std::free(buffers[0]); }
 
+	uint32_t *WorldView::NextBuffer() {
+		pixels = pixels == buffers[0] ? buffers[1] : buffers[0];
+		return pixels;
+	}
+
 	void WorldView::ChooseLines(const Camera &cam, int detail) {
 		// a few pixels more than the picture, for texture filtering
 		const float tanX = cam.tanX * (1.f + 4.f / (ViewW * 0.5f));
@@ -461,8 +466,8 @@ namespace ps2 {
 	}
 
 	void WorldView::Render(const GameMap &map, const SurfaceMap &surface, const Camera &cam,
-	                       IntVector3 fogColor, int detail) {
-		pixels = pixels == buffers[0] ? buffers[1] : buffers[0];
+	                       IntVector3 fogColor, float fogDistance, int detail) {
+		NextBuffer();
 		ChooseLines(cam, detail);
 
 		FrameInfo f;
@@ -477,6 +482,8 @@ namespace ps2 {
 		f.rowOffset = -rowBase * rowScale;
 		for (int r = 0; r < Rows; r++)
 			f.slope[r] = SlopeAt((r + 0.5f) / rowScale + rowBase);
+		f.fogDistance = fogDistance;
+		f.fogPerBlock = 256.f / fogDistance;
 		f.aboveEye = 0;
 		for (int z = 0; z < 63 && z + 1 < cam.z; z++)
 			f.aboveEye |= 1ULL << z;

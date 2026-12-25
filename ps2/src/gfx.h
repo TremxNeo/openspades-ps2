@@ -32,6 +32,16 @@ namespace ps2 {
 		virtual ~Gfx() {}
 
 		/**
+		 * Makes rectangles and pictures narrower, towards `anchor`, so that they keep
+		 * their shape when the TV stretches the picture. Everything else is not
+		 * affected.
+		 */
+		void SetSqueeze(float scale, float anchor) {
+			squeeze = scale;
+			squeezeOffset = anchor - anchor * scale;
+		}
+
+		/**
 		 * Draws the world: triangles textured, with perspective correction, from
 		 * `pixels`, which is 256 texels wide and `lines` high. The pixels must stay
 		 * as they are until the next frame is complete.
@@ -53,7 +63,14 @@ namespace ps2 {
 		                       uint32_t color, bool additive) = 0;
 		/** The minimap window, `MinimapSize` pixels square. */
 		virtual void Minimap(const uint16_t *pixels, bool changed, float x, float y) = 0;
+
+	protected:
+		float squeeze = 1.f, squeezeOffset = 0.f;
+		float Squeezed(float x) const { return x * squeeze + squeezeOffset; }
 	};
+
+	/** For `Gfx::SetSqueeze`, on 16:9 screens. */
+	constexpr float WideSqueeze = 0.75f;
 
 	constexpr int MinimapSize = 128;
 } // namespace ps2

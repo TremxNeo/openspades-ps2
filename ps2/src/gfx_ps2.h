@@ -5,6 +5,7 @@
 
 #include "assets.h"
 #include "gfx.h"
+#include "settings.h"
 
 namespace ps2 {
 	/**
@@ -14,7 +15,10 @@ namespace ps2 {
 	 */
 	class Ps2Gfx : public Gfx {
 	public:
-		explicit Ps2Gfx(bool progressive);
+		explicit Ps2Gfx(Settings::Video video);
+
+		/** Changes the video mode. The sheet has to be set again afterwards. */
+		void SetVideo(Settings::Video video);
 
 		/** Has to come first, before anything but `Rect` is drawn. */
 		void SetSheet(const Assets &assets);
@@ -54,8 +58,13 @@ namespace ps2 {
 		State state = State::None;
 		float waitTime = 0.f;
 		int drawBuffer = 0;
+		/** Lines of the TV picture for each line of the layout. */
+		float scaleY = 1.f;
 
+		void SetMode(Settings::Video video);
 		bool HasRoom(int words) const { return cursor + words < limit; }
+		/** Position in the layout to a register value. */
+		u64 At(float x, float y, u32 z = 0) const;
 		void OpenDma();
 		void CloseDma();
 		void Reference(const void *data, int quadwords);

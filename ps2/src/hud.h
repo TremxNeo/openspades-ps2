@@ -9,6 +9,7 @@
 #include <Client/World.h>
 
 #include "gfx.h"
+#include "settings.h"
 #include "surface_map.h"
 
 namespace ps2 {
@@ -29,12 +30,18 @@ namespace ps2 {
 			int detail = 0;
 			float frameTime = 0.f;
 			bool padConnected = true;
+			bool showSpeed = true;
+			/** The picture is shown on a 16:9 screen. */
+			bool wide = false;
+			Settings::SmallMap smallMap = Settings::SmallMap::Near;
 			bool showHelp = false;
 		};
 
 		explicit Hud(const SurfaceMap &surface);
 
 		void Clear();
+		/** Sends pictures to the graphics chip again, after it lost them. */
+		void RefreshPictures() { minimapX = -1000; }
 		void Update(float dt);
 
 		void ShowAlert(const std::string &text, AlertType type, float seconds = 1.5f);
@@ -62,16 +69,28 @@ namespace ps2 {
 		std::vector<HurtItem> hurtItems;
 
 		uint16_t minimap[MinimapSize * MinimapSize] __attribute__((aligned(64)));
-		int minimapX = -1000, minimapY = -1000;
+		int minimapX = -1000, minimapY = -1000, minimapStep = 1;
 		float minimapAge = 0.f;
 
-		void DrawHurt(Gfx &gfx, spades::client::Player &player);
-		void DrawAmmo(Gfx &gfx, spades::client::Player &player);
+		void DrawHurtFlash(Gfx &gfx, spades::client::Player &player);
+		void DrawHurtRing(Gfx &gfx, spades::client::Player &player);
+		/** Returns what else there is to say about it, or null. */
+		const char *DrawAmmo(Gfx &gfx, spades::client::Player &player);
 		void DrawPalette(Gfx &gfx, int selected);
-		void DrawMinimap(Gfx &gfx, spades::client::World &world, spades::client::Player &player);
+		/** Every pixel is `step` blocks wide. */
+		void DrawMinimap(Gfx &gfx, spades::client::World &world, spades::client::Player &player,
+		                 int step);
 		void DrawAlert(Gfx &gfx);
 		void DrawHelp(Gfx &gfx, const State &state);
 	};
+
+	/**
+	 * Marks where the player is and looks, and the rest of the team. The block `x0`,
+	 * `y0` of the map is at `left`, `top`, and a block is `scaleX` by `scaleY` big.
+	 */
+	void DrawMapPlayers(Gfx &gfx, spades::client::World &world, spades::client::Player &player,
+	                    float x0, float y0, float left, float top, float scaleX, float scaleY,
+	                    float width, float height);
 
 	/** Draws a line of text with its shadow and returns its width. */
 	float DrawText(Gfx &gfx, float x, float y, const char *text, uint32_t color);

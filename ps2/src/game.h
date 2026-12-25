@@ -15,48 +15,31 @@
 #include "assets.h"
 #include "audio.h"
 #include "camera.h"
+#include "controls.h"
 #include "effects.h"
 #include "gfx.h"
 #include "hud.h"
+#include "map_screen.h"
+#include "menu.h"
+#include "settings.h"
 #include "surface_map.h"
 #include "view_weapon.h"
 #include "world_view.h"
 
 namespace ps2 {
-	enum Button : uint32_t {
-		ButtonSelect = 1 << 0,
-		ButtonL3 = 1 << 1,
-		ButtonR3 = 1 << 2,
-		ButtonStart = 1 << 3,
-		ButtonUp = 1 << 4,
-		ButtonRight = 1 << 5,
-		ButtonDown = 1 << 6,
-		ButtonLeft = 1 << 7,
-		ButtonL2 = 1 << 8,
-		ButtonR2 = 1 << 9,
-		ButtonL1 = 1 << 10,
-		ButtonR1 = 1 << 11,
-		ButtonTriangle = 1 << 12,
-		ButtonCircle = 1 << 13,
-		ButtonCross = 1 << 14,
-		ButtonSquare = 1 << 15,
-	};
-
-	/** A DualShock 2 as the game sees it. Sticks run -1..1, +y is down. */
-	struct PadState {
-		uint32_t buttons = 0;
-		float lx = 0.f, ly = 0.f, rx = 0.f, ry = 0.f;
-		bool connected = true;
-	};
-
 	class Game : public spades::client::IWorldListener {
 	public:
 		Game(const unsigned char *vxl, std::size_t size, const Assets &assets, Audio &audio);
 		~Game();
 
 		void Update(float dt, const PadState &pad);
-		/** `detail` as in `WorldView::Render`. */
+		/** `detail` as in `WorldView::Render`; the player's setting may overrule it. */
 		void Render(Gfx &gfx, int detail);
+		Settings &GetSettings() { return settings; }
+		/** False while the map screen hides the world. */
+		bool IsWorldShown() const { return !mapScreen.IsOpen(); }
+		/** Has to follow a change of the video mode. */
+		void RefreshPictures() { hud->RefreshPictures(); }
 		void ShowNotice(const char *text) { hud->ShowAlert(text, Hud::AlertType::Warning, 8.f); }
 		/** For display only. `frameTime` is in milliseconds. */
 		void SetSpeed(int framesPerSecond, float frameTime) {
@@ -79,6 +62,10 @@ namespace ps2 {
 		Hud::State hudState;
 
 		float yaw = 0.f, pitch = 0.f;
+		Settings settings;
+		Controls controls{settings};
+		Menu menu;
+		MapScreen mapScreen;
 		uint32_t previousButtons = 0;
 		int paletteIndex = 3;
 		WeaponType weaponType = RIFLE_WEAPON;
@@ -96,7 +83,7 @@ namespace ps2 {
 		void SelectColor(int index);
 		void SelectTool(int step);
 		void SelectWeapon(int step);
-		void HandleInput(float dt, const PadState &pad, uint32_t pressed);
+		void HandleInput(float dt, const PadState &pad, uint32_t pressed, uint32_t repeated);
 		bool CanUseToolNow();
 		void Hurt(int damage, KillType type, spades::Vector3 source);
 		Camera GetCamera();

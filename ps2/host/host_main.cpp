@@ -81,6 +81,13 @@ namespace {
 			Hold(button, 0.05f);
 			Idle(0.05f);
 		}
+		/** The last but one item of the menu. */
+		void Respawn() {
+			Tap(ButtonStart);
+			Tap(ButtonUp);
+			Tap(ButtonUp);
+			Tap(ButtonCross);
+		}
 		void Stick(float rx, float ry, float seconds) {
 			PadState pad;
 			pad.rx = rx;
@@ -103,7 +110,7 @@ namespace {
 		}
 		bool WaitForTool(Player::ToolType tool) {
 			for (int i = 0; i < 4 && P().GetTool() != tool; i++)
-				Tap(ButtonR2);
+				Tap(ButtonR1);
 			Idle(0.6f);
 			return P().GetTool() == tool;
 		}
@@ -151,22 +158,52 @@ int main(int argc, char **argv) {
 	auto moved = s.P().GetPosition();
 	Check(std::hypot(moved.x - start.x, moved.y - start.y) > 1.f, "left stick walks");
 	Check(s.audio.Has(SoundId::Footstep1, SoundId::Footstep8), "footsteps make sounds");
+	{
+		PadState light;
+		light.ly = -0.5f;
+		auto speed = [&] {
+			const spades::Vector3 v = s.P().GetVelocity();
+			return std::hypot(v.x, v.y);
+		};
+		s.Run(walk, 0.5f);
+		const float normal = speed();
+		s.Idle(0.5f);
+		s.audio.log.clear();
+		s.Run(light, 1.f);
+		std::printf("     speed: walking %.3f, light push %.3f\n", normal, speed());
+		Check(speed() > 0.05f && speed() < normal * 0.7f &&
+		        !s.audio.Has(SoundId::Footstep1, SoundId::Footstep8),
+		      "a light push walks slowly and quietly");
+		s.Tap(ButtonCircle);
+		s.Idle(0.3f);
+		Check(s.P().GetInput().crouch, "circle crouches");
+		s.Tap(ButtonCircle);
+		s.Idle(0.3f);
+		Check(!s.P().GetInput().crouch, "circle again stands up");
+	}
+	s.Run(walk, 0.3f);
 	walk.buttons = ButtonL3;
+	s.Run(walk, 0.1f);
+	walk.buttons = 0;
 	s.Run(walk, 0.7f);
+	Check(s.P().GetInput().sprint, "one press of L3 keeps sprinting");
+	Check(s.audio.Has(SoundId::Run1, SoundId::Run12), "sprinting has its own footsteps");
 	s.Save("sprint");
 	s.audio.log.clear();
-	walk.buttons |= ButtonR1;
-	s.Run(walk, 0.8f);
+	walk.buttons = ButtonR2;
+	s.Run(walk, 0.1f);
 	Check(!s.audio.Has(SoundId::RifleFire), "no shooting while sprinting");
-	Check(s.audio.Has(SoundId::Run1, SoundId::Run12), "sprinting has its own footsteps");
-	s.Tap(ButtonStart);
+	s.Run(walk, 0.6f);
+	Check(!s.P().GetInput().sprint && s.audio.Has(SoundId::RifleFire),
+	      "R2 ends the sprint and then shoots");
+	s.Respawn();
 	s.Idle(1.5f);
 
 	// --- guns -------------------------------------------------------------------
 	s.audio.log.clear();
 	int ammo = s.P().GetWeapon().GetAmmo();
 	float pitchBefore = s.P().GetFront().z;
-	s.Hold(ButtonR1, 0.05f);
+	s.Hold(ButtonR2, 0.05f);
 	s.Save("rifle_fire");
 	s.Idle(0.6f);
 	Check(s.P().GetWeapon().GetAmmo() == ammo - 1, "R1 fires one shot");
@@ -182,7 +219,7 @@ int main(int argc, char **argv) {
 	Check(s.P().GetWeapon().GetAmmo() == ammo && s.P().GetWeapon().GetStock() == stock - 1 &&
 	        !s.P().IsAwaitingReloadCompletion(),
 	      "square reloads the rifle");
-	s.Hold(ButtonL1, 0.6f);
+	s.Hold(ButtonL2, 0.6f);
 	s.Save("rifle_aim");
 
 	s.Tap(ButtonRight);
@@ -190,9 +227,9 @@ int main(int argc, char **argv) {
 	Check(s.P().GetWeaponType() == SMG_WEAPON, "d-pad switches to the SMG");
 	s.Save("smg");
 	ammo = s.P().GetWeapon().GetAmmo();
-	s.Hold(ButtonR1, 0.5f);
+	s.Hold(ButtonR2, 0.5f);
 	Check(s.P().GetWeapon().GetAmmo() <= ammo - 4, "the SMG fires automatically");
-	s.Hold(ButtonL1, 0.6f);
+	s.Hold(ButtonL2, 0.6f);
 	s.Save("smg_aim");
 	s.Tap(ButtonRight);
 	s.Idle(0.8f);
@@ -200,7 +237,7 @@ int main(int argc, char **argv) {
 	s.Save("shotgun");
 	ammo = s.P().GetWeapon().GetAmmo();
 	for (int i = 0; i < 3; i++) {
-		s.Hold(ButtonR1, 0.05f);
+		s.Hold(ButtonR2, 0.05f);
 		s.Idle(1.1f);
 	}
 	Check(s.P().GetWeapon().GetAmmo() == ammo - 3, "the shotgun fires three shells");
@@ -208,36 +245,36 @@ int main(int argc, char **argv) {
 	s.Idle(3.5f);
 	Check(s.P().GetWeapon().GetAmmo() == ammo && !s.P().IsAwaitingReloadCompletion(),
 	      "the shotgun reloads shell by shell");
-	s.Hold(ButtonL1, 0.6f);
+	s.Hold(ButtonL2, 0.6f);
 	s.Save("shotgun_aim");
 	s.Tap(ButtonRight);
 	s.Idle(0.8f);
 
 	// --- spade ------------------------------------------------------------------
 	s.audio.log.clear();
-	Check(s.WaitForTool(Player::ToolSpade), "R2 reaches the spade");
+	Check(s.WaitForTool(Player::ToolSpade), "R1 reaches the spade");
 	Check(s.audio.Has(SoundId::SpadeRaise), "taking out the spade is heard");
-	s.Stick(0.f, 1.f, 0.45f);
+	s.Stick(0.f, 1.f, 0.6f);
 	s.Save("spade");
 	int before = s.CountSolid();
-	s.Hold(ButtonR1, 0.3f);
+	s.Hold(ButtonR2, 0.3f);
 	s.Save("spade_hit");
-	s.Hold(ButtonR1, 0.9f);
+	s.Hold(ButtonR2, 0.9f);
 	s.Idle(0.05f);
 	s.Save("spade_fragments");
 	int after = s.CountSolid();
 	std::printf("     solid blocks nearby: %d -> %d\n", before, after);
-	Check(after < before, "R1 with the spade removes blocks");
+	Check(after < before, "R2 with the spade removes blocks");
 	Check(s.audio.Has(SoundId::SpadeHitBlock) && s.audio.Has(SoundId::BlockDestroy),
 	      "digging is heard");
 	s.Stick(1.f, 0.f, 0.5f);
 	before = s.CountSolid();
-	s.Hold(ButtonL1, 0.7f);
+	s.Hold(ButtonL2, 0.7f);
 	s.Save("spade_dig");
-	s.Hold(ButtonL1, 0.9f);
+	s.Hold(ButtonL2, 0.9f);
 	s.Idle(0.3f);
 	after = s.CountSolid();
-	Check(after < before, "L1 with the spade digs a column");
+	Check(after < before, "L2 with the spade digs a column");
 
 	// --- blocks -----------------------------------------------------------------
 	s.Stick(1.f, 0.f, 0.5f); // to untouched ground a couple of blocks ahead
@@ -254,10 +291,10 @@ int main(int argc, char **argv) {
 	s.Save("block");
 	before = s.CountSolid();
 	int blocks = s.P().GetNumBlocks();
-	s.Hold(ButtonR1, 0.1f);
+	s.Hold(ButtonL2, 0.1f);
 	s.Idle(0.6f);
 	after = s.CountSolid();
-	Check(after == before + 1 && s.P().GetNumBlocks() == blocks - 1, "R1 places one block");
+	Check(after == before + 1 && s.P().GetNumBlocks() == blocks - 1, "L2 places one block");
 	Check(s.audio.Has(SoundId::Build), "building is heard");
 	s.Save("built");
 	s.Tap(ButtonSquare);
@@ -268,7 +305,7 @@ int main(int argc, char **argv) {
 	blocks = s.P().GetNumBlocks();
 	{
 		PadState pad;
-		pad.buttons = ButtonL1;
+		pad.buttons = ButtonR2;
 		s.Run(pad, 0.1f);
 		const spades::IntVector3 start = s.P().GetBlockCursorPos();
 		pad.rx = 0.5f;
@@ -286,20 +323,20 @@ int main(int argc, char **argv) {
 	std::printf("     blocks in the line: %d\n", after - before);
 	// as online, cells of the line that were solid already are paid for too
 	Check(after >= before + 2 && s.P().GetNumBlocks() <= blocks - (after - before),
-	      "holding L1 builds a line");
+	      "holding R2 builds a line");
 	s.Save("line_built");
 
 	// --- grenades ---------------------------------------------------------------
 	s.audio.log.clear();
-	Check(s.WaitForTool(Player::ToolGrenade), "R2 reaches the grenade");
-	s.Tap(ButtonStart);
+	Check(s.WaitForTool(Player::ToolGrenade), "R1 reaches the grenade");
+	s.Respawn();
 	s.WaitForTool(Player::ToolGrenade);
 	s.Save("grenade");
 	int grenades = s.P().GetNumGrenades();
-	s.Hold(ButtonR1, 0.3f);
+	s.Hold(ButtonR2, 0.3f);
 	s.Idle(0.25f);
 	s.Save("grenade_thrown");
-	Check(s.P().GetNumGrenades() == grenades - 1, "R1 throws a grenade");
+	Check(s.P().GetNumGrenades() == grenades - 1, "R2 throws a grenade");
 	before = s.CountSolid();
 	for (int i = 0; i < 300 && !s.audio.Has(SoundId::GrenadeExplode1, SoundId::GrenadeExplodeFar);
 	     i++)
@@ -313,7 +350,7 @@ int main(int argc, char **argv) {
 	s.Idle(1.f);
 
 	// --- a tower that loses its foot falls ----------------------------------------
-	s.Tap(ButtonStart);
+	s.Respawn();
 	s.Idle(1.2f);
 	{
 		auto &world = s.game->GetWorld();
@@ -352,19 +389,130 @@ int main(int argc, char **argv) {
 	s.Save("hurt");
 	s.WaitForTool(Player::ToolGrenade);
 	s.Stick(0.f, 1.f, 1.2f);
-	s.Hold(ButtonR1, 1.5f);
+	s.Hold(ButtonR2, 1.5f);
 	s.Idle(2.f);
 	Check(!s.P().IsAlive(), "standing on a grenade kills");
 	s.Save("dead");
 	s.Idle(4.f);
 	Check(s.P().IsAlive() && s.P().GetHealth() == 100, "the player comes back");
 
+	// --- looking around -----------------------------------------------------------------
+	s.Respawn();
+	s.Idle(1.f);
+	{
+		auto turned = [&](float rx, float ry, uint32_t buttons, float seconds) {
+			const spades::Vector3 before = s.P().GetFront();
+			PadState pad;
+			pad.rx = rx;
+			pad.ry = ry;
+			pad.buttons = buttons;
+			s.Run(pad, seconds);
+			const spades::Vector3 after = s.P().GetFront();
+			return std::acos(std::min(1.f, spades::Vector3::Dot(before, after))) * 57.3f;
+		};
+		Check(turned(0.15f, -0.1f, 0, 0.5f) < 0.01f, "a stick that rests off centre does nothing");
+		const float slow = turned(0.5f, 0.f, 0, 0.2f), fast = turned(1.f, 0.f, 0, 0.2f);
+		std::printf("     degrees in 0.2 s: half %.1f, full %.1f\n", slow, fast);
+		Check(slow > 1.f && slow < fast * 0.4f, "a light push looks around slowly");
+		s.Hold(ButtonL2, 0.6f);
+		const float aimed = turned(1.f, 0.f, ButtonL2, 0.2f);
+		std::printf("     aiming, full %.1f\n", aimed);
+		Check(aimed < fast * 0.6f, "aiming turns more slowly");
+		s.Idle(0.6f);
+
+		// the same at every frame rate
+		float distance[3], height[3];
+		for (int i = 0; i < 3; i++) {
+			const float dt = i == 0 ? 1.f / 60.f : i == 1 ? 1.f / 47.f : 1.f / 31.f;
+			s.Respawn();
+			s.Idle(1.f);
+			const spades::Vector3 from = s.P().GetPosition();
+			PadState pad;
+			pad.lx = 1.f;
+			for (float t = 0.f; t < 1.f; t += dt)
+				s.game->Update(dt, pad);
+			const spades::Vector3 to = s.P().GetPosition();
+			distance[i] = std::hypot(to.x - from.x, to.y - from.y);
+			s.Idle(1.f);
+			pad = PadState();
+			pad.buttons = ButtonCross;
+			const float ground = s.P().GetEye().z;
+			height[i] = 0.f;
+			for (float t = 0.f; t < 1.f; t += dt) {
+				s.game->Update(dt, pad);
+				pad.buttons = 0;
+				height[i] = std::max(height[i], ground - s.P().GetEye().z);
+			}
+		}
+		std::printf("     60, 47 and 31 FPS: walked %.2f %.2f %.2f, jumped %.2f %.2f %.2f\n",
+		            distance[0], distance[1], distance[2], height[0], height[1], height[2]);
+		Check(std::fabs(distance[1] / distance[0] - 1.f) < 0.05f &&
+		        std::fabs(distance[2] / distance[0] - 1.f) < 0.1f &&
+		        std::fabs(height[1] / height[0] - 1.f) < 0.05f &&
+		        std::fabs(height[2] / height[0] - 1.f) < 0.1f,
+		      "walking and jumping do not depend on the frame rate");
+	}
+
+	// --- menu and map -------------------------------------------------------------------
+	{
+		Settings &settings = s.game->GetSettings();
+		s.audio.log.clear();
+		s.Tap(ButtonStart);
+		s.Save("menu");
+		s.Hold(ButtonR2, 0.3f);
+		Check(!s.audio.Has(SoundId::RifleFire), "no shooting while the menu is open");
+		auto select = [&](int steps) {
+			for (int i = 0; i < steps; i++)
+				s.Tap(ButtonDown);
+		};
+		s.Tap(ButtonRight);
+		s.Tap(ButtonRight);
+		Check(settings.lookSpeed == 7, "the menu changes the look speed");
+		s.Tap(ButtonLeft);
+		s.Tap(ButtonLeft);
+		select(4);
+		s.Tap(ButtonRight);
+		Check(settings.video == Settings::Video::Progressive720, "the menu changes the video mode");
+		s.Save("menu_confirm");
+		s.Idle(12.5f);
+		Check(settings.video == Settings::Video::Progressive480, "the old video mode comes back");
+		s.Tap(ButtonRight);
+		s.Tap(ButtonCross);
+		s.Idle(12.5f);
+		Check(settings.video == Settings::Video::Progressive720, "cross keeps the video mode");
+		s.Save("menu_wide");
+		s.Tap(ButtonCircle);
+		s.Save("wide");
+		s.Tap(ButtonUp);
+		s.Save("map_wide");
+		s.Tap(ButtonUp);
+		settings.video = Settings::Video::Progressive480;
+		for (int i = 0; i < Settings::NumDistances; i++) {
+			settings.distance = i;
+			settings.detail = i + 1;
+			settings.field = i * 2;
+			s.Save(i == 0 ? "short_low" : i == 1 ? "medium" : "far_high");
+		}
+		settings = Settings();
+
+		s.Tap(ButtonUp);
+		s.Save("map");
+		s.Tap(ButtonRight);
+		Check(settings.smallMap == Settings::SmallMap::Far, "the map screen changes the small map");
+		s.Tap(ButtonUp);
+		s.Idle(0.6f);
+		s.Save("small_map_far");
+		s.Tap(ButtonRight);
+		Check(s.P().GetWeaponType() != RIFLE_WEAPON, "the d-pad is back to changing guns");
+		settings = Settings();
+	}
+
 	// --- the view -------------------------------------------------------------------
 	s.Stick(0.f, 1.f, 2.f);
 	s.Save("look_down");
 	s.Stick(0.f, -1.f, 4.f);
 	s.Save("look_up");
-	s.Tap(ButtonStart);
+	s.Respawn();
 	s.Idle(1.f);
 	s.Tap(ButtonSelect);
 	s.Save("help");
@@ -376,13 +524,13 @@ int main(int argc, char **argv) {
 	for (int i = 0; i < 60 * 60; i++) {
 		if (i % 15 == 0) {
 			pad.buttons = (std::rand() & 0xffff) & (std::rand() & 0xffff) &
-			              ~(uint32_t)(i % 900 ? ButtonStart : 0);
+			              ~(uint32_t)(i % 900 ? ButtonStart | ButtonUp : 0);
 			pad.lx = (std::rand() % 201 - 100) / 100.f;
 			pad.ly = (std::rand() % 201 - 100) / 100.f;
 			pad.rx = (std::rand() % 201 - 100) / 100.f;
 			pad.ry = (std::rand() % 201 - 100) / 100.f;
 		}
-		s.game->Update(1.f / 60.f, pad);
+		s.game->Update((1 + i % 3) / 90.f, pad);
 		if (i % 60 == 0) {
 			s.gfx.Clear();
 			s.game->Render(s.gfx, 208);

@@ -42,15 +42,6 @@ namespace ps2 {
 		constexpr float SpawnX = 260.5f, SpawnY = 300.5f, SpawnYaw = 1.25f;
 		constexpr float RespawnTime = 3.f;
 
-		float Curve(float v) {
-			const float deadZone = 0.18f;
-			float m = fabsf(v);
-			if (m < deadZone)
-				return 0.f;
-			m = std::min((m - deadZone) / (1.f - deadZone), 1.f);
-			return v < 0.f ? -m * m : m * m;
-		}
-
 		SoundParam Volume(float volume, float referenceDistance = 1.f) {
 			SoundParam param;
 			param.volume = volume;
@@ -110,6 +101,7 @@ namespace ps2 {
 		GetPlayer().SetTool(Player::ToolWeapon);
 		SelectColor(paletteIndex);
 
+		controls.Reset();
 		viewWeapon->Reset(GetPlayer());
 		hud->Clear();
 		fireVibration = muzzleFlash = deadTime = 0.f;
@@ -154,38 +146,35 @@ namespace ps2 {
 		       !player.GetInput().sprint && !viewWeapon->IsChangingTool(player);
 	}
 
-	void Game::HandleInput(float dt, const PadState &pad, uint32_t pressed) {
+	void Game::HandleInput(float dt, const PadState &pad, uint32_t pressed, uint32_t repeated) {
 		Player &player = GetPlayer();
 		const uint32_t held = pad.buttons;
 
-		// a magnified view turns more slowly
-		const float turn = dt / viewWeapon->GetZoom(player);
-		yaw += Curve(pad.rx) * 3.2f * turn;
-		pitch += Curve(pad.ry) * 2.2f * turn;
+		const Controls::Turn turn = controls.Look(pad, viewWeapon->GetZoom(player), dt);
+		yaw += turn.yaw;
+		pitch += turn.pitch;
 		pitch = std::max(-MaxPitch, std::min(pitch, MaxPitch));
 		player.SetOrientation(
 		  MakeVector3(cosf(yaw) * cosf(pitch), sinf(yaw) * cosf(pitch), sinf(pitch)));
 
 		if (player.GetTool() == Player::ToolWeapon) {
-			if (pressed & (ButtonLeft | ButtonUp))
+			if (pressed & ButtonLeft)
 				SelectWeapon(-1);
-			if (pressed & (ButtonRight | ButtonDown))
+			if (pressed & ButtonRight)
 				SelectWeapon(1);
 		} else {
-			// the palette, laid out like the desktop one
-			if (pressed & ButtonLeft)
+			// eight shades in a row, and the next row
+			if (repeated & ButtonLeft)
 				SelectColor(paletteIndex + 63);
-			if (pressed & ButtonRight)
+			if (repeated & ButtonRight)
 				SelectColor(paletteIndex + 1);
-			if (pressed & ButtonUp)
-				SelectColor(paletteIndex + 56);
-			if (pressed & ButtonDown)
+			if (repeated & ButtonDown)
 				SelectColor(paletteIndex + 8);
 		}
 
-		if (pressed & ButtonR2)
+		if (pressed & ButtonR1)
 			SelectTool(1);
-		if (pressed & ButtonL2)
+		if (pressed & ButtonL1)
 			SelectTool(3);
 		if (pressed & ButtonTriangle)
 			player.SetTool(player.GetTool() == Player::ToolSpade ? Player::ToolBlock
@@ -206,20 +195,13 @@ namespace ps2 {
 			}
 		}
 
-		PlayerInput input;
-		input.moveForward = pad.ly < -0.35f;
-		input.moveBackward = pad.ly > 0.35f;
-		input.moveLeft = pad.lx < -0.35f;
-		input.moveRight = pad.lx > 0.35f;
-		input.jump = (held & ButtonCross) != 0 && player.IsOnGroundOrWade();
-		input.crouch = (held & ButtonCircle) != 0;
-		input.sneak = (held & ButtonR3) != 0;
-		const Vector3 v = player.GetVelocity();
-		input.sprint = (held & ButtonL3) != 0 && sqrtf(v.x * v.x + v.y * v.y) >= 0.1f;
+		const PlayerInput input = controls.Move(pad, pressed, player, dt);
 
+		// L2 is for placing blocks; that leaves R2 for a whole line of them
+		const bool swapped = player.GetTool() == Player::ToolBlock;
 		WeaponInput weapon;
-		weapon.primary = (held & ButtonR1) != 0;
-		weapon.secondary = (held & ButtonL1) != 0;
+		weapon.primary = (held & (swapped ? ButtonL2 : ButtonR2)) != 0;
+		weapon.secondary = (held & (swapped ? ButtonR2 : ButtonL2)) != 0;
 		if (!CanUseToolNow())
 			weapon = WeaponInput();
 		if (player.GetTool() == Player::ToolWeapon) {
@@ -227,8 +209,10 @@ namespace ps2 {
 			if (player.IsAwaitingReloadCompletion() && !player.GetWeapon().IsReloadSlow())
 				weapon = WeaponInput();
 			if (player.GetWeapon().GetAmmo() == 0) {
-				if (weapon.primary && (pressed & ButtonR1))
+				if (weapon.primary && (pressed & ButtonR2)) {
 					PlayerDryFiredWeapon(player);
+					player.Reload();
+				}
 				weapon.primary = false;
 			}
 		}
@@ -264,13 +248,34 @@ namespace ps2 {
 		previousButtons = pad.buttons;
 		hudState.padConnected = pad.connected;
 
-		if (pressed & ButtonStart)
-			Spawn();
+		const uint32_t repeated = controls.Repeat(pad, pressed, dt);
+
 		if (pressed & ButtonSelect)
 			hudState.showHelp = !hudState.showHelp;
+		// The world goes on behind these screens. The button that closes one is not
+		// for the player either.
+		const bool busy = menu.IsOpen() || mapScreen.IsOpen();
+		if (menu.Update(dt, pressed, repeated, settings) == Menu::Action::Respawn)
+			Spawn();
+		if (menu.IsOpen()) {
+			hudState.showHelp = false;
+			mapScreen.SetOpen(false);
+		} else if (mapScreen.IsOpen()) {
+			constexpr int count = 3;
+			const int step = (pressed & ButtonRight) ? 1 : (pressed & ButtonLeft) ? count - 1 : 0;
+			settings.smallMap =
+			  static_cast<Settings::SmallMap>((static_cast<int>(settings.smallMap) + step) % count);
+			if (pressed & (ButtonUp | ButtonCircle))
+				mapScreen.SetOpen(false);
+		} else if (!busy && (pressed & ButtonUp)) {
+			mapScreen.SetOpen(true);
+		}
 
 		if (GetPlayer().IsAlive()) {
-			HandleInput(dt, pad, pressed);
+			if (busy || menu.IsOpen() || mapScreen.IsOpen())
+				HandleInput(dt, PadState(), 0, 0);
+			else
+				HandleInput(dt, pad, pressed, repeated);
 		} else {
 			deadTime += dt;
 			if (deadTime > RespawnTime)
@@ -562,7 +567,9 @@ namespace ps2 {
 		return Camera::Look(player.GetEye(),
 		                    MakeVector3(cosf(shownYaw) * cosf(shownPitch),
 		                                sinf(shownYaw) * cosf(shownPitch), sinf(shownPitch)),
-		                    zoom);
+		                    tanf(Settings::Fields[settings.field] * (static_cast<float>(M_PI) / 360.f)) /
+		                      zoom,
+		                    settings.IsWide() ? 16.f / 9.f : 4.f / 3.f);
 	}
 
 	void Game::AddBlockCursor(ModelRenderer &renderer) {
@@ -616,18 +623,26 @@ namespace ps2 {
 			return;
 		float x, y;
 		cam.ViewToScreen(v, x, y);
-		const float half = (.07f + SampleRandomFloat() * .03f) / v.z * (ViewH * 0.5f) / cam.tanY;
-		const float xy[8] = {x - half, y - half, x + half, y - half,
-		                     x - half, y + half, x + half, y + half};
+		const float size = (.07f + SampleRandomFloat() * .03f) / v.z;
+		const float w = size * (ViewW * 0.5f) / cam.tanX, h = size * (ViewH * 0.5f) / cam.tanY;
+		const float xy[8] = {x - w, y - h, x + w, y - h, x - w, y + h, x + w, y + h};
 		gfx.ImageQuad(xy, BallRect.x, BallRect.y, BallRect.w, BallRect.h,
 		              RGBA(128, 96, 48, 0x80), true);
 	}
 
 	void Game::Render(Gfx &gfx, int detail) {
 		Player &player = GetPlayer();
-		const Camera cam = GetCamera();
+		if (mapScreen.IsOpen()) {
+			mapScreen.Draw(gfx, *worldView, *surface, *world, player, settings);
+			return;
+		}
 
-		worldView->Render(*world->GetMap(), *surface, cam, world->GetFogColor(), detail);
+		const Camera cam = GetCamera();
+		if (settings.detail != 0)
+			detail = Settings::DetailLines[settings.detail];
+
+		worldView->Render(*world->GetMap(), *surface, cam, world->GetFogColor(),
+		                  Settings::Distances[settings.distance], detail);
 		worldView->Draw(gfx);
 
 		ModelRenderer renderer(cam);
@@ -646,6 +661,10 @@ namespace ps2 {
 
 		hudState.detail = detail;
 		hudState.aimDownState = viewWeapon->GetAimDownState();
+		hudState.showSpeed = settings.showSpeed;
+		hudState.smallMap = settings.smallMap;
+		hudState.wide = settings.IsWide();
 		hud->Draw(gfx, *world, player, hudState);
+		menu.Draw(gfx, settings);
 	}
 } // namespace ps2

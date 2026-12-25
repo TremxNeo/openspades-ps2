@@ -82,22 +82,9 @@ namespace ps2 {
 		}
 	} // namespace
 
-	Ps2Gfx::Ps2Gfx(bool progressive) {
+	Ps2Gfx::Ps2Gfx(Settings::Video video) {
 		gs = gsKit_init_global();
-		if (progressive) {
-			// 480p, for component cables
-			gs->Mode = GS_MODE_DTV_480P;
-			gs->Interlace = GS_NONINTERLACED;
-			gs->Field = GS_FRAME;
-		} else {
-			// 60 Hz on PAL consoles too: their taller picture would not fit into VRAM
-			gs->Mode = GS_MODE_NTSC;
-			gs->Interlace = GS_INTERLACED;
-			gs->Field = GS_FIELD;
-		}
 		gs->Width = static_cast<int>(ViewW);
-		gs->Height = static_cast<int>(ViewH);
-		gs->PSM = GS_PSM_CT32;
 		gs->PSMZ = GS_PSMZ_16S;
 		gs->ZBuffering = GS_SETTING_ON;
 		gs->DoubleBuffering = GS_SETTING_ON;
@@ -105,6 +92,53 @@ namespace ps2 {
 		dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC, D_CTRL_STD_OFF,
 		            D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
 		dmaKit_chan_init(DMA_CHANNEL_GIF);
+		SetMode(video);
+
+		for (u64 *&packet : packets) {
+			packet = static_cast<u64 *>(memalign(64, PacketSize));
+			if (!packet)
+				throw std::bad_alloc();
+		}
+
+		AddIntcHandler(INTC_VBLANK_S, OnVblank, 0);
+		EnableIntc(INTC_VBLANK_S);
+	}
+
+	void Ps2Gfx::SetVideo(Settings::Video video) {
+		// let the last frame finish
+		while (flipPending) {
+		}
+		WaitForDma();
+		DisableIntc(INTC_VBLANK_S);
+		SetMode(video);
+		EnableIntc(INTC_VBLANK_S);
+	}
+
+	void Ps2Gfx::SetMode(Settings::Video video) {
+		int height = static_cast<int>(ViewH);
+		gs->Interlace = GS_NONINTERLACED;
+		gs->Field = GS_FRAME;
+		gs->PSM = GS_PSM_CT32;
+		gs->Dithering = GS_SETTING_OFF;
+		switch (video) {
+			case Settings::Video::Interlaced480:
+				// 60 Hz on PAL consoles too: their taller picture would not fit into VRAM
+				gs->Mode = GS_MODE_NTSC;
+				gs->Interlace = GS_INTERLACED;
+				gs->Field = GS_FIELD;
+				break;
+			case Settings::Video::Progressive480: gs->Mode = GS_MODE_DTV_480P; break;
+			case Settings::Video::Progressive720:
+				// Two 1280 pixels wide pictures do not fit into VRAM, so the GS doubles
+				// every pixel sideways. 16 bit colours make room for all 720 lines.
+				gs->Mode = GS_MODE_DTV_720P;
+				gs->PSM = GS_PSM_CT16S;
+				gs->Dithering = GS_SETTING_ON;
+				height = 720;
+				break;
+		}
+		gs->Height = height;
+		scaleY = height / ViewH;
 		gsKit_init_screen(gs);
 
 		auto allocate = [&](int width, int height, int format) {
@@ -119,20 +153,14 @@ namespace ps2 {
 		minimapBase = allocate(MinimapSize, MinimapSize, GS_PSM_CT16);
 		paletteBase = allocate(16, 16, GS_PSM_CT32);
 
-		for (u64 *&packet : packets) {
-			packet = static_cast<u64 *>(memalign(64, PacketSize));
-			if (!packet)
-				throw std::bad_alloc();
-		}
-
 		// the display starts out on buffer 0
 		drawBuffer = 1;
 		*GS_CSR = 2;
-		AddIntcHandler(INTC_VBLANK_S, OnVblank, 0);
-		EnableIntc(INTC_VBLANK_S);
 	}
 
 #pragma mark - Packets
+
+	inline u64 Ps2Gfx::At(float x, float y, u32 z) const { return Position(x, y * scaleY, z); }
 
 	void Ps2Gfx::OpenDma() {
 		dmaTag = cursor;
@@ -167,16 +195,17 @@ namespace ps2 {
 		cursor = packets[packetIndex];
 		limit = cursor + PacketSize / sizeof(u64) - 64;
 		state = State::None;
+		SetSqueeze(1.f, 0.f);
 		OpenDma();
 
 		const u64 setup[][2] = {
-		  {GS_SETREG_FRAME(gs->ScreenBuffer[drawBuffer] / 8192, gs->Width / 64, GS_PSM_CT32, 0),
+		  {GS_SETREG_FRAME(gs->ScreenBuffer[drawBuffer] / 8192, gs->Width / 64, gs->PSM, 0),
 		   GS_FRAME_1},
 		  {GS_SETREG_XYOFFSET(2048 * 16, 2048 * 16), GS_XYOFFSET_1},
 		  {GS_SETREG_SCISSOR(0, gs->Width - 1, 0, gs->Height - 1), GS_SCISSOR_1},
 		  {1, GS_PRMODECONT},
 		  {1, GS_COLCLAMP},
-		  {0, GS_DTHE},
+		  {gs->Dithering == GS_SETTING_ON, GS_DTHE},
 		  {0, GS_PABE},
 		  {0, GS_FBA_1},
 		  {GS_SETREG_TEXA(0x80, 0, 0x80), GS_TEXA},
@@ -204,7 +233,7 @@ namespace ps2 {
 		FlushCache(0); // write everything back to memory
 		*GS_CSR = 2;   // forget the last FINISH
 		nextDisplay = (gs->ScreenBuffer[drawBuffer] / 8192) | ((gs->Width / 64) << 9) |
-		              (GS_PSM_CT32 << 15);
+		              (gs->PSM << 15);
 		*R_EE_D2_QWC = 0;
 		*R_EE_D2_TADR = reinterpret_cast<u32>(packets[packetIndex]);
 		flipPending = true;
@@ -285,7 +314,7 @@ namespace ps2 {
 			*out++ = FloatBits(p->u * p->q * scaleU) |
 			         (static_cast<u64>(FloatBits(p->v * p->q * scaleV)) << 32);
 			*out++ = 0x80808080U | (static_cast<u64>(FloatBits(p->q)) << 32);
-			*out++ = Position(p->x, p->y);
+			*out++ = At(p->x, p->y);
 		}
 		if (count & 1)
 			*out++ = 0; // whole quadwords only
@@ -314,7 +343,7 @@ namespace ps2 {
 			u64 *out = cursor;
 			for (; part > 0; part--, vertices++) {
 				*out++ = vertices->color;
-				*out++ = Position(vertices->x, vertices->y,
+				*out++ = At(vertices->x, vertices->y,
 				                  static_cast<u32>(static_cast<int>(vertices->depth * ZMax)));
 			}
 			cursor = out;
@@ -325,15 +354,15 @@ namespace ps2 {
 		if (!HasRoom(64))
 			return;
 		const u64 frame =
-		  GS_SETREG_FRAME(gs->ScreenBuffer[drawBuffer] / 8192, gs->Width / 64, GS_PSM_CT32, 0);
+		  GS_SETREG_FRAME(gs->ScreenBuffer[drawBuffer] / 8192, gs->Width / 64, gs->PSM, 0);
 		const u64 before[][2] = {
 		  {frame | (0xffffffffULL << 32), GS_FRAME_1}, // depth only
 		  {DepthAlways, GS_TEST_1},
 		  {GS_SETREG_ZBUF(gs->ZBuffer / 8192, GS_PSMZ_16S & 15, 0), GS_ZBUF_1},
 		  {Prim(PrimSprite, false, false, false), GS_PRIM},
 		  {0, GS_RGBAQ},
-		  {Position(0.f, 0.f), GS_XYZ2},
-		  {Position(ViewW + 1.f, ViewH + 1.f), GS_XYZ2},
+		  {At(0.f, 0.f), GS_XYZ2},
+		  {At(ViewW + 1.f, ViewH + 1.f), GS_XYZ2},
 		  {frame, GS_FRAME_1},
 		};
 		SetRegisters(before, 8);
@@ -384,8 +413,8 @@ namespace ps2 {
 		if (!out)
 			return;
 		out[0] = color;
-		out[1] = Position(x, y);
-		out[2] = Position(x + w, y + h);
+		out[1] = At(Squeezed(x), y);
+		out[2] = At(Squeezed(x + w), y + h);
 		out[3] = 0;
 	}
 
@@ -396,9 +425,9 @@ namespace ps2 {
 			return;
 		out[0] = color;
 		out[1] = Texel(u, v);
-		out[2] = Position(x, y);
+		out[2] = At(Squeezed(x), y);
 		out[3] = Texel(u + uw, v + vh);
-		out[4] = Position(x + w, y + h);
+		out[4] = At(Squeezed(x + w), y + h);
 		out[5] = 0;
 	}
 
@@ -420,7 +449,7 @@ namespace ps2 {
 		*cursor++ = color;
 		for (int i = 0; i < 4; i++) {
 			*cursor++ = Texel(u + ((i & 1) ? uw : 0.f), v + ((i & 2) ? vh : 0.f));
-			*cursor++ = Position(xy[i * 2], xy[i * 2 + 1]);
+			*cursor++ = At(Squeezed(xy[i * 2]), xy[i * 2 + 1]);
 		}
 		*cursor++ = 0;
 	}
@@ -437,13 +466,13 @@ namespace ps2 {
 		  {GS_SETREG_ZBUF(gs->ZBuffer / 8192, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
 		  {GS_SETREG_TEX0(minimapBase, MinimapSize / 64, GS_PSM_CT16, 7, 7, 0, 1, 0, 0, 0, 0, 0),
 		   GS_TEX0_1},
-		  {Nearest, GS_TEX1_1},
+		  {scaleY == 1.f && squeeze == 1.f ? Nearest : Bilinear, GS_TEX1_1},
 		  {Prim(PrimSprite, true, false, true), GS_PRIM},
 		  {0x80808080U, GS_RGBAQ},
 		  {Texel(0.f, 0.f), GS_UV},
-		  {Position(x, y), GS_XYZ2},
+		  {At(Squeezed(x), y), GS_XYZ2},
 		  {Texel(MinimapSize, MinimapSize), GS_UV},
-		  {Position(x + MinimapSize, y + MinimapSize), GS_XYZ2},
+		  {At(Squeezed(x + MinimapSize), y + MinimapSize), GS_XYZ2},
 		};
 		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
 		state = State::Other;

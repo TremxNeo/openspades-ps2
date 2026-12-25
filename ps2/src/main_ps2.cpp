@@ -170,10 +170,12 @@ namespace {
 int main() {
 	StartIop();
 	const bool progressive = !WantsInterlaced();
+	const ps2::Settings::Video video = progressive ? ps2::Settings::Video::Progressive480
+	                                               : ps2::Settings::Video::Interlaced480;
 
 	try {
 		const ps2::Assets assets(asset_pack, size_asset_pack);
-		std::unique_ptr<ps2::Ps2Gfx> gfx(new ps2::Ps2Gfx(progressive));
+		std::unique_ptr<ps2::Ps2Gfx> gfx(new ps2::Ps2Gfx(video));
 		gfx->Begin();
 		gfx->SetSheet(assets);
 		gfx->Rect(0, 0, ps2::ViewW, ps2::ViewH, ps2::RGBA(0, 0, 0));
@@ -188,34 +190,44 @@ int main() {
 		if (!sound || audio->GetError()[0])
 			game->ShowNotice(audio->GetError());
 
-		const float tick = 1.f / 60.f;
+		game->GetSettings().video = video;
+
 		DetailControl detail;
+		ps2::Settings::Video shownVideo = video;
 		u64 last = GetTimerSystemTime();
-		float pending = tick;
+		float elapsed = 1.f / 60.f;
 		float second = 0.f;
 		int frames = 0;
 
 		for (;;) {
 			const ps2::PadState pad = ReadPad();
 
-			// step the game in fixed 1/60 s slices, however long drawing took
-			for (int i = 0; i < 6 && pending >= tick * 0.5f; i++) {
-				game->Update(tick, pad);
-				pending -= tick;
-			}
-			if (pending > tick)
-				pending = 0.f; // too far behind: drop the backlog
+			// As on the desktop, the game moves on by the time that has really passed,
+			// or turning and walking would look uneven. Only long frames are split.
+			const float time = std::min(elapsed, 0.1f);
+			const int steps = static_cast<int>(time * 30.f) + 1;
+			for (int i = 0; i < steps; i++)
+				game->Update(time / steps, pad);
 
+			const bool newMode = game->GetSettings().video != shownVideo;
+			if (newMode) {
+				shownVideo = game->GetSettings().video;
+				gfx->SetVideo(shownVideo);
+			}
 			gfx->Begin();
+			if (newMode) {
+				gfx->SetSheet(assets);
+				game->RefreshPictures();
+			}
 			game->Render(*gfx, detail.Get());
 			gfx->End();
 
 			const u64 now = GetTimerSystemTime();
-			const float elapsed =
+			elapsed =
 			  static_cast<float>(static_cast<u32>(now - last)) / static_cast<float>(kBUSCLK);
 			last = now;
-			pending += elapsed;
-			detail.Update(elapsed - gfx->GetWaitTime());
+			if (game->IsWorldShown())
+				detail.Update(elapsed - gfx->GetWaitTime());
 
 			frames++;
 			second += elapsed;

@@ -21,8 +21,12 @@ namespace ps2 {
 		/** Tangent of half the field of view. */
 		float tanX = 1.f, tanY = 0.75f;
 
-		/** `zoom` 1 is the desktop game's default field of view (`cg_fov` 68). */
-		static Camera Look(spades::Vector3 eye, spades::Vector3 front, float zoom = 1.f);
+		/**
+		 * `tanY` is the tangent of half the vertical field of view, and `aspect` how
+		 * much wider than high the screen is.
+		 */
+		static Camera Look(spades::Vector3 eye, spades::Vector3 front, float tanY,
+		                   float aspect);
 
 		/** World point to camera space: x = right, y = down, z = forward. */
 		spades::Vector3 ToView(spades::Vector3 p) const;

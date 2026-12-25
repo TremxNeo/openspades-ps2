@@ -146,8 +146,17 @@ namespace ps2 {
 	}
 
 	void Hud::Draw(Gfx &gfx, World &world, Player &player, const State &state) {
+		// a wide picture keeps everything the same distance from its edge
+		const float squeeze = state.wide ? WideSqueeze : 1.f;
+		auto alignLeft = [&] { gfx.SetSqueeze(squeeze, 0.f); };
+		auto alignRight = [&] { gfx.SetSqueeze(squeeze, ViewW); };
+		auto alignCenter = [&] { gfx.SetSqueeze(squeeze, ViewW * 0.5f); };
+
 		if (player.IsAlive()) {
-			DrawHurt(gfx, player);
+			gfx.SetSqueeze(1.f, 0.f);
+			DrawHurtFlash(gfx, player);
+			alignCenter();
+			DrawHurtRing(gfx, player);
 
 			// the weapon's own sights take over while aiming
 			const float sight = player.IsToolWeapon() ? 1.f - state.aimDownState * 1.6f : 1.f;
@@ -156,29 +165,42 @@ namespace ps2 {
 				          (ViewH - SightRect.h) * 0.5f, SightRect.w, SightRect.h,
 				          Tint(1.f, 1.f, 1.f, sight));
 
-			DrawAmmo(gfx, player);
+			alignRight();
+			const char *const message = DrawAmmo(gfx, player);
 			if (player.GetTool() == Player::ToolBlock)
 				DrawPalette(gfx, state.paletteIndex);
-			DrawMinimap(gfx, world, player);
+			if (state.smallMap != Settings::SmallMap::Off)
+				DrawMinimap(gfx, world, player,
+				            state.smallMap == Settings::SmallMap::Near ? 1 : 2);
+			alignCenter();
+			if (message)
+				DrawText(gfx, (ViewW - TextWidth(message)) * 0.5f, ViewH * 2.f / 3.f, message,
+				         White);
 		} else {
+			gfx.SetSqueeze(1.f, 0.f);
 			gfx.Rect(0, 0, ViewW, ViewH, RGBA(80, 0, 0, 48));
+			alignCenter();
 			const char *text = "You died. Back in a moment.";
 			DrawText(gfx, (ViewW - TextWidth(text)) * 0.5f, ViewH * 0.4f, text, White);
 		}
 
+		alignLeft();
 		const int health = player.GetHealth();
 		DrawNumber(gfx, MarginX, Bottom - DigitHeight, health, false,
 		           health == 0    ? Tint(1.f, .3f, .3f)
 		           : health <= 50 ? Tint(1.f, 1.f, .3f)
 		                          : White);
 
-		DrawAlert(gfx);
-
 		char text[32];
-		std::snprintf(text, sizeof(text), "%d FPS", state.framesPerSecond);
-		DrawText(gfx, MarginX, MarginY, text, Tint(1.f, 1.f, 1.f, .8f));
+		if (state.showSpeed) {
+			std::snprintf(text, sizeof(text), "%d FPS", state.framesPerSecond);
+			DrawText(gfx, MarginX, MarginY, text, Tint(1.f, 1.f, 1.f, .8f));
+		}
 		if (time < 10.f && !state.showHelp)
-			DrawText(gfx, MarginX, MarginY + LineHeight, "Select: controls", White);
+			DrawText(gfx, MarginX, MarginY + LineHeight, "Select: controls   Start: settings", White);
+
+		alignCenter();
+		DrawAlert(gfx);
 		if (!state.padConnected) {
 			const char *message = "Plug a controller into port 1";
 			DrawText(gfx, (ViewW - TextWidth(message)) * 0.5f, ViewH * 0.3f, message,
@@ -188,14 +210,16 @@ namespace ps2 {
 			DrawHelp(gfx, state);
 	}
 
-	void Hud::DrawHurt(Gfx &gfx, Player &player) {
+	void Hud::DrawHurtFlash(Gfx &gfx, Player &player) {
 		const float flash = (time - hurtTime) / .35f;
 		if (flash >= 0.f && flash < 1.f) {
 			const float strength =
 			  std::min((1.f - flash) * (.3f + (1.f - player.GetHealth() / 100.f) * .7f), .9f);
 			gfx.Rect(0, 0, ViewW, ViewH, RGBA(200, 0, 0, static_cast<uint32_t>(strength * 100.f)));
 		}
+	}
 
+	void Hud::DrawHurtRing(Gfx &gfx, Player &player) {
 		const Vector3 front = player.GetFront2D();
 		for (const HurtItem &item : hurtItems) {
 			const float fade = std::min(item.fade * 2.f, 1.f);
@@ -216,7 +240,7 @@ namespace ps2 {
 		}
 	}
 
-	void Hud::DrawAmmo(Gfx &gfx, Player &player) {
+	const char *Hud::DrawAmmo(Gfx &gfx, Player &player) {
 		float iconHeight = 0.f;
 		int stock = 0, warnLevel = 0;
 		const char *message = nullptr;
@@ -272,8 +296,7 @@ namespace ps2 {
 		           stock == 0           ? Tint(1.f, .3f, .3f)
 		           : stock <= warnLevel ? Tint(1.f, 1.f, .3f)
 		                                : White);
-		if (message)
-			DrawText(gfx, (ViewW - TextWidth(message)) * 0.5f, ViewH * 2.f / 3.f, message, White);
+		return message;
 	}
 
 	void Hud::DrawPalette(Gfx &gfx, int selected) {
@@ -294,30 +317,34 @@ namespace ps2 {
 			cell(selected, 16.f);
 	}
 
-	void Hud::DrawMinimap(Gfx &gfx, World &world, Player &player) {
+	void Hud::DrawMinimap(Gfx &gfx, World &world, Player &player, int step) {
 		const float left = Right - MinimapSize, top = MarginY;
 		const Vector3 position = player.GetPosition();
-		const int half = MinimapSize / 2;
-		const int x0 =
-		  std::max(0, std::min(static_cast<int>(floorf(position.x)) - half, 512 - MinimapSize));
-		const int y0 =
-		  std::max(0, std::min(static_cast<int>(floorf(position.y)) - half, 512 - MinimapSize));
+		const int size = MinimapSize * step;
+		// whole steps only, or the picture would flicker while it moves
+		auto start = [&](float p) {
+			const int first = static_cast<int>(floorf(p)) - size / 2;
+			return std::max(0, std::min(first, 512 - size)) / step * step;
+		};
+		const int x0 = start(position.x), y0 = start(position.y);
 
 		// moving shows at once; dug or built blocks a moment later
-		const bool changed = x0 != minimapX || y0 != minimapY || minimapAge > 0.5f;
+		const bool changed =
+		  x0 != minimapX || y0 != minimapY || step != minimapStep || minimapAge > 0.5f;
 		if (changed) {
 			minimapX = x0;
 			minimapY = y0;
+			minimapStep = step;
 			minimapAge = 0.f;
 			const uint32_t *const cells = surface.Cells();
-			for (int y = 0; y < MinimapSize; y++) {
-				const uint32_t *const row = cells + SurfaceMap::IndexY(y0 + y);
-				const bool lineY = ((y0 + y) & 63) == 0;
-				uint16_t *out = minimap + y * MinimapSize;
-				for (int x = x0; x < x0 + MinimapSize; x++) {
+			uint16_t *out = minimap;
+			for (int y = y0; y < y0 + size; y += step) {
+				const uint32_t *const row = cells + SurfaceMap::IndexY(y);
+				const bool lineY = (y & 63) == 0;
+				for (int x = x0; x < x0 + size; x += step) {
 					uint32_t c = row[SurfaceMap::IndexX(x)];
 					// the grid that map squares are named after
-					if ((lineY && (x & 2)) || ((x & 63) == 0 && (y & 2)))
+					if ((lineY && (x & (2 * step))) || ((x & 63) == 0 && (y & (2 * step))))
 						c = (c >> 2) & 0x3f3f3f;
 					*out++ = static_cast<uint16_t>(((c >> 3) & 0x1f) | ((c >> 6) & 0x3e0) |
 					                               ((c >> 9) & 0x7c00) | 0x8000);
@@ -326,10 +353,17 @@ namespace ps2 {
 		}
 		gfx.Rect(left - 1.f, top - 1.f, MinimapSize + 2.f, MinimapSize + 2.f, RGBA(0, 0, 0, 96));
 		gfx.Minimap(minimap, changed, left, top);
+		const float scale = 1.f / step;
+		DrawMapPlayers(gfx, world, player, x0, y0, left, top, scale, scale, MinimapSize,
+		               MinimapSize);
+	}
 
+	void DrawMapPlayers(Gfx &gfx, World &world, Player &player, float x0, float y0, float left,
+	                    float top, float scaleX, float scaleY, float width, float height) {
 		auto icon = [&](Player &p, const SheetRect &r, float cx, float cy, uint32_t color) {
-			const float mx = p.GetPosition().x - x0, my = p.GetPosition().y - y0;
-			if (mx < 0.f || my < 0.f || mx > MinimapSize || my > MinimapSize)
+			const float mx = (p.GetPosition().x - x0) * scaleX,
+			            my = (p.GetPosition().y - y0) * scaleY;
+			if (mx < 0.f || my < 0.f || mx > width || my > height)
 				return;
 			const Vector3 front = p.GetFront2D();
 			// turn "up" towards where the player looks
@@ -382,22 +416,24 @@ namespace ps2 {
 
 	void Hud::DrawHelp(Gfx &gfx, const State &state) {
 		static const char *const lines[][2] = {
-		  {"Left stick", "Move"},
+		  {"Left stick", "Move (push lightly to walk quietly)"},
 		  {"Right stick", "Look"},
+		  {"R2", "Shoot, dig, throw"},
+		  {"L2", "Place a block, aim, dig down"},
+		  {"L1 / R1", "Previous / next item"},
 		  {"Cross", "Jump"},
 		  {"Circle", "Crouch"},
-		  {"L3 / R3", "Sprint / sneak"},
-		  {"R1", "Shoot, dig, build, throw"},
-		  {"L1", "Aim, dig down, build a line"},
-		  {"L2 / R2", "Previous / next tool"},
-		  {"Triangle", "Spade / block"},
+		  {"L3", "Sprint"},
 		  {"Square", "Reload, or copy a block's colour"},
-		  {"D-pad", "Block colour, or another gun"},
-		  {"Start", "Respawn with full supplies"},
+		  {"Triangle", "Spade / block"},
+		  {"D-pad up", "Map"},
+		  {"D-pad", "Another gun, or block colour"},
+		  {"R2 + block", "Hold and move to build a line"},
+		  {"Start", "Settings"},
 		  {"Select", "Close this list"},
 		};
 		constexpr int count = sizeof(lines) / sizeof(lines[0]);
-		const float w = 372.f, h = (count + 1) * LineHeight + 28.f;
+		const float w = 410.f, h = (count + 1) * LineHeight + 28.f;
 		const float x = (ViewW - w) * 0.5f, y = (ViewH - h) * 0.5f;
 		gfx.Rect(x, y, w, h, RGBA(0, 0, 0, 90));
 		for (int i = 0; i < count; i++) {
