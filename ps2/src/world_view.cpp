@@ -9,8 +9,6 @@
 
 namespace ps2 {
 	namespace {
-		/** The GS gets up to this many lines for the 448 of the layout. */
-		constexpr float MostLines = 720.f / ViewH;
 		constexpr float NearClip = 0.02f;
 		/** How far a face can go down from the block where it starts. */
 		constexpr int LargestUp = FaceSize::MostUp - 1;

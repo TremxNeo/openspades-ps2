@@ -262,7 +262,7 @@ namespace ps2 {
 					                          axes[1] * at[low][1] + axes[2] * at[high][2];
 					const float x = v.x * scaleX, y = v.y * scaleY;
 					wrongModels += v.z < place.depth || std::fabs(x) > GuardBand * v.z * 1.02f ||
-					               std::fabs(y) > GuardBand * v.z * 1.02f;
+					               std::fabs(y) * MostLines > GuardBand * v.z * 1.02f;
 					corners[k] = {Width * 0.5f + x / v.z, Height * 0.5f + y / v.z, place.depth / v.z,
 					              shown};
 				}

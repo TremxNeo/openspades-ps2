@@ -283,7 +283,7 @@ namespace ps2 {
 		    beside[1] - reach(0.f, side[1], -cam.tanY) > middle.z * cam.tanY)
 			return;
 		const float edgeX = cam.tanX * (GuardBand / (ViewW * 0.5f)),
-		            edgeY = cam.tanY * (GuardBand / (ViewH * 0.5f));
+		            edgeY = cam.tanY * (GuardBand / MostLines / (ViewH * 0.5f));
 		// more than the largest depth does not fit into the GS's numbers either
 		const bool simple = closest > std::max(+NearClip, depthScale) &&
 		                    beside[0] + reach(1.f, 0.f, 0.f) < closest * edgeX &&
@@ -385,7 +385,7 @@ namespace ps2 {
 		const bool flat = batch.axis == 2;
 		const float closest = std::max(+NearClip, depthScale) * 1.02f;
 		const float edgeX = cam.tanX * (GuardBand / (ViewW * 0.5f)),
-		            edgeY = cam.tanY * (GuardBand / (ViewH * 0.5f));
+		            edgeY = cam.tanY * (GuardBand / MostLines / (ViewH * 0.5f));
 		for (const ModelFace *const first = face, *const end = face + count; face != end; face++) {
 			if (face != first && end - face < 4 && !std::memcmp(face, face - 1, sizeof(*face)))
 				continue; // only there for DMA

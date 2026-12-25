@@ -195,10 +195,16 @@ namespace ps2 {
 	};
 
 	/**
-	 * True if VU1 leaves a face with this corner to the CPU: a corner in camera space,
-	 * times the scale of the picture. The GS can only address 4096 pixels.
+	 * How far beside the middle of the picture something may reach, in pixels. The GS can
+	 * only address 4096, and a corner beyond that shows up on the opposite side.
 	 */
 	constexpr float GuardBand = 1680.f;
+	/** The GS gets up to this many lines for each of the `ViewH` of the layout, in 720p. */
+	constexpr float MostLines = 720.f / ViewH;
+	/**
+	 * True if VU1 leaves a face with this corner to the CPU: a corner in camera space,
+	 * times the scale of the picture.
+	 */
 	inline bool NeedsClipping(float x, float y, float ahead, float margin = 1.f) {
 		const float limit = ahead * GuardBand / margin;
 		return ahead < 0.5f * margin || x > limit || x < -limit || y > limit || y < -limit;
