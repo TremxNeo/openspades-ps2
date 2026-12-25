@@ -39,7 +39,7 @@ namespace ps2 {
 		const uint32_t *const pixels = picture.get();
 
 		const uint32_t white = RGBA(128, 128, 128), grey = RGBA(80, 80, 80);
-		gfx.Rect(0, 0, ViewW, ViewH, RGBA(12, 14, 18));
+		gfx.Rect(0, 0, ViewW + 1, ViewH + 1, RGBA(12, 14, 18));
 		const float squeeze = settings.IsWide() ? WideSqueeze : 1.f, center = ViewW * 0.5f;
 		gfx.SetSqueeze(squeeze, center);
 

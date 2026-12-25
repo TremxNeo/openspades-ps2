@@ -87,8 +87,11 @@ namespace ps2 {
 			return PositionX(x) | (PositionY(y) << 16) | (static_cast<u64>(z) << 32);
 		}
 		inline u64 Texel(float u, float v) {
-			return static_cast<u32>(static_cast<int>(u * 16.f)) |
-			       (static_cast<u64>(static_cast<u32>(static_cast<int>(v * 16.f))) << 16);
+			// 14 bits each, so 1024 is just too much
+			const auto fixed = [](float f) {
+				return static_cast<u32>(std::min(static_cast<int>(f * 16.f), 0x3fff));
+			};
+			return fixed(u) | (fixed(v) << 16);
 		}
 		inline u32 FloatBits(float v) {
 			u32 bits;
@@ -586,6 +589,9 @@ namespace ps2 {
 				Tag(DmaCall, 0, modelList, VifNop, VifNop);
 				OpenDma();
 			}
+			const u64 straight[][2] = {
+			  {GS_SETREG_XYOFFSET(2048 * 16, 2048 * 16), GS_XYOFFSET_1}};
+			SetRegisters(straight, 1);
 			if (sample)
 				Stretch(frame, extra, 0.5f, 0.5f, 0x80 / (sample + 1));
 		}
