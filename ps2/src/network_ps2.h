@@ -10,6 +10,7 @@ namespace ps2 {
 		~Ps2Network() override {}
 
 		void Start(bool automatic) override;
+		void Retry() override;
 		State GetState() const override { return state; }
 		std::string GetDetails() const override;
 		void Get(const std::string &host, const std::string &path) override;
@@ -20,9 +21,13 @@ namespace ps2 {
 
 	private:
 		volatile State state = State::Off;
-		/** Written before `state` becomes `Ready`. */
+		/** Written before `state` becomes `Ready` or `NoAdapter`. */
 		char details[96] = "";
 		bool automatic = false;
+		int thread = -1;
+		/** How far `StartAdapter` has come. It goes on from there if it runs again. */
+		int modulesLoaded = 0;
+		bool managerReady = false;
 
 		// The job of the thread. The game writes these before it changes `requested`,
 		// and reads the result once `finished` has the same number.

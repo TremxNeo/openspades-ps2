@@ -28,8 +28,13 @@ namespace ps2 {
 
 		/** Turns the adapter on. `automatic` ignores the settings on the memory card. */
 		virtual void Start(bool automatic) = 0;
+		/** Looks for the adapter again if there was none. */
+		virtual void Retry() = 0;
 		virtual State GetState() const = 0;
-		/** Where the settings came from and the address, for people. */
+		/**
+		 * For people: where the settings came from and the address, or what happened if
+		 * the adapter did not start.
+		 */
 		virtual std::string GetDetails() const = 0;
 
 		/** Fetches `http://host/path`. There can only be one job at a time. */

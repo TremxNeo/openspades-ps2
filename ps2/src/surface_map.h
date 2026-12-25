@@ -60,8 +60,6 @@ namespace ps2 {
 		uint32_t At(int x, int y) const { return cells[IndexX(x) + IndexY(y)]; }
 		/** No block anywhere on the map is above this z. */
 		int HighestZ() const { return highestZ; }
-		/** Average colour of the map's water, for the sea around it. */
-		uint32_t WaterColor() const { return waterColor; }
 
 		/** What a block's health does to its colour: damaged blocks are darker. */
 		static inline uint32_t ShownColor(uint32_t color) {
@@ -91,7 +89,6 @@ namespace ps2 {
 
 		spades::client::GameMap &map;
 		int highestZ;
-		uint32_t waterColor;
 		bool sunlight = false;
 		std::function<void(int, int)> listener;
 

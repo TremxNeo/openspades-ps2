@@ -183,6 +183,45 @@ namespace ps2 {
 		return std::to_string(servers.size()) + " servers, " + std::to_string(players) + " players";
 	}
 
+	void ServerList::DrawHelp(Gfx &gfx) const {
+		std::vector<std::string> lines;
+		switch (network.GetState()) {
+			case Network::State::NoAdapter:
+				lines = {"On a PlayStation 2, the game needs the network port of a slim",
+				         "model, or the network adapter of an older one.",
+				         "",
+				         "In an emulator, switch on its PS2 network adapter. In ARMSX2, tap",
+				         "the pause button, then Features, Network Play, and set PS2 network",
+				         "mode to \"Online (Sockets)\". Then press Triangle here. If that is",
+				         "not enough, close the game and start it again.",
+				         "",
+				         "Playing offline works without a network."};
+				if (!network.GetDetails().empty())
+					lines.push_back("(" + network.GetDetails() + ")");
+				break;
+			case Network::State::NoCable:
+				lines = {"Connect the network port to a router, or to a PC that",
+				         "shares its internet connection."};
+				break;
+			case Network::State::NoAddress:
+				lines = {"This takes a few seconds. If it does not go on, the router does not",
+				         "give out addresses (DHCP). uLaunchELF's network settings on",
+				         "a memory card work without that."};
+				break;
+			case Network::State::Ready:
+				if (state == State::Failed)
+					lines = {"It comes from services.buildandshoot.com. Triangle tries again.",
+					         "Square is for typing the address of a server instead."};
+				break;
+			default: break;
+		}
+		float y = Top + Height * 0.5f - lines.size() * RowHeight * 0.5f;
+		for (const std::string &line : lines) {
+			DrawTextCentered(gfx, ViewW * 0.5f, y, line.c_str(), White);
+			y += RowHeight;
+		}
+	}
+
 	void ServerList::Draw(Gfx &gfx, bool wide) const {
 		gfx.SetSqueeze(wide ? WideSqueeze : 1.f, ViewW * 0.5f);
 		gfx.Rect(Left, Top, Width, Height, Panel);
@@ -201,6 +240,8 @@ namespace ps2 {
 		DrawTextRight(gfx, PingRight, y0, "Ping", columns[3]);
 
 		const int count = static_cast<int>(servers.size());
+		if (count == 0)
+			DrawHelp(gfx);
 		for (int i = first; i < count && i < first + Rows; i++) {
 			const ServerEntry &s = servers[i];
 			const float y = ListTop + (i - first) * RowHeight;

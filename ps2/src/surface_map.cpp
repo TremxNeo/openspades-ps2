@@ -16,7 +16,7 @@ namespace ps2 {
 	} // namespace
 
 	SurfaceMap::SurfaceMap(GameMap &map, spades::IntVector3 fogColor)
-	    : map(map), highestZ(63), waterColor(0x00a5642dU) {
+	    : map(map), highestZ(63) {
 		std::memset(sunEnd, 64, sizeof(sunEnd));
 
 		const Lighting lighting(fogColor);
@@ -39,16 +39,6 @@ namespace ps2 {
 		for (int x = 0; x < map.Width(); x++)
 			for (int y = 0; y < map.Height(); y++)
 				ReadColumn(x, y);
-
-		uint32_t sum[3] = {0, 0, 0}, count = 0;
-		for (uint32_t cell : cells)
-			if (Top(cell) == 63) {
-				for (int i = 0; i < 3; i++)
-					sum[i] += (cell >> (i * 8)) & 0xff;
-				count++;
-			}
-		if (count)
-			waterColor = (sum[0] / count) | ((sum[1] / count) << 8) | ((sum[2] / count) << 16);
 
 		map.AddListener(this);
 	}

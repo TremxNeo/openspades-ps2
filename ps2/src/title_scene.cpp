@@ -49,14 +49,18 @@ namespace ps2 {
 	void DrawLogo(Gfx &gfx, const Assets &assets, float centerX, float top, float width,
 	              bool wide) {
 		constexpr int Lines = 64;
+		// Where the letters are, with an empty pixel around them. The rest stays out, as
+		// it is not the same on all sides, and what is filtered at the edge of a
+		// picture is mixed with whatever comes after it in the video memory.
+		constexpr float X0 = 2.f, X1 = 202.f, Y0 = 10.f, Y1 = 41.f;
 		const float half = width * 0.5f * (wide ? WideSqueeze : 1.f),
-		            height = width * Lines / PictureWidth;
+		            height = width * (Y1 - Y0) / (X1 - X0);
 		static const int corners[6][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 0}, {1, 1}, {0, 1}};
 		PictureVertex vertices[6];
 		for (int i = 0; i < 6; i++) {
 			const int right = corners[i][0], low = corners[i][1];
 			vertices[i] = {centerX + (right ? half : -half), top + low * height,
-			               static_cast<float>(right * PictureWidth), static_cast<float>(low * Lines)};
+			               right ? X1 : X0, low ? Y1 : Y0};
 		}
 		gfx.Picture(reinterpret_cast<const uint32_t *>(assets.GetLogo().data), Lines, vertices, 6);
 	}

@@ -68,11 +68,10 @@ namespace ps2 {
 
 			// Is it beside the picture? First by its whole height, because then nothing
 			// has to be known about it.
-			const bool outside = ((cx | cy) & ~(BlockMesh::PerSide - 1)) != 0;
-			const BlockMesh::Chunk *chunk = &mesh.GetSea();
+			const BlockMesh::Chunk *chunk = nullptr;
 			float top = 1.e+9f, bottom = -1.e+9f;
 			bool near = false, visible = false;
-			for (int turn = outside; turn < 2; turn++) {
+			for (int turn = 0; turn < 2; turn++) {
 				const float z0 = (turn ? chunk->top : 0) - cam.z, z1 = 64.f - cam.z;
 				unsigned beside = 0xff;
 				near = false;

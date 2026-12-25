@@ -37,7 +37,6 @@ namespace ps2 {
 		surface.SetListener(nullptr);
 		for (Chunk &chunk : chunks)
 			std::free(chunk.faces);
-		std::free(sea.faces);
 		for (const Retired &r : retired)
 			std::free(r.faces);
 	}
@@ -54,20 +53,6 @@ namespace ps2 {
 	void BlockMesh::Clear() {
 		for (Chunk &chunk : chunks)
 			Retire(chunk);
-		Retire(sea);
-
-		const uint32_t water = surface.WaterColor();
-		for (auto &list : lists)
-			list.clear();
-		const uint32_t color = air->Light(water, Atmosphere::Top);
-		for (int y = 0; y < Size; y++)
-			for (int x = 0; x < Size; x++)
-				lists[static_cast<int>(BlockSide::Water)].push_back(
-				  {static_cast<uint8_t>(x), static_cast<uint8_t>(y), 63, WaveOf(x, y),
-				   static_cast<uint8_t>(color), static_cast<uint8_t>(color >> 8),
-				   static_cast<uint8_t>(color >> 16), static_cast<uint8_t>(color >> 24)});
-		sea.top = 63;
-		Store(sea);
 	}
 
 	void BlockMesh::Make(int cx, int cy) {
@@ -140,7 +125,9 @@ namespace ps2 {
 			furthest = -1;
 			distance = 0;
 			for (int i = 0; i < PerSide * PerSide; i++) {
-				const int dx = i % PerSide - ex, dy = i / PerSide - ey;
+				// the shorter way around
+				const int dx = ((i % PerSide - ex + PerSide / 2) & (PerSide - 1)) - PerSide / 2,
+				          dy = ((i / PerSide - ey + PerSide / 2) & (PerSide - 1)) - PerSide / 2;
 				if (chunks[i].faces && dx * dx + dy * dy > distance) {
 					distance = dx * dx + dy * dy;
 					furthest = i;
@@ -155,9 +142,7 @@ namespace ps2 {
 			const int away = o.x * o.x + o.y * o.y;
 			if (away > reach * reach || (!toMake && !toUpdate))
 				break;
-			const int cx = ex + o.x, cy = ey + o.y;
-			if (cx < 0 || cy < 0 || cx >= PerSide || cy >= PerSide)
-				continue;
+			const int cx = (ex + o.x) & (PerSide - 1), cy = (ey + o.y) & (PerSide - 1);
 			const Chunk &chunk = chunks[cy * PerSide + cx];
 			int &budget = chunk.faces ? toUpdate : toMake;
 			if (!budget || (chunk.faces ? !chunk.outdated : full && away >= distance))

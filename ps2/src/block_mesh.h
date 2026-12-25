@@ -46,17 +46,18 @@ namespace ps2 {
 		}
 
 		/**
-		 * Chunk coordinates are 0 to `PerSide` - 1. If the memory is full, chunks
-		 * that have not been made yet are empty.
+		 * Chunk coordinates can be anything, because the map repeats itself beyond its
+		 * edges, as on the desktop. If the memory is full, chunks that have not been
+		 * made yet are empty.
 		 */
 		const Chunk &Get(int cx, int cy) {
+			cx &= PerSide - 1;
+			cy &= PerSide - 1;
 			Chunk &chunk = chunks[cy * PerSide + cx];
 			if (!chunk.faces && totalBytes < mostBytes)
 				Make(cx, cy);
 			return chunk;
 		}
-		/** A piece of the sea around the map. */
-		const Chunk &GetSea() const { return sea; }
 
 		/**
 		 * Has to come once per frame, first. Makes a few chunks around the eye that are
@@ -85,7 +86,6 @@ namespace ps2 {
 		SurfaceMap &surface;
 		const Atmosphere *air = nullptr;
 		Chunk chunks[PerSide * PerSide];
-		Chunk sea;
 		std::vector<Offset> offsets;
 		/** The GS may still be reading these. */
 		std::vector<Retired> retired;
@@ -98,16 +98,12 @@ namespace ps2 {
 		void Make(int cx, int cy);
 		void Store(Chunk &chunk);
 		void Retire(Chunk &chunk);
-		/** The solid blocks of a column. Beyond the map there is only water. */
-		uint64_t SolidAt(int x, int y) const {
-			return ((x | y) & ~511) ? 1ULL << 63 : map.GetSolidMapWrapped(x, y);
-		}
 	};
 
 	template <class Fn>
 	void BlockMesh::ForEachFace(int x, int y, uint64_t mask, Fn fn) const {
-		if ((x | y) & ~511)
-			return;
+		x &= 511;
+		y &= 511;
 		const uint32_t cell = surface.At(x, y);
 		const int top = SurfaceMap::Top(cell);
 		const uint64_t solid = map.GetSolidMapWrapped(x, y), wanted = solid & mask;
@@ -139,7 +135,7 @@ namespace ps2 {
 		              {BlockSide::North, 0, -1},
 		              {BlockSide::South, 0, 1}};
 		for (const auto &s : sides) {
-			const uint64_t neighbour = SolidAt(x + s.x, y + s.y);
+			const uint64_t neighbour = map.GetSolidMapWrapped(x + s.x, y + s.y);
 			// the sun shines from the north
 			const bool facesSun = s.side == BlockSide::North;
 			for (faces = wanted & ~neighbour; faces; faces &= faces - 1) {

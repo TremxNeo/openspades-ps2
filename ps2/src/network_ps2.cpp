@@ -29,12 +29,14 @@ namespace ps2 {
 		constexpr int ThreadPriority = 0x38;
 		unsigned char stack[0x4000] __attribute__((aligned(16)));
 
-		/** False if the module does not stay, which is how drivers say "not there". */
-		bool Load(unsigned char *module, unsigned int size) {
-			int result = 0;
-			const int id = SifExecModuleBuffer(module, size, 0, nullptr, &result);
-			return id >= 0 && (result & 3) != 1;
-		}
+		const struct Module {
+			const char *name;
+			unsigned char *data;
+			const unsigned int *size;
+		} Modules[] = {{"ps2dev9", ps2dev9_irx, &size_ps2dev9_irx},
+		               {"netman", netman_irx, &size_netman_irx},
+		               {"smap", smap_irx, &size_smap_irx}};
+		constexpr int NumModules = 3;
 
 		ip4_addr Address(const unsigned char (&n)[4]) {
 			ip4_addr a;
@@ -54,18 +56,30 @@ namespace ps2 {
 		if (state != State::Off)
 			return;
 		this->automatic = automatic;
-		result = static_cast<char *>(std::malloc(MaxResult));
+		if (!result)
+			result = static_cast<char *>(std::malloc(MaxResult));
 		ee_thread_t info = {};
 		info.func = reinterpret_cast<void *>(&ThreadMain);
 		info.stack = stack;
 		info.stack_size = sizeof(stack);
 		info.gp_reg = &_gp;
 		info.initial_priority = ThreadPriority;
-		const int thread = result ? CreateThread(&info) : -1;
+		thread = result ? CreateThread(&info) : -1;
 		if (thread < 0) {
 			state = State::NoAdapter;
 			return;
 		}
+		state = State::Starting;
+		StartThread(thread, this);
+	}
+
+	void Ps2Network::Retry() {
+		if (state != State::NoAdapter || thread < 0)
+			return;
+		// it has ended itself, or is just about to
+		ee_thread_status_t status;
+		if (ReferThreadStatus(thread, &status) != THS_DORMANT)
+			return;
 		state = State::Starting;
 		StartThread(thread, this);
 	}
@@ -86,11 +100,24 @@ namespace ps2 {
 	}
 
 	bool Ps2Network::StartAdapter() {
-		if (!Load(ps2dev9_irx, size_ps2dev9_irx) || !Load(netman_irx, size_netman_irx) ||
-		    !Load(smap_irx, size_smap_irx))
-			return false;
-		if (NetManInit() != 0)
-			return false;
+		for (; modulesLoaded < NumModules; modulesLoaded++) {
+			const Module &m = Modules[modulesLoaded];
+			int answer = 0;
+			const int id = SifExecModuleBuffer(m.data, *m.size, 0, nullptr, &answer);
+			// a driver that does not want to stay says "not there"
+			if (id < 0 || (answer & 3) == 1) {
+				std::snprintf(details, sizeof(details), "%s: %d, %d", m.name, id, answer);
+				return false;
+			}
+		}
+		if (!managerReady) {
+			const int error = NetManInit();
+			if (error) {
+				std::snprintf(details, sizeof(details), "NetManInit: %d", error);
+				return false;
+			}
+			managerReady = true;
+		}
 
 		unsigned char numbers[3][4] = {{169, 254, 0, 1}, {255, 255, 0, 0}, {0, 0, 0, 0}};
 		bool fixed = false;
@@ -112,16 +139,15 @@ namespace ps2 {
 		ps2ipInit(&ip, &mask, &gateway);
 
 		t_ip_info info;
-		if (ps2ip_getconfig(const_cast<char *>("sm0"), &info) < 0)
+		if (ps2ip_getconfig(const_cast<char *>("sm0"), &info) < 0) {
+			std::snprintf(details, sizeof(details), "no interface");
 			return false;
+		}
 		if (fixed) {
 			// uLaunchELF has no setting for this. A router or a PC that shares its
 			// connection usually answers itself.
 			ip_addr_t server = gateway;
 			dns_setserver(0, &server);
-			const unsigned char open[4] = {1, 1, 1, 1};
-			server = Address(open);
-			dns_setserver(1, &server);
 		} else {
 			info.dhcp_enabled = 1;
 			ps2ip_setconfig(&info);
@@ -147,6 +173,15 @@ namespace ps2 {
 			return false;
 		}
 		if (state != State::Ready) {
+			// public name servers for what the network has not named, or as a second try
+			static const unsigned char open[2][4] = {{1, 1, 1, 1}, {8, 8, 8, 8}};
+			for (int i = 0; i < 2; i++) {
+				if (!ip_addr_isany(dns_getserver(i)))
+					continue;
+				ip_addr_t server = Address(open[i]);
+				dns_setserver(i, &server);
+			}
+
 			const u8 *const a = reinterpret_cast<const u8 *>(&info.ipaddr);
 			char *const end = std::strstr(details, ", ");
 			const int at = end ? end - details : std::strlen(details);
@@ -180,7 +215,7 @@ namespace ps2 {
 	}
 
 	std::string Ps2Network::GetDetails() const {
-		return state == State::Ready ? details : std::string();
+		return state == State::Ready || state == State::NoAdapter ? details : std::string();
 	}
 
 	void Ps2Network::Queue(const std::string &h, const std::string &p) {

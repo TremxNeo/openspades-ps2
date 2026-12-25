@@ -14,11 +14,18 @@ ELF, so no other files are needed.
 The picture is **480p** at first, which needs a component cable. **Hold TRIANGLE
 while the game starts** for interlaced output instead, whatever is saved.
 
-In an emulator based on PCSX2, start the ELF directly. For online play, switch
-on its network adapter (called "DEV9 Ethernet"; with the API "Sockets" it uses the
-connection of the phone or PC) and leave its DHCP server on. A few things that are
-quick on the console are slow there and the other way round, so the frame rate of
-an emulator says little about the console's.
+In an emulator based on PCSX2, start the ELF directly. Its frame rate says little
+about the console's, because a few things that are quick on the console are slow
+there and the other way round.
+
+For online play, switch on the emulator's PS2 network adapter, which is off at
+first ("DEV9 Ethernet", with the API "Sockets"). In ARMSX2 on Android:
+
+- 3.0.6: start the game, tap the pause button, then Features, Network Play. Set
+  "PS2 network mode" to "Online (Sockets)", tap Apply and confirm.
+- 3.0.5 and before: Settings, Network, "Enable DEV9 Ethernet".
+
+Then press Triangle on the Servers page, or start the game again.
 
 ## Play online
 
@@ -29,7 +36,8 @@ time. Offline play never needs it.
 - **Address**: if uLaunchELF's network settings are on a memory card
   (`SYS-CONF/IPCONFIG.DAT`), the game takes its address from there, and asks the
   gateway for names. Otherwise the router chooses (DHCP). "Network" on the page
-  "Online" of the settings switches to automatic for everything.
+  "Online" of the settings switches to automatic for everything. If the network
+  names no name server, the game asks 1.1.1.1 and 8.8.8.8.
 - **Servers** shows the list that the desktop version shows. Select sorts by
   players, ping or name, Triangle gets it again, and Square is for typing an
   address, such as `aos://1234567890:32887`, `10.0.0.2` or a name with a port. L1

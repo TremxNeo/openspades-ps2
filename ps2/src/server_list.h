@@ -26,6 +26,7 @@ namespace ps2 {
 		/** Gets the list again. */
 		void Refresh() {
 			network.Cancel();
+			network.Retry();
 			state = State::Waiting;
 		}
 		/** Finds a server that was typed in, and joins it. */
@@ -59,6 +60,7 @@ namespace ps2 {
 		ServerEntry chosen;
 
 		void Sort();
+		void DrawHelp(Gfx &gfx) const;
 		void KeepInView();
 		std::string DescribeState() const;
 	};

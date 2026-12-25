@@ -201,7 +201,7 @@ namespace ps2 {
 		if (!loading.empty()) {
 			gfx.SetSqueeze(1.f, 0.f);
 			gfx.Rect(0, 0, ViewW + 1, ViewH + 1, RGBA(0, 0, 0));
-			DrawLogo(gfx, assets, center, 130.f, 320.f, settings.IsWide());
+			DrawLogo(gfx, assets, center, 142.f, 250.f, settings.IsWide());
 			gfx.SetSqueeze(settings.IsWide() ? WideSqueeze : 1.f, center);
 			DrawTextCentered(gfx, center, 236.f, loading.c_str(), Grey);
 			return;
@@ -229,7 +229,7 @@ namespace ps2 {
 		static const char *const names[NumItems] = {"Servers", "Play offline", "Settings",
 		                                            "Credits"};
 		const float center = ViewW * 0.5f;
-		DrawLogo(gfx, assets, center, 64.f, 420.f, settings.IsWide());
+		DrawLogo(gfx, assets, center, 80.f, 330.f, settings.IsWide());
 		gfx.SetSqueeze(settings.IsWide() ? WideSqueeze : 1.f, center);
 		constexpr float W = 220.f, RowHeight = 30.f;
 		float y = 222.f;
