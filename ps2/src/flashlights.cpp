@@ -200,13 +200,34 @@ namespace ps2 {
 				triangles.push_back(projected[i]);
 			}
 		};
+		/** Twice the area on the screen, or less than 0 if one sees it from behind. */
+		auto area = [&](int a, int b, int c) {
+			const Corner *polygon[] = {&corners[a], &corners[b], &corners[c]};
+			float sum = 0.f;
+			for (int i = 0; i < 3; i++) {
+				const Corner &p = *polygon[i], &q = *polygon[(i + 1) % 3];
+				sum += (q.right * p.down - p.right * q.down) / (p.ahead * q.ahead);
+			}
+			return sum * scaleX * scaleY;
+		};
 		for (int i = 0; i < NumRays; i++) {
 			const int next = (i + 1) % NumRays;
 			add(0, 1 + i, 1 + next);
 			for (int ring = 1; ring < NumRings; ring++) {
 				const int inside = 1 + (ring - 1) * NumRays, outside = inside + NumRays;
-				add(inside + i, outside + i, inside + next);
-				add(inside + next, outside + i, outside + next);
+				const int a = inside + i, b = outside + i, c = outside + next, d = inside + next;
+				// Both ways to cut this into two are good, unless one makes a fold, where the light
+				// would lie on itself.
+				const bool ahead = std::min(std::min(corners[a].ahead, corners[b].ahead),
+				                            std::min(corners[c].ahead, corners[d].ahead)) > 0.1f;
+				const float usual = ahead ? std::min(area(a, b, d), area(d, b, c)) : 0.f;
+				if (usual < 0.f && std::min(area(a, b, c), area(a, c, d)) > usual) {
+					add(a, b, c);
+					add(a, c, d);
+				} else {
+					add(a, b, d);
+					add(d, b, c);
+				}
 			}
 		}
 	}

@@ -251,8 +251,9 @@ namespace ps2 {
 
 		/**
 		 * Makes the parts of the map behind triangles brighter: their own colour times `color`
-		 * (0x80 = 1) is added. Has to come after `Scene`. What is closer than the triangles
-		 * stays as it is, if `CanHideLight`, and so does the sky.
+		 * (0x80 = 1) is added. Where triangles overlap, one after the other does that. Has to
+		 * come after `Scene`. What is closer than the triangles stays as it is, if
+		 * `CanHideLight`, and so does the sky.
 		 */
 		virtual void Shine(const SolidVertex *vertices, int count) = 0;
 		virtual bool CanHideLight() const = 0;
