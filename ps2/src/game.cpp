@@ -558,10 +558,8 @@ namespace ps2 {
 	void Game::PlayerHitBlockWithSpade(Player &p, Vector3 hitPos, IntVector3 block,
 	                                   IntVector3 normal) {
 		effects->BlockFragments(hitPos + MakeVector3(normal) * .05f, GetBlockColor(block));
-		if (IsLocal(p)) {
+		if (IsLocal(p))
 			fireVibration = 1.f;
-			viewWeapon->HitWithSpade();
-		}
 		PlayTool(p, SoundId::SpadeHitBlock, .1f);
 	}
 
@@ -831,7 +829,7 @@ namespace ps2 {
 		if (local) {
 			renderer.SetLight(heldLight);
 			renderer.SetDepth(ModelRenderer::HeldDepth);
-			viewWeapon->Draw(renderer, *local, world->GetTime());
+			viewWeapon->Draw(renderer, *local);
 			DrawMuzzleFlash(gfx, cam);
 			gfx.Held(renderer.Get());
 			renderer.Clear();

@@ -379,6 +379,51 @@ namespace {
 	}
 
 	/** Only for enemies that one can see, and only while the crosshair is close to them. */
+	void CheckTurning() {
+		using spades::Vector3;
+		using spades::client::Player;
+		using spades::client::World;
+		World world(std::make_shared<spades::client::GameProperties>(
+		  spades::ProtocolVersion::v075));
+		world.SetMap(spades::Handle<GameMap>::New());
+		const Vector3 at = MakeVector3(100.5f, 100.5f, 30.5f);
+		for (int id = 0; id < 2; id++) {
+			world.SetPlayer(id, std::unique_ptr<Player>(new Player(
+			                      world, id, RIFLE_WEAPON, 0, at, spades::IntVector3(0, 0, 0))));
+			world.GetPlayer(id)->SetPosition(at);
+			world.GetPlayer(id)->SetOrientation(MakeVector3(0, 1, 0));
+		}
+		world.SetLocalPlayerIndex(0);
+		Player &local = *world.GetPlayer(0), &other = *world.GetPlayer(1);
+		Check(other.GetSmoothFront().y == 1.f, "others look where the first report says");
+		local.SetOrientation(MakeVector3(1, 0, 0));
+		other.SetOrientation(MakeVector3(1, 0, 0));
+		Check(local.GetSmoothFront().x == 1.f && other.GetSmoothFront().x == 0.f,
+		      "then they do not turn at once, but the player does");
+		float last = 0.f;
+		bool isSmooth = true;
+		for (int i = 0; i < 60; i++) {
+			other.UpdateSmoothFront(1.f / 60.f);
+			const Vector3 front = other.GetSmoothFront();
+			isSmooth &= front.x > last && front.x < last + 0.13f &&
+			            fabsf(front.GetLength() - 1.f) < 0.001f;
+			last = front.x;
+			if (i == 11) // 0.2 s
+				Check(front.x > 0.7f && front.x < 0.95f, "most of it takes a fifth of a second");
+		}
+		Check(isSmooth && last > 0.999f, "they turn smoothly");
+		const spades::AABB3 arms = other.GetHitBoxes().limbs[2].GetBoundingAABB();
+		Check(arms.max.y - arms.min.y > 1.1f && arms.max.x - arms.min.x < 0.4f,
+		      "and a shot hits what one sees");
+		other.SetOrientation(MakeVector3(-1, 0, 0));
+		other.UpdateSmoothFront(1.f / 60.f);
+		Check(other.GetSmoothFront().x == -1.f, "turning right around needs no way there");
+		other.SetOrientation(MakeVector3(0, 0, 0));
+		for (int i = 0; i < 60; i++)
+			other.UpdateSmoothFront(1.f / 60.f);
+		Check(other.GetSmoothFront().x == -1.f, "a report without a direction changes nothing");
+	}
+
 	void CheckAimAssist() {
 		using spades::Vector3;
 		using spades::client::Player;
@@ -395,6 +440,8 @@ namespace {
 		};
 		put(0, 0, eye);
 		std::unique_ptr<Atmosphere> air(new Atmosphere());
+		Check(air->GetFog(0.f).g == 0.f && air->GetFog(1000.f).g == 0.f,
+		      "nobody is seen before the first picture");
 		air->Set(Atmosphere::Style(), spades::IntVector3(120, 150, 170), Distance);
 		// looking this many blocks beside and below their eyes
 		auto on = [&](Vector3 at, float beside, float below, float zoom = 1.f) {
@@ -607,6 +654,7 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	CheckSmoothing();
 	CheckShadow();
 	CheckRooms();
+	CheckTurning();
 	CheckAimAssist();
 	CheckFlashlights(gfx, out);
 	CheckFaces(gfx);

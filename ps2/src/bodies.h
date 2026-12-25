@@ -15,7 +15,7 @@
 namespace ps2 {
 	/**
 	 * Players as others see them, with flags and bases: the third person half of
-	 * `client::ClientPlayer`, and `Client::DrawCTFObjects` and `DrawTCObjects`.
+	 * `client::ClientPlayer` with the movements of ZeroSpades, and `Client::DrawCTFObjects` and `DrawTCObjects`.
 	 */
 	class Bodies {
 	public:
@@ -33,7 +33,8 @@ namespace ps2 {
 		spades::Vector3 GetMuzzle(spades::client::Player &player) const;
 
 		/**
-		 * @param hidden is the player whose eyes these are, or -1. Only their shadow is drawn.
+		 * @param hidden is the player whose eyes these are, or -1. Of that one, only the
+		 * shadow is drawn, and what they see of themselves when they look down.
 		 * @param distance is how far one can see.
 		 */
 		void Draw(ModelRenderer &renderer, const Camera &cam, spades::client::World &world,
@@ -54,7 +55,7 @@ namespace ps2 {
 		std::unique_ptr<Models> models;
 		std::vector<State> states;
 
-		static Pose GetPose(spades::client::Player &player);
+		Pose GetPose(spades::client::Player &player) const;
 		/** Calls `draw` with each model, its matrix, and its custom colour. */
 		template <class Fn>
 		void ForEachPart(spades::client::World &world, spades::client::Player &player,

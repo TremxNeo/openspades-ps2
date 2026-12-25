@@ -64,8 +64,10 @@ namespace spades {
 			ApplyBlockActions();
 
 			for (const auto &player : players)
-				if (player && !player->IsSpectator())
+				if (player && !player->IsSpectator()) {
 					player->Update(dt);
+					player->UpdateSmoothFront(dt);
+				}
 
 			while (!blockRegenerationQueue.empty()) {
 				auto it = blockRegenerationQueue.begin();

@@ -63,8 +63,9 @@ namespace ps2 {
 		};
 
 		spades::IntVector3 fogColor;
-		float stepsPerBlock;
-		Seen sides[TableSize] __attribute__((aligned(16)));
+		/** Until `Set`, the fog hides everything. */
+		float stepsPerBlock = 0.f;
+		Seen sides[TableSize] __attribute__((aligned(16))) = {};
 		/** Flat ground only gets the flashlight at a slant. */
 		Seen ground[TableSize] __attribute__((aligned(16)));
 		/**

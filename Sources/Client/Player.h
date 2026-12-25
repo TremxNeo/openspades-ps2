@@ -73,6 +73,9 @@ namespace spades {
 			Vector3 position;
 			Vector3 velocity;
 			Vector3 orientation;
+			/** `orientation` as others see it, without the jumps between two reports. */
+			Vector3 smoothOrientation;
+			bool hasReportedOrientation = false;
 			Vector3 eye;
 			PlayerInput input;
 			WeaponInput weapInput;
@@ -204,6 +207,8 @@ namespace spades {
 
 			Vector3 GetPosition() { return position; }
 			Vector3 GetFront();
+			/** The same for the local player; how to draw others, and where a shot hits them. */
+			Vector3 GetSmoothFront();
 			Vector3 GetFront2D();
 			Vector3 GetRight();
 			Vector3 GetLeft();
@@ -219,6 +224,7 @@ namespace spades {
 			bool IsOnGroundOrWade();
 
 			void Update(float dt);
+			void UpdateSmoothFront(float dt);
 
 			float GetToolPrimaryDelay();
 			float GetToolSecondaryDelay();
@@ -227,6 +233,9 @@ namespace spades {
 			float GetDigAnimationProgress();
 			bool IsFirstDig() const { return firstDig; }
 			float GetTimeToNextGrenade();
+			float GetTimeToNextSpade();
+			float GetTimeToNextDig();
+			float GetTimeToNextBlock();
 
 			float GetWalkAnimationProgress();
 

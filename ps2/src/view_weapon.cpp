@@ -19,7 +19,8 @@
  */
 
 // PS2 port of `Sources/Client/ClientPlayer.cpp` (first person parts) and of the
-// view skins `Resources/Scripts/Skin/*/View.as` and `BasicViewWeapon.as`.
+// view skins `Resources/Scripts/Skin/*/View.as` and `BasicViewWeapon.as`, as they are in
+// ZeroSpades: springs move what is held. Its README credits PTrooper with that.
 
 #include "view_weapon.h"
 
@@ -63,11 +64,21 @@ namespace ps2 {
 		inline Vector3 Apply(const Matrix4 &mat, float x, float y, float z) {
 			return (mat * MakeVector3(x, y, z)).GetXYZ();
 		}
+		inline Vector3 Apply(const Matrix4 &mat, Vector3 v) { return (mat * v).GetXYZ(); }
 		inline Matrix4 Rotate(float x, float y, float z, float angle) {
 			return Matrix4::Rotate(MakeVector3(x, y, z), angle);
 		}
 		inline Matrix4 Translate(Vector3 v) { return Matrix4::Translate(v); }
 		inline Matrix4 Translate(float x, float y, float z) { return Matrix4::Translate(x, y, z); }
+		/** `Matrix4::FromEulerAngles` of ZeroSpades. */
+		inline Matrix4 Turn(Vector3 angles) {
+			return Rotate(0.f, 0.f, 1.f, angles.z) * Rotate(0.f, 1.f, 0.f, angles.y) *
+			       Rotate(1.f, 0.f, 0.f, angles.x);
+		}
+		/** How far `v` is on the way from `from` to `to`, smoothly. */
+		inline float Way(float v, float from, float to) {
+			return SmoothStep(std::max(0.f, std::min((v - from) / (to - from), 1.f)));
+		}
 		inline float Clamp01(float v) { return std::max(0.f, std::min(1.f, v)); }
 
 		// rotates gun matrix to ensure the sight is in
@@ -94,16 +105,36 @@ namespace ps2 {
 
 	ViewWeapon::ViewWeapon(const Assets &assets, Audio &audio)
 	    : models(new Models(assets)), audio(audio) {
-		viewWeaponOffset = lastFront = muzzle = MakeVector3(0, 0, 0);
+		viewWeaponOffset = lastFront = muzzle = swing = lastLeftHand = MakeVector3(0, 0, 0);
 	}
 	ViewWeapon::~ViewWeapon() {}
 
+	void ViewWeapon::Spring::Update(float dt) {
+		constexpr float Step = 1.f / 240.f;
+		for (float left = std::min(dt, 0.1f); left > 0.f; left -= Step) {
+			const float t = std::min(left, Step);
+			velocity += (desired - position) * strength * t;
+			velocity -= velocity * damping * t;
+			position += velocity * t;
+		}
+	}
+
+	void ViewWeapon::StopSprings() {
+		for (Spring *s : {&sideways, &upwards, &reloadPitch, &reloadRoll, &reloadBack, &recoilUp,
+		                  &recoilBack, &recoilTurn, &bash, &dig, &digAside, &place})
+			s->Stop();
+		lowered.Stop(1.f);
+		lastReload = 100.f;
+		lastWait = lastBash = lastPlace = 0.f;
+	}
+
 	void ViewWeapon::Reset(Player &player) {
 		currentTool = player.GetTool();
-		sprintState = aimDownState = toolRaiseState = sprintStateSmooth = 0.f;
-		localFireVibration = 0.f;
-		viewWeaponOffset = MakeVector3(0, 0, 0);
+		sprintState = aimDownState = toolRaiseState = lastSprint = lastRaised = 0.f;
+		viewWeaponOffset = swing = lastLeftHand = MakeVector3(0, 0, 0);
 		lastFront = player.GetFront();
+		sprint.Stop();
+		StopSprings();
 	}
 
 #pragma mark - ClientPlayer
@@ -129,6 +160,7 @@ namespace ps2 {
 			if (toolRaiseState < 0.f) {
 				toolRaiseState = 0.f;
 				currentTool = player.GetTool();
+				StopSprings();
 
 				// play tool change sound
 				SoundId id = SoundId::SpadeRaise;
@@ -169,9 +201,9 @@ namespace ps2 {
 				viewWeaponOffset *= powf(.02f, dt);
 
 			// Limit the movement
-			SoftLimit(viewWeaponOffset.x, -0.06f, 0.06f);
-			SoftLimit(viewWeaponOffset.y, -0.06f, 0.06f);
-			SoftLimit(viewWeaponOffset.z, -0.06f, 0.06f);
+			SoftLimit(viewWeaponOffset.x, -0.006f, 0.006f);
+			SoftLimit(viewWeaponOffset.y, -0.006f, 0.006f);
+			SoftLimit(viewWeaponOffset.z, -0.006f, 0.006f);
 
 			// When the player is aiming down the sight, the weapon's movement
 			// must be restricted so that other parts of the weapon don't
@@ -186,14 +218,54 @@ namespace ps2 {
 			}
 		}
 
-		// BasicViewWeapon::Update
-		localFireVibration = std::max(0.f, localFireVibration - dt * 10.f);
-		float sprintStateSS = SmoothStep(sprintState);
-		sprintStateSS *= sprintStateSS;
-		if (sprintStateSS > sprintStateSmooth)
-			sprintStateSmooth += (sprintStateSS - sprintStateSmooth) * (1.f - powf(0.001f, dt));
-		else
-			sprintStateSmooth = sprintStateSS;
+		UpdateSwing(dt, player);
+
+		// Once something starts to move, a spring does the rest.
+		const float raised = 1.f - std::min((1.f - toolRaiseState) * (1.f - toolRaiseState) * 1.5f, 1.f);
+		sprint.desired = sprintState >= 1.f || sprintState > lastSprint ? 1.f : 0.f;
+		lowered.desired = raised >= 1.f || raised > lastRaised ? 0.f : 1.f;
+		lastSprint = sprintState;
+		lastRaised = raised;
+		sideways.velocity += swing.x * 120.f * dt;
+		upwards.velocity += swing.z * 120.f * dt;
+		for (Spring *s : {&sprint, &lowered, &sideways, &upwards})
+			s->Update(dt);
+
+		if (currentTool != player.GetTool())
+			return; // it is put away
+		switch (currentTool) {
+			case Player::ToolWeapon: UpdateGun(dt, player.GetWeapon()); break;
+			case Player::ToolSpade:
+				UpdateSpade(player);
+				for (Spring *s : {&bash, &dig, &digAside})
+					s->Update(dt);
+				break;
+			case Player::ToolBlock: {
+				const float wait = std::max(player.GetTimeToNextBlock() * 2.f, 0.f);
+				if (wait > lastPlace + 0.3f)
+					place.velocity += 15.f; // it has been placed
+				lastPlace = wait;
+				place.Update(dt);
+				break;
+			}
+			case Player::ToolGrenade: break;
+		}
+	}
+
+	void ViewWeapon::UpdateSwing(float, Player &player) {
+		swing = viewWeaponOffset;
+		// bobbing
+		const Vector3 vel = player.GetVelocity();
+		const float hip = 1.f - aimDownState;
+		const float walk =
+		  hip * 0.3f * std::min(1.f, (vel.x * vel.x + vel.y * vel.y) * 50.f);
+		const float phase = player.GetWalkAnimationProgress() * static_cast<float>(M_PI) * 2.f;
+		const float down = cosf(phase);
+		swing.x += sinf(phase) * 0.013f * walk;
+		swing.z += down * down * 0.018f * walk;
+		// slow pulse
+		const float breath = sinf(player.GetWorld().GetTime()) * hip;
+		swing += MakeVector3(0.001f, 0.0007f, 0.003f) * breath;
 	}
 
 	float ViewWeapon::GetZoom(Player &player) const {
@@ -208,7 +280,7 @@ namespace ps2 {
 		return 1.f + (3.f - 2.f * powf(aimDownState, 1.5f)) * powf(aimDownState, 3.f) * delta;
 	}
 
-	void ViewWeapon::Draw(ModelRenderer &renderer, Player &player, float worldTime) {
+	void ViewWeapon::Draw(ModelRenderer &renderer, Player &player) {
 		Pose pose;
 		pose.player = &player;
 		pose.renderer = &renderer;
@@ -216,33 +288,6 @@ namespace ps2 {
 		pose.aimSmooth = SmoothStep(aimDownState);
 		pose.eyeMatrix = Matrix4::FromAxis(-player.GetRight(), player.GetFront(), -player.GetUp(),
 		                                   player.GetEye());
-
-		float putdown = 1.f - toolRaiseState;
-		putdown *= putdown;
-		putdown = std::min(1.f, putdown * 1.5f);
-		pose.raiseState = 1.f - putdown;
-
-		pose.swing = viewWeaponOffset;
-		// bobbing
-		{
-			float sp = 1.f - aimDownState;
-			sp *= .3f;
-			sp *= std::min(1.f, player.GetVelocity().GetLength() * 5.f);
-			const float phase = player.GetWalkAnimationProgress() * static_cast<float>(M_PI) * 2.f;
-			pose.swing.x += sinf(phase) * 0.013f * sp;
-			float vl = cosf(phase);
-			vl *= vl;
-			pose.swing.z += vl * 0.018f * sp;
-		}
-		// slow pulse
-		{
-			const float sp = 1.f - aimDownState;
-			const float vl = sinf(worldTime);
-			pose.swing.x += vl * 0.001f * sp;
-			pose.swing.y += vl * 0.0007f * sp;
-			pose.swing.z += vl * 0.003f * sp;
-		}
-
 		switch (currentTool) {
 			case Player::ToolSpade: DrawSpade(pose); break;
 			case Player::ToolBlock: DrawBlock(pose); break;
@@ -256,6 +301,7 @@ namespace ps2 {
 				break;
 		}
 
+		lastLeftHand = pose.leftHand;
 		DrawArms(pose);
 	}
 
@@ -271,7 +317,7 @@ namespace ps2 {
 		const Vector3 hands[] = {pose.leftHand, pose.rightHand};
 		const Vector3 benddirs[] = {{0.5f, 0.2f, 0.f}, {-0.5f, 0.2f, 0.f}};
 		for (int i = 0; i < 2; i++) {
-			const Vector3 shoulder = shoulders[i];
+			const Vector3 shoulder = shoulders[i] + swing * (1.f - aimDownState);
 			const Vector3 hand = hands[i];
 
 			const float len2 = (hand - shoulder).GetPoweredLength();
@@ -301,73 +347,64 @@ namespace ps2 {
 		}
 	}
 
+	Matrix4 ViewWeapon::GetTilt(float amount) const {
+		return Turn(MakeVector3(-upwards.position, 0.f, sideways.position) * amount);
+	}
+
 #pragma mark - Spade/View.as
 
+	void ViewWeapon::UpdateSpade(Player &p) {
+		// 1 at the start of the time until the next stroke, and 0 at its end
+		const float bashLeft = p.GetTimeToNextSpade() / 0.2f, digLeft = p.GetTimeToNextDig();
+		bash.desired = dig.desired = digAside.desired = 0.f;
+		if (bashLeft > 0.f) {
+			bash.desired = SmoothStep(std::min(bashLeft, 1.f));
+			// it has just hit something, which a spring would take too long to show
+			if (bashLeft > lastBash)
+				bash.Stop(bash.desired);
+		} else if (p.GetWeaponInput().secondary) {
+			const float t = Clamp01(digLeft);
+			if (t < 0.15f) {
+				const float per = t / 0.15f;
+				dig.desired = 0.5f * per;
+				digAside.desired = 0.45f * per;
+			} else if (t < 0.3f) {
+				dig.desired = 0.5f;
+				digAside.desired = 0.45f;
+			} else if (t < 0.5f) {
+				float per = (t - 0.3f) / 0.2f;
+				per *= per;
+				dig.desired = Mix(0.5f, 0.6f, per);
+				digAside.desired = Mix(0.45f, -0.1f, per);
+			} else {
+				const float per = Way(t, 0.5f, 1.f);
+				dig.desired = Mix(0.6f, 0.f, per);
+				digAside.desired = Mix(-0.1f, 0.f, per);
+			}
+		}
+		lastBash = std::max(bashLeft, 0.f);
+	}
+
 	void ViewWeapon::DrawSpade(Pose &pose) {
-		Player &p = *pose.player;
 		Matrix4 mat = Matrix4::Scale(0.033f);
 
-		const WeaponInput input = p.GetWeaponInput();
-		if (p.GetTool() == Player::ToolSpade && input.primary) {
-			// bash
-			const float per = 1.f - p.GetSpadeAnimationProgress();
-			mat = Rotate(1.f, 0.f, 0.f, per * 1.7f) * mat;
-			mat = Translate(0.f, per * 0.3f, 0.f) * mat;
-		} else if (p.GetTool() == Player::ToolSpade && input.secondary) {
-			const bool first = p.IsFirstDig();
-			float per = p.GetDigAnimationProgress();
+		const float down = lowered.position;
+		const float per = sprint.position + down - sprint.position * down;
+		mat = Rotate(0.f, 1.f, 0.f, per * 1.3f) * mat;
+		mat = Translate(MakeVector3(0.3f, -0.4f, -0.1f) * per) * mat;
+		mat = Translate(0.f, down * -0.3f, 0.f) * mat;
 
-			// some tunes
-			const float readyFront = -0.8f;
-			const float digAngle = 0.6f;
-			const float readyAngle = 0.6f;
+		const float hit = bash.position;
+		mat = Rotate(1.f, 0.f, 0.f, hit * 1.7f) * mat;
+		mat = Translate(hit * 0.2f, hit * 0.3f, 0.f) * mat;
 
-			float angle;
-			float front = readyFront;
-			float side = 1.f;
+		const float f = dig.position, f2 = digAside.position;
+		mat = Translate(f2, f * -0.2f, f2 * -0.25f) * mat;
+		mat = Rotate(1.f, 0.f, 0.f, f / 0.32f) * mat;
+		mat = Rotate(0.f, 1.f, 0.f, -f) * mat;
 
-			if (per < 0.5f) {
-				if (first) {
-					// bringing to the dig position
-					per = 4.f * per * per;
-					angle = per * readyAngle;
-					side = per;
-					front = per * readyFront;
-				} else {
-					// soon after digging
-					angle = readyAngle;
-					per = (0.5f - per) / 0.5f;
-					per *= per;
-					per *= per;
-					angle += per * digAngle;
-					front += per * 2.0f;
-				}
-			} else {
-				per = (per - 0.5f) / 0.5f;
-				per = 1.f - (1.f - per) * (1.f - per);
-				angle = readyAngle + per * digAngle;
-				front += per * 2.f;
-			}
-
-			mat = Rotate(1.f, 0.f, 0.f, angle) * mat;
-			mat = Rotate(0.f, 0.f, 1.f, front * 0.15f) * mat;
-
-			side *= 0.3f;
-			front *= 0.1f;
-
-			mat = Translate(side, front, front * 0.2f) * mat;
-		}
-
-		if (sprintStateSmooth > 0.f || pose.raiseState < 1.f) {
-			const float per = std::max(sprintStateSmooth, 1.f - pose.raiseState);
-			mat = Rotate(0.f, 1.f, 0.f, per * 1.3f) * mat;
-			mat = Translate(MakeVector3(0.3f, -0.4f, -0.1f) * per) * mat;
-		}
-
-		mat = Translate(0.f, (1.f - pose.raiseState) * -0.3f, 0.f) * mat;
-
-		mat = Translate(-0.3f, 0.7f, 0.3f) * mat;
-		mat = Translate(pose.swing) * mat;
+		mat = Translate(MakeVector3(-0.3f, 0.7f, 0.3f) + swing) * mat;
+		mat = mat * GetTilt();
 
 		pose.leftHand = Apply(mat, 0.f, 0.f, 7.f);
 		pose.rightHand = Apply(mat, 0.f, 0.f, -2.f);
@@ -379,24 +416,27 @@ namespace ps2 {
 
 	void ViewWeapon::DrawBlock(Pose &pose) {
 		Player &p = *pose.player;
-		if (p.GetTool() != Player::ToolBlock || !p.IsReadyToUseTool()) {
-			// not ready
+		if (p.GetNumBlocks() == 0) {
 			pose.leftHand = MakeVector3(0.5f, 0.5f, 0.6f);
 			pose.rightHand = MakeVector3(-0.5f, 0.5f, 0.6f);
 			return;
 		}
 
 		Matrix4 mat = Matrix4::Scale(0.033f);
+		mat = Rotate(0.f, 0.f, 1.f, sprint.position * -0.3f) * mat;
+		mat = Translate(MakeVector3(0.1f, -0.4f, -0.05f) * sprint.position) * mat;
+		mat = Translate(MakeVector3(-0.1f, -0.3f, 0.2f) * lowered.position) * mat;
 
-		if (sprintStateSmooth > 0.f) {
-			mat = Rotate(0.f, 0.f, 1.f, sprintStateSmooth * -0.3f) * mat;
-			mat = Translate(MakeVector3(0.1f, -0.4f, -0.05f) * sprintStateSmooth) * mat;
-		}
+		// somebody has just placed one, and there is a rebound
+		const float wait = p.GetTool() == Player::ToolBlock ? Clamp01(p.GetTimeToNextBlock() * 2.f) : 0.f;
+		mat = Rotate(1.f, 0.f, 0.f, wait * 0.8f) * mat;
+		mat = Translate(MakeVector3(0.f, 0.1f, 0.2f) * wait) * mat;
+		const float back = place.position * 5.f;
+		mat = Rotate(1.f, 0.f, 0.f, back * 0.25f) * mat;
+		mat = Translate(MakeVector3(0.f, 0.05f, 0.1f) * back) * mat;
 
-		mat = Translate(-0.3f, 0.7f, 0.3f) * mat;
-		mat = Translate(pose.swing) * mat;
-
-		mat = Translate(MakeVector3(-0.1f, -0.3f, 0.2f) * (1.f - pose.raiseState)) * mat;
+		mat = Translate(MakeVector3(-0.3f, 0.7f, 0.3f) + swing) * mat;
+		mat = mat * GetTilt();
 
 		pose.leftHand = Apply(mat, 5.f, -1.f, 4.f);
 		pose.rightHand = Apply(mat, -5.5f, 3.f, -5.f);
@@ -412,103 +452,160 @@ namespace ps2 {
 		const float readyState = 1.f - p.GetTimeToNextGrenade() / 0.5f;
 		const float cookTime = p.GetWeaponInput().primary ? p.GetGrenadeCookTime() : 0.f;
 
-		Matrix4 mat = Matrix4::Scale(0.033f);
-
-		if (readyState > 0.9999f) {
-			float bring = 0.f;
-			float pin = 0.f;
-			float side = 0.f;
-
-			bring = std::min((readyState - 1.f) * 2.f, 1.f);
-			bring = 1.f - bring;
-			bring = 1.f - bring * bring;
-
-			if (cookTime > 0.0001f) {
-				pin = std::min(cookTime * 8.f, 2.f);
-
-				if (pin > 1.f) {
-					side += pin - 1.f;
-					bring -= (pin - 1.f) * 2.f;
-				}
-			}
-
-			if (sprintStateSmooth > 0.f) {
-				mat = Rotate(0.f, 0.f, 1.f, sprintStateSmooth * -0.3f) * mat;
-				mat = Translate(MakeVector3(0.1f, -0.2f, -0.05f) * sprintStateSmooth) * mat;
-			}
-			mat = Translate(-0.3f - side * 0.8f, 0.8f - bring * 0.1f, 0.45f - bring * 0.15f) * mat;
-
-			mat = Translate(MakeVector3(-0.1f, -0.3f, 0.1f) * (1.f - pose.raiseState)) * mat;
-
-			mat = Translate(pose.swing) * mat;
-
-			pose.leftHand = Apply(mat, 10.f, -1.f, 10.f);
-			pose.rightHand = Apply(mat, -3.f, 1.f, 5.f);
-
-			const Vector3 leftHand2 = Apply(mat, 2.f, 1.f, -2.f);
-			const Vector3 leftHand3 = Apply(mat, 8.f, -1.f, 10.f);
-
-			if (pin < 1.f)
-				pose.leftHand = Mix(pose.leftHand, leftHand2, pin);
-			else
-				pose.leftHand = Mix(leftHand2, leftHand3, pin - 1.f);
-
-			pose.renderer->Add(models->grenade, pose.eyeMatrix * mat);
-		} else {
+		if (readyState <= 0.9999f) {
 			// throwing
 			const float per = std::min(readyState * 3.f, 1.f);
-
-			// left hand shouldn't be visible
-			pose.leftHand = MakeVector3(0.5f, 0.5f, 0.6f);
-
+			// the left hand leaves the picture
+			pose.leftHand = Mix(lastLeftHand, MakeVector3(0.5f, 0.5f, 0.6f), std::max(per, 0.f));
 			float p2 = per - 0.6f;
 			p2 = 0.9f - p2 * p2 * 2.5f;
 			pose.rightHand = MakeVector3(-0.2f, p2, -0.9f + per * 1.8f);
+			return;
 		}
+
+		Matrix4 mat = Matrix4::Scale(0.033f);
+		mat = Turn(MakeVector3(-0.3f, -0.1f, -0.2f) * sprint.position) * mat;
+		mat = Translate(MakeVector3(0.1f, -0.2f, 0.05f) * sprint.position) * mat;
+		mat = Turn(MakeVector3(-0.5f, -0.2f, 0.f) * lowered.position) * mat;
+		mat = Translate(MakeVector3(0.3f, -0.5f, 0.1f) * lowered.position) * mat;
+
+		float bring = 1.f - std::min((readyState - 1.f) * 2.f, 1.f);
+		bring = 1.f - bring * bring;
+		float pin = 0.f, side = 0.f;
+		if (cookTime > 0.0001f) {
+			pin = std::min(cookTime * 8.f, 2.f);
+			if (pin > 1.f) {
+				side = pin - 1.f;
+				bring -= side * 2.f;
+			}
+		}
+
+		mat = Translate(MakeVector3(-0.3f, 0.7f, 0.2f) + swing) * mat;
+		Matrix4 left = mat, grenade = mat;
+		if (bring < 1.f) {
+			const float per = 1.f - bring;
+			left = Translate(side * 0.5f, per * 0.1f, per * 0.1f) * mat;
+			grenade = Translate(side * -0.5f, per * -0.2f, 0.f) * mat;
+		}
+		grenade = grenade * GetTilt();
+
+		// the left hand goes to the pin, and then out of the way
+		const Vector3 atPin = Apply(left, 2.5f, -0.2f, 0.f);
+		pose.leftHand = pin < 1.f ? Mix(Apply(left, 10.f, 0.f, 8.f), atPin, pin)
+		                          : Mix(atPin, Apply(left, -0.3f, 0.f, 4.f), pin - 1.f);
+		pose.rightHand = Apply(grenade, -2.f, -1.f, 1.f);
+
+		pose.renderer->Add(models->grenade, pose.eyeMatrix * grenade);
 	}
 
 #pragma mark - BasicViewWeapon.as
 
-	Matrix4 ViewWeapon::GetWeaponMatrix(const Pose &pose, float zPos) const {
-		Matrix4 mat = Matrix4::Identity();
-		if (sprintStateSmooth > 0.f) {
-			mat = Rotate(0.f, 1.f, 0.f, sprintStateSmooth * -0.1f) * mat;
-			mat = Rotate(1.f, 0.f, 0.f, sprintStateSmooth * 0.3f) * mat;
-			mat = Rotate(0.f, 0.f, 1.f, sprintStateSmooth * -0.55f) * mat;
-			mat = Translate(MakeVector3(0.23f, -0.05f, 0.15f) * sprintStateSmooth) * mat;
-		}
-
-		if (pose.raiseState < 1.f) {
-			const float putdown = 1.f - pose.raiseState;
-			mat = Rotate(0.f, 0.f, 1.f, putdown * -1.3f) * mat;
-			mat = Rotate(0.f, 1.f, 0.f, putdown * 0.2f) * mat;
-			mat = Translate(MakeVector3(0.1f, -0.3f, 0.1f) * putdown) * mat;
-		}
-
-		const float motion = 1.f - pose.aimSmooth * 0.4f;
-		Vector3 trans = MakeVector3(-0.13f * (1.f - pose.aimSmooth), 0.5f, zPos);
-		trans += pose.swing * motion;
-
-		// recoil
-		const float vib = localFireVibration;
-		const Vector3 hip = MakeVector3(sinf(vib * static_cast<float>(M_PI) * 2.f) * 0.008f * motion,
-		                                vib * (vib - 1.f) * 0.14f * motion,
-		                                vib * (1.f - vib) * 0.03f * motion);
-		const Vector3 ads = MakeVector3(0.f, vib * (vib - 1.f) * vib * 0.3f * motion, 0.f);
-		trans += Mix(hip, ads, pose.aimSmooth);
-
-		return Translate(trans) * mat;
+	const ViewWeapon::Gun &ViewWeapon::GetGun(WeaponType type) {
+		static const Gun rifle = {MakeVector3(0.f, 16.f, -4.6f), 0.35f, 0.5f, 0.3f},
+		                 smg = {MakeVector3(0.f, 5.f, -4.9f), 0.5f, 0.25f, 0.2f},
+		                 shotgun = {MakeVector3(0.f, 8.5f, -4.4f), 0.4f, 0.8f, 0.3f};
+		return type == SMG_WEAPON ? smg : type == SHOTGUN_WEAPON ? shotgun : rifle;
 	}
 
-	void ViewWeapon::HitWithSpade() { localFireVibration = 1.f; }
+	/** How much of a reload is done. It goes on after 1, and is much more if there is none. */
+	float ViewWeapon::GetReload(Weapon &gun) {
+		const float reload = gun.GetReloadProgress();
+		return gun.IsReloading() || reload >= 1.f ? reload : 100.f; // or it was cancelled
+	}
+
+	void ViewWeapon::UpdateGun(float dt, Weapon &gun) {
+		const float reload = GetReload(gun);
+		if (reload < lastReload)
+			lastReload = -1.f; // another one has begun
+		const auto passed = [&](float moment) {
+			return lastReload < moment && reload >= moment && reload < 3.f;
+		};
+		const float wait = gun.TimeToNextFire() / gun.GetDelay();
+		if (gun.GetWeaponType() == SHOTGUN_WEAPON) {
+			reloadPitch.desired = reloadRoll.desired = reload < 1.2f ? 0.4f : 0.f;
+			if (passed(0.4f)) { // a shell
+				reloadPitch.velocity = reloadRoll.velocity = 5.f;
+				reloadBack.velocity = -1.f;
+			}
+			// the pump, after a shot, or if the last shell was loaded
+			if ((lastWait >= 0.52f && wait < 0.52f && wait > 0.f) ||
+			    (passed(1.24f) && gun.GetAmmo() >= gun.GetClipSize())) {
+				reloadPitch.velocity = 5.f;
+				reloadRoll.velocity = -1.f;
+				reloadBack.velocity = 0.5f;
+			}
+		} else {
+			reloadPitch.desired = reload < 0.6f ? 0.6f : 0.f;
+			reloadRoll.desired = reload < 0.6f ? 0.6f : reload < 0.9f ? -0.6f : 0.f;
+			if (passed(0.1f)) // the hand is on the magazine
+				reloadPitch.velocity = 4.f;
+			if (passed(0.2f)) // and pulls it out
+				reloadPitch.velocity = -4.f;
+			if (passed(0.5f)) // the next one is in
+				reloadPitch.velocity = 8.f;
+			if (passed(0.82f)) { // the handle that loads the first bullet
+				reloadPitch.velocity = 5.f;
+				reloadBack.velocity = 1.f;
+			}
+		}
+		lastReload = reload;
+		lastWait = wait;
+
+		// a gun does not move as much when it is held tight for aiming
+		const float aim = SmoothStep(aimDownState);
+		const bool smg = gun.GetWeaponType() == SMG_WEAPON;
+		recoilUp.strength = smg ? 300.f : 200.f;
+		recoilBack.strength = smg ? 300.f : 100.f;
+		recoilUp.damping = Mix(16.f, 24.f, aim);
+		recoilBack.damping = Mix(smg ? 24.f : 12.f, 20.f, aim);
+		recoilTurn.damping = Mix(8.f, 16.f, aim);
+		for (Spring *s : {&reloadPitch, &reloadRoll, &reloadBack, &recoilUp, &recoilBack, &recoilTurn})
+			s->Update(dt);
+	}
+
+	Matrix4 ViewWeapon::GetGunMatrix(const Pose &pose, const Gun &gun) const {
+		constexpr float Scale = 0.033f;
+		const float hip = 1.f - pose.aimSmooth;
+
+		Matrix4 mat = Turn(MakeVector3(0.3f, -0.1f, -0.55f) * (sprint.position * hip));
+		mat = Translate(MakeVector3(0.23f, -0.05f, 0.15f) * (sprint.position * hip)) * mat;
+
+		const float down = lowered.position * hip;
+		mat = Turn(MakeVector3(0.f, 0.2f, 0.f) * down) * Turn(MakeVector3(0.f, 0.f, -1.3f) * down) * mat;
+		mat = Translate(MakeVector3(0.1f, -0.3f, 0.1f) * down) * mat;
+
+		// recoil
+		const float turn = recoilTurn.position * gun.turn;
+		mat = Turn(MakeVector3(-recoilUp.position, turn, turn) * hip) * mat;
+		mat = mat * Translate(0.f, -Mix(gun.backAiming, gun.back, hip) * recoilBack.position,
+		                      -0.1f * recoilUp.position * hip);
+
+		mat = Translate(MakeVector3(-0.13f * hip, 0.5f,
+		                            Mix(0.2f, -gun.sight.z * Scale, pose.aimSmooth)) +
+		                swing * hip) *
+		      mat;
+		mat = mat * GetTilt(2.f * hip);
+		if (pose.aimSmooth > 0.f)
+			mat = AdjustToAlignSight(mat, gun.sight * Scale, pose.aimSmooth);
+
+		// reload
+		mat *= Rotate(0.f, 1.f, 0.f, 0.6f * reloadRoll.position * hip);
+		mat *= Rotate(-1.f, 0.f, 0.f, 0.25f * reloadPitch.position * hip);
+		mat *= Translate(MakeVector3(0.f, -reloadBack.position, -Scale * reloadPitch.position) * hip);
+		return mat;
+	}
 
 	void ViewWeapon::WeaponFired(Player &player, bool outdoors) {
-		localFireVibration = 1.f;
+		const WeaponType type = player.GetWeapon().GetWeaponType();
+		recoilUp.velocity += type == SMG_WEAPON ? 0.75f : type == SHOTGUN_WEAPON ? 2.5f : 1.5f;
+		recoilBack.position += 0.1f;
+		recoilBack.velocity += type == SMG_WEAPON ? 0.f : 1.f;
+		recoilTurn.velocity += SampleRandomFloat() * 2.f - 1.f;
 
 		SoundParam loud, soft;
 		loud.volume = 8.f;
 		soft.volume = 0.7f;
-		switch (player.GetWeapon().GetWeaponType()) {
+		switch (type) {
 			case RIFLE_WEAPON:
 				audio.PlayLocal(SoundId::RifleFire, .2f, loud);
 				audio.PlayLocal(SoundId::RifleFireStereo, 0.f, soft);
@@ -552,27 +649,20 @@ namespace ps2 {
 
 #pragma mark - Rifle/View.as
 
+	namespace {
+		/** Where a magazine is while another one is put in, in voxels. */
+		Vector3 MagazinePlace(float reload) {
+			const float out = Way(reload, 0.2f, 0.25f) - Way(reload, 0.4f, 0.5f);
+			return MakeVector3(0.f, 0.f, 15.f * out);
+		}
+	} // namespace
+
 	void ViewWeapon::DrawRifle(Pose &pose) {
-		Weapon &weapon = pose.player->GetWeapon();
-		const Matrix4 weaponMatrix = GetWeaponMatrix(pose, 0.2f - pose.aimSmooth * 0.0520f);
-		muzzle = Apply(pose.eyeMatrix * weaponMatrix, 0.f, 0.7f, -0.05f);
-
-		Matrix4 mat = weaponMatrix * Matrix4::Scale(0.033f);
-
-		const bool reloading = weapon.IsReloading();
-		float reload = weapon.GetReloadProgress();
-		Vector3 leftHand = Apply(mat, 1.f, 6.f, 1.f);
-		Vector3 rightHand = Apply(mat, 0.f, -8.f, 2.f);
-
-		const Vector3 leftHand2 = Apply(mat, 5.f, -10.f, 4.f);
-		const Vector3 rightHand3 = Apply(mat, -2.f, -7.f, -4.f);
-		const Vector3 rightHand4 = Apply(mat, -3.f, -4.f, -6.f);
-
-		if (pose.aimSmooth > 0.8f)
-			mat = AdjustToAlignSight(mat, MakeVector3(0.f, 16.f, -4.6f),
-			                         (pose.aimSmooth - 0.8f) / 0.2f);
-
+		const float reload = GetReload(pose.player->GetWeapon());
+		const Matrix4 held = GetGunMatrix(pose, GetGun(RIFLE_WEAPON));
+		const Matrix4 mat = held * Matrix4::Scale(0.033f);
 		const Matrix4 weapMatrix = pose.eyeMatrix * mat;
+		muzzle = Apply(pose.eyeMatrix * held, 0.f, 0.7f, -0.05f);
 		pose.renderer->Add(models->rifleBody,
 		                   weapMatrix * Matrix4::Scale(0.5f) * Translate(-0.5f, 0.f, 0.f));
 
@@ -582,93 +672,30 @@ namespace ps2 {
 		pose.renderer->Add(models->rifleSight2, weapMatrix * Translate(0.025f, 16.f, -4.575f) *
 		                                          Matrix4::Scale(0.05f)); // front pin
 
-		// magazine/reload action
-		mat *= Translate(0.f, 1.f, 1.f);
-		reload *= 2.5f;
-		if (reloading) {
-			if (reload < 0.1f) {
-				// move hand to magazine
-				const float per = reload / 0.1f;
-				leftHand = Mix(leftHand, Apply(mat, 0.f, 0.f, 4.f), SmoothStep(per));
-			} else if (reload < 0.7f) {
-				// magazine release
-				float per = (reload - 0.1f) / 0.6f;
-				if (per < 0.2f) {
-					// non-smooth pull out
-					per *= 4.0f;
-					per -= 0.4f;
-					per = std::max(0.f, std::min(0.2f, per));
-				}
-				if (per > 0.5f) {
-					// when per = 0.5f, the hand no longer holds the magazine,
-					// so the free fall starts
-					per += per - 0.5f;
-				}
-				mat *= Translate(0.f, 0.f, per * per * 10.f);
+		const Vector3 magazine = MagazinePlace(reload) + MakeVector3(0.f, 1.f, 1.f);
+		pose.renderer->Add(models->rifleMagazine, weapMatrix * Translate(magazine));
 
-				leftHand = Apply(mat, 0.f, 0.f, 4.f);
-				if (per > 0.5f) {
-					per = (per - 0.5f);
-					leftHand = Mix(leftHand, leftHand2, SmoothStep(per));
-				}
-			} else if (reload < 1.4f) {
-				// insert magazine
-				float per = (1.4f - reload) / 0.7f;
-				if (per < 0.3f) {
-					// non-smooth insertion
-					per *= 4.f;
-					per -= 0.4f;
-					per = std::max(0.f, std::min(0.3f, per));
-				}
+		const Vector3 left = MakeVector3(1.f, 6.f, 1.f), atMagazine = magazine + MakeVector3(0.f, 0.f, 4.f);
+		pose.leftHand = Apply(mat, reload < 0.6f ? Mix(left, atMagazine, Way(reload, 0.f, 0.1f))
+		                                         : Mix(atMagazine, left, Way(reload, 0.6f, 0.7f)));
 
-				mat *= Translate(0.f, 0.f, per * per * 10.f);
-				leftHand = Apply(mat, 0.f, 0.f, 4.f);
-			} else if (reload < 1.9f) {
-				// move the left hand to the original position
-				// and start doing something with the right hand
-				const float per = (reload - 1.4f) / 0.5f;
-				const Vector3 orig = leftHand;
-				leftHand = Apply(mat, 0.f, 0.f, 4.f);
-				leftHand = Mix(leftHand, orig, SmoothStep(per));
-				rightHand = Mix(rightHand, rightHand3, SmoothStep(per));
-			} else if (reload < 2.2f) {
-				const float per = (reload - 1.9f) / 0.3f;
-				rightHand = Mix(rightHand3, rightHand4, SmoothStep(per));
-			} else {
-				const float per = (reload - 2.2f) / 0.3f;
-				rightHand = Mix(rightHand4, rightHand, SmoothStep(per));
-			}
-		}
-
-		pose.renderer->Add(models->rifleMagazine, pose.eyeMatrix * mat);
-
-		pose.leftHand = leftHand;
-		pose.rightHand = rightHand;
+		// the right hand pulls the handle once
+		const Vector3 right = MakeVector3(0.f, -8.f, 2.f) - MakeVector3(0.f, 3.f, 0.5f) * sprint.position;
+		const Vector3 handle = MakeVector3(-3.f, -4.f, -5.f) - MakeVector3(0.f, 2.f, -3.f) * sprint.position;
+		const Vector3 pulled = handle + MakeVector3(-1.f, -4.f, 0.f);
+		pose.rightHand = Apply(mat, reload < 0.82f   ? Mix(right, handle, Way(reload, 0.7f, 0.8f))
+		                            : reload < 0.87f ? Mix(handle, pulled, Way(reload, 0.82f, 0.87f))
+		                                             : Mix(pulled, right, Way(reload, 0.87f, 1.f)));
 	}
 
 #pragma mark - SMG/View.as
 
 	void ViewWeapon::DrawSmg(Pose &pose) {
-		Weapon &weapon = pose.player->GetWeapon();
-		const Matrix4 weaponMatrix = GetWeaponMatrix(pose, 0.2f - pose.aimSmooth * 0.038f);
-		muzzle = Apply(pose.eyeMatrix * weaponMatrix, 0.f, 0.35f, -0.05f);
-
-		Matrix4 mat = weaponMatrix * Matrix4::Scale(0.033f);
-
-		const bool reloading = weapon.IsReloading();
-		float reload = weapon.GetReloadProgress();
-		Vector3 leftHand = Apply(mat, 1.f, 6.f, 1.f);
-		const Vector3 rightHand = Apply(mat, 0.f, -8.f, 4.f);
-
-		const Vector3 leftHand2 = Apply(mat, 5.f, -10.f, 4.f);
-		const Vector3 leftHand3 = Apply(mat, 1.f, 6.f, -4.f);
-		const Vector3 leftHand4 = Apply(mat, 1.f, 9.f, -6.f);
-
-		if (pose.aimSmooth > 0.8f)
-			mat = AdjustToAlignSight(mat, MakeVector3(0.f, 5.f, -4.9f),
-			                         (pose.aimSmooth - 0.8f) / 0.2f);
-
+		const float reload = GetReload(pose.player->GetWeapon());
+		const Matrix4 held = GetGunMatrix(pose, GetGun(SMG_WEAPON));
+		const Matrix4 mat = held * Matrix4::Scale(0.033f);
 		const Matrix4 weapMatrix = pose.eyeMatrix * mat;
+		muzzle = Apply(pose.eyeMatrix * held, 0.f, 0.35f, -0.05f);
 		pose.renderer->Add(models->smgBody, weapMatrix);
 
 		// draw sights
@@ -679,71 +706,29 @@ namespace ps2 {
 		pose.renderer->Add(models->smgSight2, weapMatrix * Translate(0.04f, -9.f, -4.9f) *
 		                                        Matrix4::Scale(0.08f)); // rear
 
-		// magazine/reload action
-		mat *= Translate(0.f, 3.f, 1.f);
-		reload *= 2.5f;
-		if (reloading) {
-			if (reload < 0.7f) {
-				// magazine release
-				const float per = reload / 0.7f;
-				mat *= Translate(0.f, 0.f, per * per * 50.f);
-				leftHand = Mix(leftHand, leftHand2, SmoothStep(per));
-			} else if (reload < 1.4f) {
-				// insert magazine
-				float per = (1.4f - reload) / 0.7f;
-				if (per < 0.3f) {
-					// non-smooth insertion
-					per *= 4.f;
-					per -= 0.4f;
-					per = std::max(0.f, std::min(0.3f, per));
-				}
+		const Vector3 magazine = MagazinePlace(reload) + MakeVector3(0.f, 3.f, 1.f);
+		pose.renderer->Add(models->smgMagazine, weapMatrix * Translate(magazine));
 
-				mat *= Translate(0.f, 0.f, per * per * 10.f);
-				leftHand = Apply(mat, 0.f, 0.f, 4.f);
-			} else if (reload < 1.9f) {
-				// move the left hand to the original position
-				// and start doing something with the right hand
-				const float per = (reload - 1.4f) / 0.5f;
-				leftHand = Apply(mat, 0.f, 0.f, 4.f);
-				leftHand = Mix(leftHand, leftHand3, SmoothStep(per));
-			} else if (reload < 2.2f) {
-				const float per = (reload - 1.9f) / 0.3f;
-				leftHand = Mix(leftHand3, leftHand4, SmoothStep(per));
-			} else {
-				const float per = (reload - 2.2f) / 0.3f;
-				leftHand = Mix(leftHand4, leftHand, SmoothStep(per));
-			}
-		}
-
-		pose.renderer->Add(models->smgMagazine, pose.eyeMatrix * mat);
-
-		pose.leftHand = leftHand;
-		pose.rightHand = rightHand;
+		// the left hand does all the work
+		const Vector3 left = MakeVector3(1.f, 3.f, 0.5f), atMagazine = magazine + MakeVector3(0.f, 0.f, 4.f);
+		const Vector3 handle = MakeVector3(4.f, 5.f, 0.f), pulled = MakeVector3(4.f, -1.f, 0.f);
+		pose.leftHand = Apply(mat, reload < 0.6f    ? Mix(left, atMagazine, Way(reload, 0.f, 0.1f))
+		                           : reload < 0.82f ? Mix(atMagazine, handle, Way(reload, 0.6f, 0.8f))
+		                           : reload < 0.87f ? Mix(handle, pulled, Way(reload, 0.82f, 0.87f))
+		                                            : Mix(pulled, left, Way(reload, 0.87f, 1.f)));
+		pose.rightHand =
+		  Apply(mat, MakeVector3(0.f, -8.f, 2.f) - MakeVector3(0.f, 3.f, 0.5f) * sprint.position);
 	}
 
 #pragma mark - Shotgun/View.as
 
 	void ViewWeapon::DrawShotgun(Pose &pose) {
 		Weapon &weapon = pose.player->GetWeapon();
-		const float readyState = 1.f - weapon.TimeToNextFire() / weapon.GetDelay();
-		const int ammo = weapon.GetAmmo(), clipSize = weapon.GetClipSize();
-		const Matrix4 weaponMatrix = GetWeaponMatrix(pose, 0.2f - pose.aimSmooth * 0.0535f);
-		muzzle = Apply(pose.eyeMatrix * weaponMatrix, 0.f, 0.35f, -0.1f);
-
-		Matrix4 mat = weaponMatrix * Matrix4::Scale(0.033f);
-
-		const bool reloading = weapon.IsReloading();
-		float reload = weapon.GetReloadProgress();
-		const Vector3 rightHand = Apply(mat, 0.f, -8.f, 2.f);
-
-		const Vector3 leftHand2 = Apply(mat, 5.f, -10.f, 4.f);
-		const Vector3 leftHand3 = Apply(mat, 1.f, 1.f, 2.f);
-
-		if (pose.aimSmooth > 0.8f)
-			mat = AdjustToAlignSight(mat, MakeVector3(0.f, 8.5f, -4.4f),
-			                         (pose.aimSmooth - 0.8f) / 0.2f);
-
+		const float reload = GetReload(weapon), wait = weapon.TimeToNextFire() / weapon.GetDelay();
+		const Matrix4 held = GetGunMatrix(pose, GetGun(SHOTGUN_WEAPON));
+		const Matrix4 mat = held * Matrix4::Scale(0.033f);
 		const Matrix4 weapMatrix = pose.eyeMatrix * mat;
+		muzzle = Apply(pose.eyeMatrix * held, 0.f, 0.35f, -0.1f);
 		pose.renderer->Add(models->shotgunBody, weapMatrix);
 
 		// draw sights
@@ -752,63 +737,19 @@ namespace ps2 {
 		pose.renderer->Add(models->shotgunSight1, weapMatrix * Translate(0.025f, 8.5f, -4.4f) *
 		                                            Matrix4::Scale(0.05f)); // front pin
 
-		// reload action
-		reload *= 0.5f;
-		Vector3 leftHand = Apply(mat, 0.f, 4.f, 2.f);
+		// The pump goes back and forth after a shot, or after the last shell.
+		float back = 0.f;
+		if (wait > 0.f)
+			back = Way(wait, 0.2f, 0.3f) - Way(wait, 0.42f, 0.52f);
+		else if (weapon.GetAmmo() >= weapon.GetClipSize())
+			back = Way(reload, 1.1f, 1.24f) - Way(reload, 1.52f, 1.72f);
+		const Vector3 pump = MakeVector3(0.f, -2.f * back, 0.f);
+		pose.renderer->Add(models->shotgunPump, weapMatrix * Translate(pump));
 
-		if (reloading) {
-			if (reload < 0.2f)
-				leftHand = Mix(leftHand, leftHand2, SmoothStep(reload / 0.2f));
-			else if (reload < 0.35f)
-				leftHand = Mix(leftHand2, leftHand3, SmoothStep((reload - 0.2f) / 0.15f));
-			else if (reload < 0.5f)
-				leftHand = Mix(leftHand3, leftHand, SmoothStep((reload - 0.35f) / 0.15f));
-		}
-
-		// motion blending parameter
-		float cockFade = 1.f;
-		if (reloading) {
-			if (reload < 0.25f || ammo < (clipSize - 1))
-				cockFade = 0.f;
-			else
-				cockFade = std::min((reload - 0.25f) * 10.f, 1.f);
-		}
-
-		if (cockFade > 0.f) {
-			float cock = 0.f;
-			float tim = 1.f - readyState;
-			if (tim < 0.f) {
-				// might be right after reloading
-				if (ammo >= clipSize && reload > 0.5f && reload < 1.f) {
-					tim = reload - 0.5f;
-					if (tim < 0.05f)
-						cock = 0.f;
-					else if (tim < 0.12f)
-						cock = (tim - 0.05f) / 0.07f;
-					else if (tim < 0.26f)
-						cock = 1.f;
-					else if (tim < 0.36f)
-						cock = 1.f - (tim - 0.26f) / 0.1f;
-				}
-			} else if (tim < 0.2f) {
-				cock = 0.f;
-			} else if (tim < 0.3f) {
-				cock = (tim - 0.2f) / 0.1f;
-			} else if (tim < 0.42f) {
-				cock = 1.f;
-			} else if (tim < 0.52f) {
-				cock = 1.f - (tim - 0.42f) / 0.1f;
-			}
-
-			cock *= cockFade;
-			mat = mat * Translate(0.f, cock * -1.5f, 0.f);
-
-			leftHand = Mix(leftHand, Apply(mat, 0.f, 4.f, 2.f), cockFade);
-		}
-
-		pose.renderer->Add(models->shotgunPump, pose.eyeMatrix * mat);
-
-		pose.leftHand = leftHand;
-		pose.rightHand = rightHand;
+		const Vector3 onPump = pump + MakeVector3(1.f, 4.f, 1.f), load = MakeVector3(1.f, -2.f, 1.f);
+		const float away = wait > 0.f ? 0.f : Way(reload, 0.f, 0.4f) - Way(reload, 0.72f, 1.f);
+		pose.leftHand = Apply(mat, Mix(onPump, load, away));
+		pose.rightHand =
+		  Apply(mat, MakeVector3(0.f, -8.f, 2.f) - MakeVector3(0.f, 3.f, 0.5f) * sprint.position);
 	}
 } // namespace ps2

@@ -1,7 +1,7 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 //
 // After `ClientPlayer::AddToSceneThirdPersonView` and the `ThirdPerson.as` skins in
-// `Resources/Scripts/Skin`.
+// `Resources/Scripts/Skin`, as they are in ZeroSpades.
 
 #include "bodies.h"
 
@@ -34,6 +34,9 @@ namespace ps2 {
 		constexpr float Pi = static_cast<float>(M_PI);
 
 		Vector3 ToColor(IntVector3 v) { return MakeVector3(v) / 255.f; }
+
+		/** Blocks between the eye and one's own body. With 1, as in ZeroSpades, the gun hides it. */
+		constexpr float BehindEye = 0.5f;
 
 		/** From the voxels of a body part to its joint. */
 		Matrix4 Voxels() { return Matrix4::Scale(-0.1f, -0.1f, 0.1f); }
@@ -110,8 +113,8 @@ namespace ps2 {
 			states[i].flash = 0.05f;
 	}
 
-	Bodies::Pose Bodies::GetPose(Player &p) {
-		const Vector3 front = p.GetFront();
+	Bodies::Pose Bodies::GetPose(Player &p) const {
+		const Vector3 front = p.GetSmoothFront();
 		const float yaw = atan2f(front.y, front.x) + Pi * .5f;
 		const float pitch = -atan2f(front.z, sqrtf(front.x * front.x + front.y * front.y));
 		const PlayerInput input = p.GetInput();
@@ -119,24 +122,45 @@ namespace ps2 {
 		  Matrix4::Translate(p.GetOrigin()) * Matrix4::Rotate(MakeVector3(0, 0, 1), yaw);
 
 		Pose pose;
-		const float swing = sinf(p.GetWalkAnimationProgress() * Pi * 2.f) * 0.6f;
-		const float ahead = Vector3::Dot(p.GetVelocity(), p.GetFront2D()) * 4.f,
-		            aside = Vector3::Dot(p.GetVelocity(), p.GetRight()) * 3.f;
+		const float swing = sinf(p.GetWalkAnimationProgress() * Pi * 2.f) * 3.f;
+		const float ahead = Vector3::Dot(p.GetVelocity(), p.GetFront2D()) * swing,
+		            aside = Vector3::Dot(p.GetVelocity(), p.GetRight()) * swing;
 		for (int i = 0; i < 2; i++) {
 			const float side = i ? -1.f : 1.f;
 			pose.legs[i] = lower *
-			               Matrix4::Translate(side * -0.25f, input.crouch ? 0.2f : 0.f, -0.1f) *
-			               Matrix4::Rotate(MakeVector3(1, 0, 0), side * swing * ahead) *
-			               Matrix4::Rotate(MakeVector3(0, 1, 0), side * swing * aside);
+			               Matrix4::Translate(side * -0.25f, input.crouch ? 0.25f : 0.f,
+			                                  input.crouch ? -0.05f : -0.1f) *
+			               Matrix4::Rotate(MakeVector3(1, 0, 0), side * ahead) *
+			               Matrix4::Rotate(MakeVector3(0, 1, 0), side * aside);
 		}
-		pose.torso = lower * Matrix4::Translate(0.f, 0.f, input.crouch ? -0.55f : -1.f);
-		pose.head = pose.torso * Matrix4::Rotate(MakeVector3(1, 0, 0), pitch);
+		pose.torso = lower * Matrix4::Translate(0.f, 0.f, input.crouch ? -0.5f : -1.f);
 
-		float armPitch = pitch;
-		if (input.sprint)
-			armPitch -= .5f;
-		if (p.GetTool() == Player::ToolSpade && p.GetWeaponInput().primary)
-			armPitch -= (1.f - p.GetSpadeAnimationProgress()) * 0.7f;
+		const bool isAiming = p.GetTool() == Player::ToolWeapon && p.GetWeaponInput().secondary;
+		const float breath = isAiming ? 0.f : sinf(p.GetWorld().GetTime());
+		pose.head = pose.torso * Matrix4::Translate(0.f, 0.f, input.crouch ? -0.05f : 0.f) *
+		            Matrix4::Rotate(MakeVector3(1, 0, 0), pitch - breath * 0.005f);
+
+		float armPitch = pitch + breath * 0.0075f - GetSprintState(p) * 0.9f;
+		switch (p.GetTool()) {
+			case Player::ToolSpade: {
+				const float bash = p.GetTimeToNextSpade(), dig = p.GetTimeToNextDig();
+				if (bash > 0.f)
+					armPitch -= std::min(bash / 0.2f, 1.f);
+				else if (p.GetWeaponInput().secondary && dig > 0.f)
+					armPitch -= 1.f - std::min(dig, 1.f);
+				break;
+			}
+			case Player::ToolBlock:
+				armPitch -= std::max(0.f, std::min(p.GetTimeToNextBlock() * 2.f, 1.f));
+				break;
+			case Player::ToolWeapon: // recoil
+				armPitch += std::max(p.GetWeapon().TimeToNextFire(), 0.f);
+				break;
+			case Player::ToolGrenade: // swing back for the throw
+				if (p.IsCookingGrenade())
+					armPitch += std::max(p.GetGrenadeCookTime(), 0.f) * Pi / 6.f;
+				break;
+		}
 		if (armPitch < 0.f)
 			armPitch = std::max(armPitch, -Pi * .5f) * .9f;
 		pose.arms = pose.torso * Matrix4::Translate(0.f, 0.f, input.crouch ? 0.f : 0.1f) *
@@ -286,6 +310,20 @@ namespace ps2 {
 			            });
 			if (hasShadow)
 				casts.push_back({top, sqrtf(dx * dx + dy * dy), firstPart, shown.size()});
+			if (isHidden && p->IsAlive() && IsInView(cam, eye + MakeVector3(0, 0, 1.2f), 1.8f, distance)) {
+				// what one sees of oneself: the arms are up to `ViewWeapon`, and all of it is
+				// far enough behind the eye to look past it
+				const Matrix4 behind = Matrix4::Translate(p->GetFront2D() * -BehindEye);
+				const Vector3 color = ToColor(p->GetColor());
+				const bool crouch = p->GetInput().crouch;
+				const Pose pose = GetPose(*p);
+				const Parts &parts = models->near;
+				for (const Matrix4 &leg : pose.legs)
+					shown.push_back({crouch ? &parts.legCrouch : &parts.leg, behind * leg * Voxels(), color,
+					                 light, true});
+				shown.push_back({crouch ? &parts.torsoCrouch : &parts.torso,
+				                 behind * pose.torso * Voxels(), color, light, true});
+			}
 			if (!isHidden && i < states.size() && states[i].flash > 0.f && p->IsAlive()) {
 				renderer.SetLight(MakeVector3(1.f, 1.f, 1.f));
 				renderer.AddDot(GetMuzzle(*p), 0.3f, RGBA(255, 210, 120));

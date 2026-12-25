@@ -52,6 +52,7 @@ namespace spades {
 			orientation = MakeVector3(1, 0, 0);
 			if (teamId) // quick hack for correct spawn orientation
 				orientation = MakeVector3(-1, 0, 0);
+			smoothOrientation = orientation;
 			eye = MakeVector3(0, 0, 0);
 			moveDistance = 0.f;
 			moveSteps = 0;
@@ -164,6 +165,10 @@ namespace spades {
 							listener->LocalPlayerPulledGrenadePin();
 					}
 				}
+			} else if (tool == ToolBlock && !IsLocalPlayer()) {
+				// nothing to do but to show it
+				if (weapInput.secondary && !newInput.secondary && world.GetTime() > nextBlockTime)
+					nextBlockTime = world.GetTime() + GetToolSecondaryDelay();
 			} else if (tool == ToolBlock) {
 				// work-around for bug that placing block
 				// occasionally becomes impossible
@@ -349,6 +354,21 @@ namespace spades {
 			SPADES_MARK_FUNCTION();
 
 			orientation = v;
+			if (!hasReportedOrientation) {
+				smoothOrientation = v;
+				hasReportedOrientation = true;
+			}
+		}
+
+		void Player::UpdateSmoothFront(float dt) {
+			SPADES_MARK_FUNCTION();
+
+			// from ZeroSpades
+			const Vector3 way = orientation - smoothOrientation;
+			if (way.GetLength() > 1.999f)
+				smoothOrientation = orientation; // no direction is the shorter one
+			else
+				smoothOrientation = (smoothOrientation + way * (1.f - expf(-dt / 0.158f))).Normalize();
 		}
 
 		void Player::Turn(float longitude, float latitude) {
@@ -499,6 +519,9 @@ namespace spades {
 					blockCursorPos = result.hitBlock + result.normal;
 				}
 
+			} else if (tool == ToolBlock) {
+				if (weapInput.primary && world.GetTime() > nextBlockTime)
+					nextBlockTime = world.GetTime() + GetToolPrimaryDelay();
 			} else if (tool == ToolWeapon) {
 			} else if (tool == ToolGrenade) {
 				if (holdingGrenade) {
@@ -1000,6 +1023,11 @@ namespace spades {
 			return orientation;
 		}
 
+		Vector3 Player::GetSmoothFront() {
+			SPADES_MARK_FUNCTION_DEBUG();
+			return IsLocalPlayer() ? orientation : smoothOrientation;
+		}
+
 		Vector3 Player::GetFront2D() {
 			SPADES_MARK_FUNCTION_DEBUG();
 			return MakeVector3(orientation.x, orientation.y, 0.f).Normalize();
@@ -1332,6 +1360,9 @@ namespace spades {
 		}
 
 		float Player::GetTimeToNextGrenade() { return nextGrenadeTime - world.GetTime(); }
+		float Player::GetTimeToNextSpade() { return nextSpadeTime - world.GetTime(); }
+		float Player::GetTimeToNextDig() { return nextDigTime - world.GetTime(); }
+		float Player::GetTimeToNextBlock() { return nextBlockTime - world.GetTime(); }
 
 		void Player::KilledBy(KillType type, Player &killer, int respawnTime) {
 			SPADES_MARK_FUNCTION();
@@ -1365,7 +1396,7 @@ namespace spades {
 			SPADES_MARK_FUNCTION_DEBUG();
 			Player::HitBoxes hb;
 
-			Vector3 front = GetFront();
+			Vector3 front = GetSmoothFront();
 
 			float yaw = atan2(front.y, front.x) + static_cast<float>(M_PI) * .5f;
 			float pitch = -atan2(front.z, sqrt(front.x * front.x + front.y * front.y));

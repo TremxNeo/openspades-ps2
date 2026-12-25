@@ -275,7 +275,7 @@ namespace ps2 {
 			if (light.player == hidden || light.dark || !player || !player->IsAlive() ||
 			    player->IsSpectator())
 				continue;
-			const Vector3 front = player->GetFront();
+			const Vector3 front = player->GetSmoothFront();
 			const Vector3 lamp = player->GetEye() + front * LampAhead + MakeVector3(0, 0, -LampUp);
 			const IntVector3 block = lamp.Floor();
 			if (map.IsSolidWrapped(block.x, block.y, block.z))
