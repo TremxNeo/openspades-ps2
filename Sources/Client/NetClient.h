@@ -55,6 +55,7 @@ namespace spades {
 
 		enum NetExtensionType {
 			ExtensionTypeDamageMarkers = 32,
+			ExtensionTypeFlashlight = 50,
 			ExtensionType128Player = 192,
 			ExtensionTypeMessageTypes = 193,
 			ExtensionTypeKickReason = 194,
@@ -105,6 +106,7 @@ namespace spades {
 			  {ExtensionTypeKickReason, 1},
 #ifdef OPENSPADES_PS2
 			  {ExtensionTypeDamageMarkers, 1},
+			  {ExtensionTypeFlashlight, 1},
 #endif
 			};
 
@@ -155,6 +157,10 @@ namespace spades {
 			void SendVersionEnhanced(const std::set<std::uint8_t> &propertyIds);
 			void SendSupportedExtensions();
 
+#ifdef OPENSPADES_PS2
+			void HandleFlashlightPacket(NetPacketReader &);
+#endif
+
 			/** What the server said why it ends the connection. */
 			std::string kickReason;
 
@@ -168,6 +174,9 @@ namespace spades {
 
 			/** Whether it says how much each hit of the local player has hurt. */
 			bool ServerReportsDamage() const { return HasExtension(ExtensionTypeDamageMarkers); }
+
+			/** Whether it is the server that switches flashlights, one's own as well. */
+			bool ServerSwitchesFlashlights() const { return HasExtension(ExtensionTypeFlashlight); }
 
 			std::string GetStatusString();
 
@@ -211,6 +220,10 @@ namespace spades {
 			void SendBlockAction(IntVector3, BlockActionType);
 			void SendBlockLine(IntVector3 v1, IntVector3 v2);
 			void SendReload();
+#ifdef OPENSPADES_PS2
+			/** Asks for it, if `ServerSwitchesFlashlights`. */
+			void SendFlashlight(bool on);
+#endif
 			void SendTool();
 			void SendGrenade(const Grenade &);
 			void SendHeldBlockColor();

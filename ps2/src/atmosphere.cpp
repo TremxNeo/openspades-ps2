@@ -31,13 +31,15 @@ namespace ps2 {
 		}
 
 		/**
-		 * How much the flashlight shows at a distance, straight ahead of it. The
-		 * numbers are from ClientPlayer::AddToSceneFirstPersonView.
+		 * How much the flashlight shows at a distance, straight ahead of it, as in
+		 * ClientPlayer::AddToSceneFirstPersonView.
 		 */
-		float Flashlight(float distance) {
-			const float v = Clamp(1.f - distance / 60.f);
+		float Flashlight(float distance, int reach) {
+			const float v = Clamp(1.f - distance / std::max(reach, 1));
 			return v * v;
 		}
+		/** `Gfx::Shine` takes what has no glow at all for the sky. */
+		constexpr float LeastGlow = 0.02f;
 	} // namespace
 
 	Lighting::Lighting(IntVector3 fogColor) {
@@ -92,9 +94,9 @@ namespace ps2 {
 			const float slant = 4.f / sqrtf(16.f + distance * distance);
 			const Vector3 seen =
 			  MakeVector3(1.f, 1.f, 1.f) - FogDensity((step + 0.5f) / Steps, style.fog);
-			const float glow = Flashlight(distance) * seen.y;
-			sides[step] = {seen.x, seen.y, seen.z, glow};
-			ground[step] = {seen.x, seen.y, seen.z, glow * slant};
+			const float glow = Flashlight(distance, style.lightReach) * seen.y;
+			sides[step] = {seen.x, seen.y, seen.z, std::max(glow, LeastGlow)};
+			ground[step] = {seen.x, seen.y, seen.z, std::max(glow * slant, LeastGlow)};
 		}
 	}
 
@@ -118,7 +120,8 @@ namespace ps2 {
 				const float squared = slant * slant;
 				seen *= 1.f - (0.02f + 0.98f * squared * squared * slant) * 0.9f;
 			}
-			water[step] = {seen.x, seen.y, seen.z, Flashlight(t * fogDistance) * 0.4f * seen.y};
+			const float glow = Flashlight(t * fogDistance, style.lightReach) * 0.4f * seen.y;
+			water[step] = {seen.x, seen.y, seen.z, std::max(glow, LeastGlow)};
 		}
 	}
 } // namespace ps2

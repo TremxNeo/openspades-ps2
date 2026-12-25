@@ -22,6 +22,7 @@
 #include "camera.h"
 #include "controls.h"
 #include "effects.h"
+#include "flashlights.h"
 #include "gfx.h"
 #include "hud.h"
 #include "lens_flare.h"
@@ -57,6 +58,9 @@ namespace ps2 {
 		bool IsWorldShown() const { return hud && !mapScreen.IsOpen(); }
 		/** Whether the last picture was one through the sights of a gun. */
 		bool IsZoomed() const { return zoomed; }
+		bool HasFlashlight() const { return flashlight; }
+		/** Those of other players, and the local player's, if the server switches it. */
+		const Flashlights &GetFlashlights() const { return flashlights; }
 		/** Has to follow a change of the video mode. */
 		void RefreshPictures() {
 			if (hud)
@@ -149,6 +153,8 @@ namespace ps2 {
 		virtual void ToolSelected() {}
 		virtual void ColorSelected() {}
 		virtual void ReloadStarted() {}
+		/** The local player wants the flashlight on or off. */
+		virtual void FlashlightPressed() { SwitchFlashlight(!flashlight, true); }
 
 		/**
 		 * Whoever the camera is with, or null if it is free: the local player, or the
@@ -164,6 +170,9 @@ namespace ps2 {
 		uint32_t GetBlockColor(spades::IntVector3 block);
 		void PlayRandom(SoundId first, int count, spades::Vector3 position,
 		                SoundParam param = SoundParam());
+
+		void SwitchFlashlight(bool on, bool audible);
+		Flashlights flashlights;
 
 		float yaw = 0.f, pitch = 0.f;
 		/** Where the camera is while nobody is watched. */

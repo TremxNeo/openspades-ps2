@@ -1,0 +1,83 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+#pragma once
+
+#include <map>
+#include <vector>
+
+#include <Client/World.h>
+#include <Core/Math.h>
+
+#include "atmosphere.h"
+#include "camera.h"
+#include "gfx.h"
+#include "net_events.h"
+
+namespace ps2 {
+	/**
+	 * The flashlights of other players, which a server tells everybody about: after
+	 * `Flashlight.cpp`, `FlashlightBudget.cpp` and `FlashlightGlare.cpp` of ZeroSpades.
+	 */
+	class Flashlights {
+	public:
+		using Beam = spades::client::FlashlightBeam;
+		/** `SetBeam` with this number is for all players that have no beam of their own. */
+		enum { Everybody = 255 };
+		/** Only the nearest ones shine on the map. The lamps of all can be seen. */
+		enum { MostBeams = 12 };
+
+		/** Switches all of them off. */
+		void Clear() { lights.clear(); }
+		void Switch(int player, bool on);
+		void SetBeam(int player, const Beam &beam) { beams[player] = beam; }
+		const Beam &GetBeam(int player) const;
+		/** The player has left. */
+		void Forget(int player);
+		std::size_t CountLit() const { return lights.size(); }
+
+		void Update(float dt);
+		/** True while a flashlight that flickers is off. */
+		bool IsDark(int player) const;
+
+		/**
+		 * Has to come after `Gfx::Scene` and `Gfx::Spotlight`.
+		 * @param hidden is the player whose eyes these are, or -1. That light is left out.
+		 */
+		void Draw(Gfx &gfx, const Camera &cam, spades::client::World &world,
+		          const Atmosphere &atmosphere, int hidden);
+
+	private:
+		/** The middle of the beam, and rings around it. */
+		enum { NumRings = 3, NumRays = 12, NumPoints = 1 + NumRings * NumRays };
+		struct Light {
+			int player;
+			/** Seconds since it was switched on. */
+			float age;
+			/** Seconds until it goes out, or on again. */
+			float flickerLeft;
+			bool dark;
+			/** How much one can see of the lamp, 0 to 1. */
+			float shown;
+			bool measured;
+			/** Where the beam falls on the map, and how bright it is there. */
+			spades::Vector3 points[NumPoints];
+			/** The direction in which the block looks there. */
+			spades::IntVector3 sides[NumPoints];
+			float bright[NumPoints];
+			int brightest;
+		};
+		std::vector<Light> lights;
+		std::map<int, Beam> beams;
+		/** The light that was the last to be measured. */
+		int lastMeasured = -1;
+		float sinceDrawn = 0.f;
+		static std::vector<SolidVertex> triangles;
+
+		static void Measure(Light &light, const Beam &beam, const spades::client::GameMap &map,
+		                    spades::Vector3 lamp, spades::Vector3 front);
+		static void AddTriangles(const Light &light, const Beam &beam, const Camera &cam,
+		                         const Atmosphere &atmosphere);
+		static void DrawLamp(Gfx &gfx, const Camera &cam, Light &light, const Beam &beam,
+		                     const spades::client::GameMap &map, const Atmosphere &atmosphere,
+		                     spades::Vector3 lamp, spades::Vector3 front, float dt);
+	};
+} // namespace ps2

@@ -41,6 +41,7 @@ namespace ps2 {
 		void ToolSelected() override { net->SendTool(); }
 		void ColorSelected() override { net->SendHeldBlockColor(); }
 		void ReloadStarted() override { net->SendReload(); }
+		void FlashlightPressed() override;
 
 		// IWorldListener
 		void PlayerThrewGrenade(spades::client::Player &,
@@ -66,6 +67,8 @@ namespace ps2 {
 		                           const std::string &) override;
 		void ServerSentMessage(const std::string &) override;
 		void PlayerDamaged(spades::client::Player &, int amount) override;
+		void PlayerSwitchedFlashlight(spades::client::Player &, bool on, bool now) override;
+		void FlashlightChanged(int playerId, const spades::client::FlashlightBeam &) override;
 		void PlayerCapturedIntel(spades::client::Player &) override;
 		void PlayerPickedIntel(spades::client::Player &) override;
 		void PlayerDropIntel(spades::client::Player &) override;

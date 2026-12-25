@@ -41,7 +41,11 @@ namespace ps2 {
 		int GetNumFaces() const { return numFaces; }
 
 		void Scene(const BlockScene &scene, const Solids &solids) override;
-		void Spotlight(float x, float y, float radiusX, float radiusY, float strength) override;
+		void Spotlight(float x, float y, float radiusX, float radiusY, float strength,
+		               spades::Vector3 color) override;
+		void Shine(const SolidVertex *vertices, int count) override;
+		/** Otherwise there is only depth for the last band of the picture. */
+		bool CanHideLight() const override { return bandHeight >= gs->Height; }
 		void Held(const Solids &solids) override;
 		void Rect(float x, float y, float w, float h, uint32_t color) override;
 		void Image(float x, float y, float w, float h, float u, float v, float uw, float vh,
@@ -97,6 +101,10 @@ namespace ps2 {
 		float scaleY = 1.f;
 
 		void SetMode(Settings::Video video);
+		/** Prepares to add the picture to itself. Its alpha stays as it is until `ReturnToFrame`. */
+		void ReadFrame(u64 test, u64 blend, u64 prim);
+		/** Texture coordinates for `ReadFrame`. */
+		u64 FrameTexel(float x, float y) const;
 		bool HasRoom(int words) const { return cursor + words < limit; }
 		/** Position in the layout to a register value. */
 		u64 At(float x, float y, u32 z = 0) const;

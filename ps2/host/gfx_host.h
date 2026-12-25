@@ -19,7 +19,10 @@ namespace ps2 {
 		void SetSheet(std::vector<uint32_t> pixels, int width, int height);
 
 		void Scene(const BlockScene &scene, const Solids &solids) override;
-		void Spotlight(float x, float y, float radiusX, float radiusY, float strength) override;
+		void Spotlight(float x, float y, float radiusX, float radiusY, float strength,
+		               spades::Vector3 color) override;
+		void Shine(const SolidVertex *vertices, int count) override;
+		bool CanHideLight() const override { return hidesLight; }
 		void Held(const Solids &solids) override;
 		void Rect(float x, float y, float w, float h, uint32_t color) override;
 		void Image(float x, float y, float w, float h, float u, float v, float uw, float vh,
@@ -33,6 +36,8 @@ namespace ps2 {
 		void Minimap(const uint16_t *pixels, bool changed, float left, float top, float size, float x,
 		             float y) override;
 
+		/** As in 480p. */
+		bool hidesLight = true;
 		/** Samples per pixel for `Scene`. */
 		int samples = 1;
 		/** Faces that nobody drew: too close, but in a batch that does not say so. */

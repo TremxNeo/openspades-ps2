@@ -16,6 +16,7 @@
 #include <Core/VoxelModel.h>
 
 #include "../src/aim_assist.h"
+#include "../src/flashlights.h"
 #include "../src/pace.h"
 #include "../src/shadow.h"
 #include "../src/smoothing.h"
@@ -279,7 +280,104 @@ namespace {
 		Check(phone.GetSamples() == 1, "and less if it is too slow");
 	}
 
-	/** Compares the shadow of a box with following the sun's rays through the map. */
+	/** The light has to fall where it should, and nowhere else. */
+	void CheckFlashlights(HostGfx &gfx, const std::string &out) {
+		using spades::Vector3;
+		using spades::client::Player;
+		using spades::client::World;
+		// flat ground, a wall with steps in front of it, and another one to hide behind
+		auto map = spades::Handle<GameMap>::New();
+		for (int x = 0; x < 512; x++)
+			for (int y = 0; y < 512; y++) {
+				const int top = x == 120 ? 46 : x > 115 && x < 120 && y > 105 ? 58 - (x - 116) : 58;
+				const bool screen = x == 104 && y >= 84 && y < 92;
+				for (int z = 0; z < 64; z++)
+					map->Set(x, y, z, z >= (screen ? 50 : top), 0x507080 | (100U << 24), true);
+			}
+		View view(map);
+		World world(std::make_shared<spades::client::GameProperties>(
+		  spades::ProtocolVersion::v075));
+		world.SetMap(map);
+		auto put = [&](int id, Vector3 at, Vector3 front) {
+			world.SetPlayer(id, std::unique_ptr<Player>(new Player(
+			                      world, id, RIFLE_WEAPON, 0, at, spades::IntVector3(0, 0, 0))));
+			world.GetPlayer(id)->SetPosition(at);
+			world.GetPlayer(id)->SetOrientation(front.Normalize());
+		};
+		const Camera cam =
+		  Camera::Look(MakeVector3(92.f, 99.f, 53.f), MakeVector3(1.f, 0.05f, 0.1f).Normalize(),
+		               0.55f, 1.4286f);
+		for (int i = 0; i < 200; i++)
+			view.world->Prepare(cam, Distance, 0.f);
+		// how much brighter the picture is at a place on the map
+		std::vector<uint32_t> before;
+		auto shot = [&](Flashlights &lights, const char *name) {
+			gfx.Clear();
+			gfx.Scene(view.world->GetScene(), Solids());
+			before.clear();
+			for (int y = 0; y < HostGfx::Height; y++)
+				for (int x = 0; x < HostGfx::Width; x++)
+					before.push_back(gfx.At(x, y));
+			for (int i = 0; i < 60; i++)
+				lights.Update(1.f / 60.f);
+			lights.Draw(gfx, cam, world, *view.air, -1);
+			gfx.Save(out + "/" + name + ".ppm");
+		};
+		auto gain = [&](Vector3 at) {
+			float x, y;
+			cam.ViewToScreen(cam.ToView(at), x, y);
+			const int i = static_cast<int>(x), j = static_cast<int>(y);
+			if (i < 0 || j < 0 || i >= HostGfx::Width || j >= HostGfx::Height)
+				return -1.f;
+			return static_cast<float>(gfx.At(i, j) & 255) /
+			         static_cast<float>(before[static_cast<std::size_t>(j * HostGfx::Width + i)] & 255) -
+			       1.f;
+		};
+		Flashlights lights;
+		lights.Switch(3, true);
+		put(3, MakeVector3(106.f, 100.f, 55.7f), MakeVector3(1, 0, 0));
+		shot(lights, "flashlight_wall");
+		const float middle = gain(MakeVector3(120.f, 100.f, 55.5f)),
+		            edge = gain(MakeVector3(120.f, 95.f, 55.5f)),
+		            ground = gain(MakeVector3(113.f, 100.f, 58.f)),
+		            away = gain(MakeVector3(120.f, 84.f, 52.f)),
+		            closer = gain(MakeVector3(103.f, 102.f, 58.f));
+		std::printf("     light: middle %.2f, beside it %.2f, ground %.2f, far beside %.2f, behind %.2f\n",
+		            middle, edge, ground, away, closer);
+		Check(middle > 0.5f && edge > 0.05f && edge < middle && ground > 0.05f && away == 0.f &&
+		        closer == 0.f,
+		      "somebody's flashlight shines on what is in front of it");
+		put(3, MakeVector3(106.f, 100.f, 55.7f), MakeVector3(1, 1, 0.1f));
+		shot(lights, "flashlight_steps");
+		put(3, MakeVector3(110.f, 88.f, 55.7f), MakeVector3(-1, 0, 0));
+		shot(lights, "flashlight_hidden");
+		const float screen = gain(MakeVector3(104.f, 91.5f, 55.f));
+		std::printf("     behind a wall: %.2f\n", screen);
+		Check(screen == 0.f, "but not through a wall");
+		put(3, MakeVector3(110.f, 101.f, 55.7f), MakeVector3(-1, -0.1f, -0.1f));
+		Flashlights::Beam blue;
+		blue.color[0] = blue.color[1] = 20;
+		blue.color[2] = 255;
+		lights.SetBeam(3, blue);
+		shot(lights, "flashlight_lamp");
+		const float lamp = gain(MakeVector3(109.6f, 101.f, 55.5f));
+		Check(lamp > 0.3f, "and one sees the lamp");
+		lights.Switch(3, false);
+		shot(lights, "flashlight_off");
+		Check(gain(MakeVector3(109.6f, 101.f, 55.5f)) == 0.f && lights.CountLit() == 0,
+		      "until it is off again");
+		blue.flicker = 128;
+		lights.SetBeam(Flashlights::Everybody, blue);
+		lights.Switch(4, true);
+		int dark = 0;
+		for (int i = 0; i < 60000; i++) {
+			lights.Update(1.f / 60.f);
+			dark += lights.IsDark(4);
+		}
+		std::printf("     flickering: dark for %.0f%% of the time\n", dark / 600.f);
+		Check(dark > 12000 && dark < 18000, "a flickering one is dark as often as the server says");
+	}
+
 	/** Only for enemies that one can see, and only while the crosshair is close to them. */
 	void CheckAimAssist() {
 		using spades::Vector3;
@@ -396,6 +494,7 @@ namespace {
 		      "without a map there are no walls");
 	}
 
+	/** Compares the shadow of a box with following the sun's rays through the map. */
 	void CheckShadow() {
 		auto map = spades::Handle<GameMap>::New();
 		const auto ground = [](int x, int y) { return 58 + (x * 7 + y * 5 + x * y) % 4; };
@@ -509,6 +608,7 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	CheckShadow();
 	CheckRooms();
 	CheckAimAssist();
+	CheckFlashlights(gfx, out);
 	CheckFaces(gfx);
 
 	spades::MemoryStream stream(reinterpret_cast<const char *>(vxl.data()), vxl.size());

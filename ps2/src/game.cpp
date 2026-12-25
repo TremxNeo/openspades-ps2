@@ -78,6 +78,7 @@ namespace ps2 {
 		effects.reset();
 		worldView.reset();
 		surface.reset();
+		flashlights.Clear();
 		world = std::move(newWorld);
 		watched = -1;
 	}
@@ -113,6 +114,15 @@ namespace ps2 {
 	}
 
 #pragma mark - Controls
+
+	void Game::SwitchFlashlight(bool on, bool audible) {
+		if (on == flashlight)
+			return;
+		flashlight = on;
+		flashlightTime = 0.f;
+		if (audible)
+			audio.PlayMessage(SoundId::Flashlight);
+	}
 
 	void Game::SelectColor(int index) {
 		paletteIndex = index & 63;
@@ -193,11 +203,8 @@ namespace ps2 {
 
 		if (pressed & ButtonLeft)
 			settings.ChangeSmallMap(1);
-		if (pressed & ButtonRight) {
-			flashlight = !flashlight;
-			flashlightTime = 0.f;
-			audio.PlayMessage(SoundId::Flashlight);
-		}
+		if (pressed & ButtonRight)
+			FlashlightPressed();
 
 		if (pressed & ButtonR1)
 			SelectNextTool(1);
@@ -411,6 +418,7 @@ namespace ps2 {
 
 		bodies.Update(dt, *world);
 		effects->Update(dt);
+		flashlights.Update(dt);
 		surface->Update();
 		hud->Update(dt, settings.smallMap);
 		fogWait = std::max(fogWait - dt, 0.f);
@@ -752,9 +760,15 @@ namespace ps2 {
 			return;
 		float x, y;
 		cam.ViewToScreen(v, x, y);
-		// it shines 45 degrees to each side
-		gfx.Spotlight(x, y, ViewW * 0.5f / cam.tanX, ViewH * 0.5f / cam.tanY,
-		              1.f - expf(flashlightTime * -5.f));
+		// usually, it shines 45 degrees to each side
+		const Flashlights::Beam &beam = flashlights.GetBeam(GetPlayer().GetId()), usual;
+		const float edge = std::min(tanf(beam.cone * (3.14159265f / 512.f)), 4.f);
+		Vector3 color = Gfx::SpotlightColor();
+		color.x *= static_cast<float>(beam.color[0]) / usual.color[0];
+		color.y *= static_cast<float>(beam.color[1]) / usual.color[1];
+		color.z *= static_cast<float>(beam.color[2]) / usual.color[2];
+		gfx.Spotlight(x, y, ViewW * 0.5f / cam.tanX * edge, ViewH * 0.5f / cam.tanY * edge,
+		              1.f - expf(flashlightTime * -5.f), color);
 	}
 	void Game::PrepareAtmosphere(const Camera &cam) {
 		const IntVector3 fogColor = world->GetFogColor();
@@ -765,6 +779,8 @@ namespace ps2 {
 		wanted.sunlight = settings.sunlight;
 		wanted.fog = settings.naturalFog;
 		wanted.water = settings.waves;
+		if (IsAlive())
+			wanted.lightReach = flashlights.GetBeam(GetPlayer().GetId()).reach;
 		// a server can change the colour all the time
 		const bool newFog = !(fogColor == shownFog) && fogWait <= 0.f;
 		if (!(wanted == style) || distance != shownDistance || newFog) {
@@ -807,8 +823,9 @@ namespace ps2 {
 			AddBlockCursor(renderer);
 		gfx.Scene(worldView->GetScene(), renderer.Get());
 		renderer.Clear();
-		if (flashlight && local)
+		if (flashlight && local && !flashlights.IsDark(local->GetId()))
 			DrawFlashlight(gfx, cam);
+		flashlights.Draw(gfx, cam, *world, atmosphere, local ? local->GetId() : -1);
 		effects->DrawSmoke(gfx, cam, atmosphere);
 
 		if (local) {

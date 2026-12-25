@@ -158,6 +158,8 @@ namespace ps2 {
 		leftOver = worldAge = 0.f;
 		hudState.aimedAt.clear();
 		hudState.watched.clear();
+		if (net && net->ServerSwitchesFlashlights())
+			SwitchFlashlight(false, false);
 		audio.SetMuted(newWorld != nullptr);
 	}
 
@@ -499,6 +501,23 @@ namespace ps2 {
 			damageNumbers.Add(p.GetId(), amount, p.GetEye());
 	}
 
+	void OnlineGame::FlashlightPressed() {
+		if (net->ServerSwitchesFlashlights())
+			net->SendFlashlight(!HasFlashlight()); // it answers
+		else
+			Game::FlashlightPressed();
+	}
+
+	void OnlineGame::PlayerSwitchedFlashlight(Player &p, bool on, bool now) {
+		flashlights.Switch(p.GetId(), on);
+		if (IsLocal(p))
+			SwitchFlashlight(on, now);
+	}
+
+	void OnlineGame::FlashlightChanged(int playerId, const spades::client::FlashlightBeam &beam) {
+		flashlights.SetBeam(playerId, beam);
+	}
+
 	void OnlineGame::AnnounceIntel(Player &p, const char *what) {
 		const int other = 1 - p.GetTeamId();
 		const std::string verb = std::string(" ") + what + " ";
@@ -555,12 +574,15 @@ namespace ps2 {
 			if (IsWatching(p))
 				WatchNobody();
 		}
+		flashlights.Forget(p.GetId());
 		messages.AddChat("Player " + Messages::TeamColored(p.GetName(), p.GetTeamId()) +
 		                 " has left");
 	}
 
 	void OnlineGame::PlayerKilledPlayer(Player &killer, Player &victim, KillType type) {
 		Game::PlayerKilledPlayer(killer, victim, type);
+		if (net->ServerSwitchesFlashlights())
+			PlayerSwitchedFlashlight(victim, false, false);
 		if (IsLocal(victim)) {
 			keyboard.Close();
 			hudState.aimedAt.clear();

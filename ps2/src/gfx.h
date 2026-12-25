@@ -238,8 +238,18 @@ namespace ps2 {
 		 * less towards the edge. Has to come right after `Scene`. The light reaches
 		 * `radiusX` and `radiusY` far, but most of it is in the middle third.
 		 */
-		virtual void Spotlight(float x, float y, float radiusX, float radiusY,
-		                       float strength) = 0;
+		virtual void Spotlight(float x, float y, float radiusX, float radiusY, float strength,
+		                       spades::Vector3 color = SpotlightColor()) = 0;
+		/** Its usual colour, as in ClientPlayer::AddToSceneFirstPersonView. */
+		static spades::Vector3 SpotlightColor() { return spades::MakeVector3(1.f, .6f, .4f); }
+
+		/**
+		 * Makes the parts of the map behind triangles brighter: their own colour times `color`
+		 * (0x80 = 1) is added. Has to come after `Scene`. What is closer than the triangles
+		 * stays as it is, if `CanHideLight`, and so does the sky.
+		 */
+		virtual void Shine(const SolidVertex *vertices, int count) = 0;
+		virtual bool CanHideLight() const = 0;
 
 		/**
 		 * In front of everything so far, for the camera of `Scene`. The depth decides
@@ -301,8 +311,6 @@ namespace ps2 {
 		static constexpr SpotlightRing SpotlightRings[NumSpotlightRings] = {
 		  {0.f, 1.f},   {.24f, .97f}, {.29f, .8f}, {.34f, .3f},
 		  {.42f, .2f}, {.62f, .08f}, {.92f, 0.f}};
-		/** Its colour, as in ClientPlayer::AddToSceneFirstPersonView. */
-		static constexpr float SpotlightColor[3] = {1.f, .6f, .4f};
 
 		float squeeze = 1.f, squeezeOffset = 0.f;
 		float Squeezed(float x) const { return x * squeeze + squeezeOffset; }

@@ -47,8 +47,11 @@ namespace ps2 {
 		/** What to follow the desktop version in. */
 		struct Style {
 			bool sunlight = true, fog = true, water = true;
+			/** How many blocks one's flashlight reaches. */
+			uint8_t lightReach = 60;
 			bool operator==(const Style &s) const {
-				return sunlight == s.sunlight && fog == s.fog && water == s.water;
+				return sunlight == s.sunlight && fog == s.fog && water == s.water &&
+				       lightReach == s.lightReach;
 			}
 		};
 

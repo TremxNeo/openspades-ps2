@@ -3,6 +3,7 @@
 // Stands in for `Client/Client.h`: what `NetClient` needs from it.
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include <Client/World.h>
@@ -11,6 +12,15 @@
 
 namespace spades {
 	namespace client {
+		/** As the server describes it, in its units. These numbers are the usual flashlight. */
+		struct FlashlightBeam {
+			/** How many blocks it reaches, and how wide it is, in 256ths of 180 degrees. */
+			uint8_t reach = 60, cone = 128;
+			uint8_t color[3] = {255, 179, 128};
+			/** Which part of the time it is dark, in 512ths. */
+			uint8_t flicker = 0;
+		};
+
 		class Client {
 		public:
 			virtual ~Client() {}
@@ -31,6 +41,10 @@ namespace spades {
 			virtual void ServerSentMessage(const std::string &) = 0;
 			/** By the local player, if `NetClient::ServerReportsDamage`. */
 			virtual void PlayerDamaged(Player &, int amount) = 0;
+			/** `now` is false if it has been like that for a while. */
+			virtual void PlayerSwitchedFlashlight(Player &, bool on, bool now) = 0;
+			/** For the player with this number, or for all others if it is 255. */
+			virtual void FlashlightChanged(int playerId, const FlashlightBeam &) = 0;
 			virtual void PlayerCapturedIntel(Player &) = 0;
 			virtual void PlayerPickedIntel(Player &) = 0;
 			virtual void PlayerDropIntel(Player &) = 0;

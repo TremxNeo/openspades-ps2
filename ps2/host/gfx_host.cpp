@@ -203,24 +203,47 @@ namespace ps2 {
 		}
 	}
 
-	void HostGfx::Spotlight(float x, float y, float radiusX, float radiusY, float strength) {
+	void HostGfx::Shine(const SolidVertex *vertices, int count) {
+		const std::vector<uint32_t> before = this->color;
+		for (int i = 0; i + 2 < count; i += 3) {
+			const SolidVertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
+			Rasterize(a.x, a.y, b.x, b.y, c.x, c.y, [&](int x, int y, float wa, float wb, float wc) {
+				const int at = y * Width + x;
+				if (!(before[at] >> 24) ||
+				    (hidesLight && a.depth * wa + b.depth * wb + c.depth * wc <= depth[at]))
+					return;
+				uint32_t out = before[at] & 0xff000000U;
+				for (int k = 0; k < 24; k += 8) {
+					const auto part = [k](uint32_t v) { return static_cast<float>((v >> k) & 255U); };
+					const float light = part(a.color) * wa + part(b.color) * wb + part(c.color) * wc;
+					const float sum = part(this->color[at]) + part(before[at]) * light / 128.f;
+					out |= (uint32_t)std::min(sum, 255.f) << k;
+				}
+				this->color[at] = out;
+			});
+		}
+	}
+
+	void HostGfx::Spotlight(float x, float y, float radiusX, float radiusY, float strength,
+	                        spades::Vector3 light) {
+		const float parts[3] = {light.x, light.y, light.z};
 		for (int j = 0; j < Height; j++)
 			for (int i = 0; i < Width; i++) {
 				const float dx = (i + 0.5f - x) / radiusX, dy = (j + 0.5f - y) / radiusY;
 				const float r = std::sqrt(dx * dx + dy * dy);
-				float light = 0.f;
+				float bright = 0.f;
 				for (int k = 1; k < NumSpotlightRings; k++) {
 					const SpotlightRing &a = SpotlightRings[k - 1], &b = SpotlightRings[k];
 					if (r >= a.radius && r < b.radius)
-						light = a.brightness + (b.brightness - a.brightness) * (r - a.radius) /
+						bright = a.brightness + (b.brightness - a.brightness) * (r - a.radius) /
 						                         (b.radius - a.radius);
 				}
 				uint32_t &p = color[j * Width + i];
-				const float gain = std::min((p >> 24) / 128.f * light * strength, 1.99f);
-				uint32_t out = 0x80000000U;
+				const float gain = std::min((p >> 24) / 128.f * bright * strength, 1.99f);
+				uint32_t out = p & 0xff000000U;
 				for (int k = 0; k < 3; k++) {
 					const float v = (p >> (k * 8)) & 255;
-					out |= (uint32_t)std::min(v + v * SpotlightColor[k] * gain, 255.f) << (k * 8);
+					out |= (uint32_t)std::min(v + v * parts[k] * gain, 255.f) << (k * 8);
 				}
 				p = out;
 			}

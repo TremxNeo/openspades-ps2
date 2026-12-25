@@ -98,6 +98,14 @@ namespace spades {
 				PacketTypeVersionSend = 34,     // C2S
 				PacketTypeExtensionInfo = 60,
 				PacketTypeDamageMarker = 96, // S2C
+				PacketTypeFlashlight = 114,  // S2C2P
+			};
+
+			/** The second byte of `PacketTypeFlashlight`. */
+			enum FlashlightPacketType {
+				FlashlightPacketTypeLight = 0,      // S2C2P
+				FlashlightPacketTypeLightState = 1, // S2C
+				FlashlightPacketTypeLightConfig = 2 // S2C
 			};
 
 			enum class VersionInfoPropertyId : std::uint8_t {
@@ -792,6 +800,7 @@ namespace spades {
 					if (stmp::optional<Player &> p = GetPlayerOrNull(pId))
 						client->PlayerDamaged(*p, amount);
 				} break;
+				case PacketTypeFlashlight: HandleFlashlightPacket(reader); break;
 #endif
 				case PacketTypePositionData: {
 					Player &p = GetLocalPlayer();
@@ -1803,6 +1812,59 @@ namespace spades {
 			wri.Write((uint8_t)team);
 			enet_peer_send(peer, 0, wri.CreatePacket());
 		}
+
+#ifdef OPENSPADES_PS2
+		void NetClient::HandleFlashlightPacket(NetPacketReader &reader) {
+			SPADES_MARK_FUNCTION();
+			const std::size_t length = reader.GetData().size();
+			if (!ServerSwitchesFlashlights() || length < 2 || !GetWorld())
+				return;
+			switch (reader.ReadByte()) {
+				case FlashlightPacketTypeLight: {
+					if (length < 4)
+						break;
+					const int pId = reader.ReadByte();
+					const bool on = reader.ReadByte() != 0;
+					if (stmp::optional<Player &> p = GetPlayerOrNull(pId))
+						client->PlayerSwitchedFlashlight(*p, on, true);
+				} break;
+				case FlashlightPacketTypeLightState: {
+					// a bit for each player, and those that are not in it are off
+					uint8_t bits = 0;
+					for (std::size_t i = 0; i < GetWorld()->GetNumPlayerSlots(); i++) {
+						if (i % 8 == 0)
+							bits = 2 + i / 8 < length ? reader.ReadByte() : 0;
+						if (stmp::optional<Player &> p = GetPlayerOrNull(static_cast<int>(i)))
+							client->PlayerSwitchedFlashlight(*p, (bits >> (i % 8) & 1) != 0, false);
+					}
+				} break;
+				case FlashlightPacketTypeLightConfig: {
+					if (length < 9)
+						break;
+					const int pId = reader.ReadByte();
+					FlashlightBeam beam;
+					beam.reach = reader.ReadByte();
+					beam.cone = reader.ReadByte();
+					for (uint8_t &part : beam.color)
+						part = reader.ReadByte();
+					beam.flicker = reader.ReadByte();
+					client->FlashlightChanged(pId, beam);
+				} break;
+				default: break; // from a later version
+			}
+		}
+
+		void NetClient::SendFlashlight(bool on) {
+			SPADES_MARK_FUNCTION();
+			if (!ServerSwitchesFlashlights())
+				return;
+			NetPacketWriter wri(PacketTypeFlashlight);
+			wri.Write((uint8_t)FlashlightPacketTypeLight);
+			wri.Write((uint8_t)GetLocalPlayer().GetId());
+			wri.Write((uint8_t)(on ? 1 : 0));
+			enet_peer_send(peer, 0, wri.CreatePacket());
+		}
+#endif
 
 		void NetClient::SendHandShakeValid(int challenge) {
 			SPADES_MARK_FUNCTION();

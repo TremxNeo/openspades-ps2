@@ -1,0 +1,327 @@
+// OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
+//
+// ZeroSpades has a real spotlight for the nearest flashlights, and a glow where the
+// middle of the others falls on the map. Here, each of them shines a few rays on the map.
+// What is between the places that they hit becomes brighter.
+
+#include "flashlights.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include <Client/GameMap.h>
+#include <Client/Player.h>
+
+#include "assets.h"
+#include "clip.h"
+
+using spades::IntVector3;
+using spades::MakeVector3;
+using spades::Vector3;
+using spades::client::GameMap;
+using spades::client::Player;
+using spades::client::World;
+
+namespace ps2 {
+	std::vector<SolidVertex> Flashlights::triangles;
+
+	namespace {
+		constexpr float Pi = 3.14159265f;
+		/** How far the rings are from the middle, where 1 is the edge, and how bright. */
+		constexpr float RingRadius[] = {.22f, .4f, .8f}, RingBrightness[] = {.97f, .25f, 0.f};
+		/** How bright the middle is, compared with what it shines on. */
+		constexpr float Strength = 1.5f;
+		/** Lights that get their rays anew in each frame, one after the other. */
+		constexpr int MeasuredPerFrame = 2;
+		/**
+		 * The map is not as flat as the triangles. So these are a little closer to the eye than
+		 * they should be: by this part of the distance, and at most so many blocks.
+		 */
+		constexpr float LiftPart = 0.12f, MostLift = 1.5f;
+		/** The lamp is on the forehead. */
+		constexpr float LampAhead = 0.45f, LampUp = 0.15f;
+
+		float Clamp(float v) { return std::max(0.f, std::min(v, 1.f)); }
+
+		float ConeAngle(const Flashlights::Beam &beam) { return beam.cone * (Pi / 256.f); }
+
+		int Steps(Vector3 way) {
+			return static_cast<int>(fabsf(way.x) + fabsf(way.y) + fabsf(way.z)) + 1;
+		}
+
+		/** Seconds until a flickering light changes: often short, and sometimes long. */
+		float FlickerTime(const Flashlights::Beam &beam, bool dark) {
+			const float darkness = beam.flicker / 512.f;
+			const float mean = dark ? 0.07f : 0.07f * (1.f - darkness) / darkness;
+			return std::max(-mean * logf(1.f - spades::SampleRandomFloat() * 0.999f), 0.02f);
+		}
+	} // namespace
+
+	const Flashlights::Beam &Flashlights::GetBeam(int player) const {
+		static const Beam usual;
+		auto it = beams.find(player);
+		if (it == beams.end())
+			it = beams.find(Everybody);
+		return it == beams.end() ? usual : it->second;
+	}
+
+	void Flashlights::Switch(int player, bool on) {
+		auto it = std::find_if(lights.begin(), lights.end(),
+		                       [=](const Light &light) { return light.player == player; });
+		if (!on && it != lights.end()) {
+			lights.erase(it);
+		} else if (on && it == lights.end()) {
+			Light light = Light();
+			light.player = player;
+			lights.push_back(light);
+		}
+	}
+
+	void Flashlights::Forget(int player) {
+		Switch(player, false);
+		beams.erase(player);
+	}
+
+	bool Flashlights::IsDark(int player) const {
+		for (const Light &light : lights)
+			if (light.player == player)
+				return light.dark;
+		return false;
+	}
+
+	void Flashlights::Update(float dt) {
+		sinceDrawn += dt;
+		for (Light &light : lights) {
+			light.age += dt;
+			const Beam &beam = GetBeam(light.player);
+			if (!beam.flicker) {
+				light.dark = false;
+				light.flickerLeft = 0.f;
+				continue;
+			}
+			light.flickerLeft -= dt;
+			if (light.flickerLeft <= 0.f) {
+				light.dark = !light.dark;
+				light.flickerLeft = FlickerTime(beam, light.dark);
+			}
+		}
+	}
+
+	void Flashlights::Measure(Light &light, const Beam &beam, const GameMap &map, Vector3 lamp,
+	                          Vector3 front) {
+		light.measured = true;
+		light.brightest = 0;
+		const float edge = std::min(tanf(ConeAngle(beam) * 0.5f), 4.f);
+		const Vector3 right = Vector3::Cross(front, MakeVector3(0.f, 0.f, -1.f)).Normalize();
+		const Vector3 up = Vector3::Cross(right, front);
+		const float reach = beam.reach;
+		/** How far the last points hit something, measured along the middle of the beam. */
+		float ahead[NumPoints];
+		for (int i = 0; i < NumPoints; i++) {
+			const int ring = (i - 1) / NumRays;
+			Vector3 way = front;
+			if (i) {
+				const float angle = (i - 1) % NumRays * (2.f * Pi / NumRays);
+				way += (right * cosf(angle) + up * sinf(angle)) * (RingRadius[ring] * edge);
+			}
+			const float length = way.GetLength();
+			const GameMap::RayCastResult hit = map.CastRay2(lamp, way, Steps(way * (reach / length)));
+			const float distance = hit.hit ? (hit.hitPos - lamp).GetLength() : reach;
+			ahead[i] = distance / length;
+			light.sides[i] = hit.normal;
+			light.bright[i] = 0.f;
+			if (!hit.hit || hit.startSolid || distance >= reach) {
+				// Beyond the edge of a wall, the light goes on as if there was more of it, or the
+				// triangles would bend away from the wall before they get to the edge.
+				const int inside = ring > 0 ? i - NumRays : 0;
+				ahead[i] = i ? ahead[inside] : reach;
+				light.sides[i] = i ? light.sides[inside] : IntVector3::Make(0, 0, 0);
+				light.points[i] = lamp + way * ahead[i];
+				continue;
+			}
+			light.points[i] = hit.hitPos;
+			// how directly it hits the block
+			const float facing =
+			  -Vector3::Dot(way, MakeVector3(hit.normal.x, hit.normal.y, hit.normal.z)) / length;
+			const float left = 1.f - distance / reach;
+			light.bright[i] =
+			  (i ? RingBrightness[ring] : 1.f) * left * left * Clamp(facing * 1.5f + 0.1f);
+			if (light.bright[i] > light.bright[light.brightest])
+				light.brightest = i;
+		}
+	}
+
+	void Flashlights::AddTriangles(const Light &light, const Beam &beam, const Camera &cam,
+	                               const Atmosphere &atmosphere) {
+		Corner corners[NumPoints];
+		const float strength = Strength * (1.f - expf(light.age * -5.f));
+		for (int i = 0; i < NumPoints; i++) {
+			const Vector3 v = cam.ToView(light.points[i]);
+			const Vector3 way = MakeVector3(cam.x, cam.y, cam.z) - light.points[i];
+			const IntVector3 side = light.sides[i];
+			// nobody sees the light on a wall from behind
+			const bool visible = side.x * way.x + side.y * way.y + side.z * way.z > 0.f;
+			const float seen = atmosphere.GetFog(sqrtf(way.x * way.x + way.y * way.y)).g;
+			corners[i] = {v.x, v.y, v.z, visible ? light.bright[i] * strength * seen : 0.f, 0.f};
+		}
+
+		const ViewClipper clipper(cam, 0.1f);
+		const float scaleX = ViewW * 0.5f / cam.tanX, scaleY = ViewH * 0.5f / cam.tanY;
+		auto add = [&](int a, int b, int c) {
+			Corner polygon[MaxClipped] = {corners[a], corners[b], corners[c]};
+			if (polygon[0].u + polygon[1].u + polygon[2].u <= 0.f)
+				return;
+			const int n = clipper.Clip(polygon, 3);
+			SolidVertex projected[MaxClipped];
+			for (int i = 0; i < n; i++) {
+				const Corner &p = polygon[i];
+				const float q = 1.f / p.ahead;
+				const float closer = p.ahead - std::min(p.ahead * LiftPart, MostLift);
+				uint32_t color = 0x80000000U;
+				for (int k = 0; k < 3; k++)
+					color |= static_cast<uint32_t>(std::min(p.u * beam.color[k] * (128.f / 255.f), 255.f))
+					         << (k * 8);
+				projected[i] = {ViewW * 0.5f + p.right * q * scaleX, ViewH * 0.5f + p.down * q * scaleY,
+				                std::min(WorldDepth / closer, 1.f), color};
+			}
+			for (int i = 2; i < n; i++) {
+				triangles.push_back(projected[0]);
+				triangles.push_back(projected[i - 1]);
+				triangles.push_back(projected[i]);
+			}
+		};
+		for (int i = 0; i < NumRays; i++) {
+			const int next = (i + 1) % NumRays;
+			add(0, 1 + i, 1 + next);
+			for (int ring = 1; ring < NumRings; ring++) {
+				const int inside = 1 + (ring - 1) * NumRays, outside = inside + NumRays;
+				add(inside + i, outside + i, inside + next);
+				add(inside + next, outside + i, outside + next);
+			}
+		}
+	}
+
+	/** `FlashlightGlare`, for daylight. */
+	void Flashlights::DrawLamp(Gfx &gfx, const Camera &cam, Light &light, const Beam &beam,
+	                           const GameMap &map, const Atmosphere &atmosphere, Vector3 lamp,
+	                           Vector3 front, float dt) {
+		const Vector3 v = cam.ToView(lamp);
+		const Vector3 way = MakeVector3(cam.x, cam.y, cam.z) - lamp;
+		const float distance = way.GetLength();
+		const float facing = distance > 0.1f ? Vector3::Dot(way, front) / distance : 0.f;
+		if (v.z < 0.2f || facing <= 0.f || !beam.reach || !beam.cone)
+			return;
+
+		const GameMap::RayCastResult wall = map.CastRay2(lamp, way, Steps(way));
+		const bool visible = !wall.hit || (wall.hitPos - lamp).GetPoweredLength() >= way.GetPoweredLength();
+		light.shown += ((visible ? 1.f : 0.f) - light.shown) * (1.f - expf(dt * -30.f));
+
+		const float reaches = distance / beam.reach;
+		const float received = (1.f - expf(light.age * -5.f)) * light.shown *
+		                       atmosphere.GetFog(sqrtf(way.x * way.x + way.y * way.y)).g /
+		                       (1.f + reaches * reaches);
+		// how far inside the beam the eye is
+		const float off = std::min(acosf(std::min(facing, 1.f)) / (ConeAngle(beam) * 0.5f), 1.f);
+		const float inside = 1.f - off * off * (3.f - 2.f * off);
+
+		float x, y;
+		cam.ViewToScreen(v, x, y);
+		// a wide glow in the beam's colour, and a core that is too bright for one
+		struct {
+			float radius, inside, outside, white, strength;
+		} const layers[] = {{0.22f, inside * sqrtf(inside), 0.05f, 0.2f, 0.15f},
+		                    {0.07f, inside * sqrtf(inside), 0.05f, 0.2f, 0.7f},
+		                    {0.025f, inside, 0.2f, 1.f, 1.f}};
+		for (const auto &layer : layers) {
+			const float spread = sqrtf(received * (layer.inside + layer.outside * facing));
+			if (spread < 0.04f)
+				continue;
+			const float size = layer.radius * spread * ViewH;
+			// round on the screen, whatever its shape
+			const float w = size * (ViewW / ViewH) * (cam.tanY / cam.tanX);
+			if (x < -w || y < -size || x > ViewW + w || y > ViewH + size)
+				continue;
+			uint32_t color = 0x80000000U;
+			for (int k = 0; k < 3; k++) {
+				const float part = beam.color[k] / 255.f;
+				color |= static_cast<uint32_t>((part + (1.f - part) * layer.white) *
+				                               std::min(spread, 1.f) * layer.strength * 128.f)
+				         << (k * 8);
+			}
+			const float xy[8] = {x - w, y - size, x + w, y - size, x - w, y + size, x + w, y + size};
+			gfx.ImageQuad(xy, BallRect.x, BallRect.y, BallRect.w, BallRect.h, color, true);
+		}
+	}
+
+	void Flashlights::Draw(Gfx &gfx, const Camera &cam, World &world, const Atmosphere &atmosphere,
+	                       int hidden) {
+		const float dt = sinceDrawn;
+		sinceDrawn = 0.f;
+		if (lights.empty())
+			return;
+		const GameMap &map = *world.GetMap();
+		const Vector3 eye = MakeVector3(cam.x, cam.y, cam.z);
+
+		struct Place {
+			int light;
+			float distance;
+			Vector3 lamp, front;
+		};
+		static std::vector<Place> places;
+		places.clear();
+		for (std::size_t i = 0; i < lights.size(); i++) {
+			const Light &light = lights[i];
+			auto player = world.GetPlayer(static_cast<unsigned int>(light.player));
+			if (light.player == hidden || light.dark || !player || !player->IsAlive() ||
+			    player->IsSpectator())
+				continue;
+			const Vector3 front = player->GetFront();
+			const Vector3 lamp = player->GetEye() + front * LampAhead + MakeVector3(0, 0, -LampUp);
+			const IntVector3 block = lamp.Floor();
+			if (map.IsSolidWrapped(block.x, block.y, block.z))
+				continue; // the face is in a wall
+			places.push_back({static_cast<int>(i), (lamp - eye).GetLength(), lamp, front});
+		}
+		const int count = static_cast<int>(places.size());
+		const int nearest = std::min<int>(count, MostBeams);
+		std::partial_sort(places.begin(), places.begin() + nearest, places.end(),
+		                  [](const Place &a, const Place &b) { return a.distance < b.distance; });
+
+		// Rays take time, so most lights keep what they have measured for a few frames.
+		int start = 0;
+		for (int i = 0; i < nearest; i++)
+			if (lights[places[i].light].player == lastMeasured)
+				start = i + 1;
+		for (int i = 0, done = 0; i < nearest; i++) {
+			const Place &place = places[(start + i) % nearest];
+			Light &light = lights[place.light];
+			if (light.measured && done >= MeasuredPerFrame)
+				continue;
+			Measure(light, GetBeam(light.player), map, place.lamp, place.front);
+			if (done++ < MeasuredPerFrame)
+				lastMeasured = light.player;
+		}
+
+		triangles.clear();
+		for (int i = 0; i < nearest; i++) {
+			const Light &light = lights[places[i].light];
+			if (light.bright[light.brightest] <= 0.f)
+				continue;
+			if (!gfx.CanHideLight()) {
+				// all or nothing
+				const Vector3 way = light.points[light.brightest] - eye;
+				const GameMap::RayCastResult wall = map.CastRay2(eye, way, Steps(way));
+				if (wall.hit && (wall.hitPos - eye).GetLength() < way.GetLength() - MostLift)
+					continue;
+			}
+			AddTriangles(light, GetBeam(light.player), cam, atmosphere);
+		}
+		gfx.Shine(triangles.data(), static_cast<int>(triangles.size()));
+
+		for (const Place &place : places) {
+			Light &light = lights[place.light];
+			DrawLamp(gfx, cam, light, GetBeam(light.player), map, atmosphere, place.lamp, place.front,
+			         dt);
+		}
+	}
+} // namespace ps2

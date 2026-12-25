@@ -728,24 +728,61 @@ namespace ps2 {
 		cursor = out;
 	}
 
-	void Ps2Gfx::Spotlight(float x, float y, float radiusX, float radiusY, float strength) {
+	void Ps2Gfx::ReadFrame(u64 test, u64 blend, u64 prim) {
+		const Buffer frame = GetFrame(drawBuffer);
+		const u64 setup[][2] = {
+		  {0, GS_TEXFLUSH},
+		  {GS_SETREG_FRAME(frame.page, frame.stride, GS_PSM_CT32, 0) | (0xff000000ULL << 32),
+		   GS_FRAME_1},
+		  {GS_SETREG_TEX0(frame.page * 32, frame.stride, GS_PSM_CT32, 10, 10, 1, 0, 0, 0, 0, 0, 0),
+		   GS_TEX0_1},
+		  {Nearest, GS_TEX1_1},
+		  {test, GS_TEST_1},
+		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
+		  {blend, GS_ALPHA_1},
+		  {Prim(prim, true, true, false) | PrimGouraud, GS_PRIM},
+		};
+		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
+		state = State::Other;
+	}
+
+	u64 Ps2Gfx::FrameTexel(float x, float y) const {
+		constexpr float TextureSize = 1024.f;
+		return FloatBits(x / TextureSize) |
+		       (static_cast<u64>(FloatBits(y * scaleY / TextureSize)) << 32);
+	}
+
+	void Ps2Gfx::Shine(const SolidVertex *vertices, int count) {
+		constexpr int MostVertices = 32766; // of one GIF tag, and whole triangles
+		count = std::min(count, +MostVertices);
+		if (count <= 0 || !HasRoom(64 + count * 3))
+			return;
+		// the sky has no alpha, but every block a little
+		constexpr u64 Opaque = GS_SETREG_TEST(1, 6, 0, 0, 0, 0, 0, 0);
+		ReadFrame((CanHideLight() ? DepthNearer : DepthAlways) | Opaque,
+		          GS_SETREG_ALPHA(0, 2, 2, 1, 0x80), PrimTriangle);
+		*cursor++ = GifTag(count, FormatRegisterList, 3);
+		*cursor++ = RegSt | (RegRgbaq << 4) | (RegXyz2 << 8);
+		u64 *out = cursor;
+		for (const SolidVertex *v = vertices, *end = vertices + count; v != end; v++) {
+			*out++ = FrameTexel(v->x, v->y);
+			*out++ = v->color | (static_cast<u64>(FloatBits(1.f)) << 32);
+			*out++ = At(v->x, v->y, static_cast<u32>(v->depth * ZMax));
+		}
+		if (count & 1)
+			*out++ = 0; // whole quadwords only
+		cursor = out;
+		ReturnToFrame();
+	}
+
+	void Ps2Gfx::Spotlight(float x, float y, float radiusX, float radiusY, float strength,
+	                       spades::Vector3 color) {
 		constexpr int Segments = 32, Strips = NumSpotlightRings - 1;
 		if (!HasRoom(64 + Strips * (Segments + 1) * 6 + Strips * 2))
 			return;
 		// The picture is its own texture: each pixel adds itself, multiplied by its
 		// alpha and the light. No pixel is drawn twice, so all read the old picture.
-		const Buffer frame = GetFrame(drawBuffer);
-		const u64 setup[][2] = {
-		  {0, GS_TEXFLUSH},
-		  {GS_SETREG_TEX0(frame.page * 32, frame.stride, GS_PSM_CT32, 10, 10, 1, 0, 0, 0, 0, 0, 0),
-		   GS_TEX0_1},
-		  {Nearest, GS_TEX1_1},
-		  {DepthAlways, GS_TEST_1},
-		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
-		  {BlendAdd, GS_ALPHA_1},
-		  {Prim(PrimTriangleStrip, true, true, false) | PrimGouraud, GS_PRIM},
-		};
-		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
+		ReadFrame(DepthAlways, BlendAdd, PrimTriangleStrip);
 
 		float sine[Segments + 1], cosine[Segments + 1];
 		for (int i = 0; i <= Segments; i++) {
@@ -753,10 +790,8 @@ namespace ps2 {
 			sine[i] = sinf(angle);
 			cosine[i] = cosf(angle);
 		}
-		const u32 color = RGBA(static_cast<u32>(SpotlightColor[0] * 128.f),
-		                       static_cast<u32>(SpotlightColor[1] * 128.f),
-		                       static_cast<u32>(SpotlightColor[2] * 128.f), 0);
-		constexpr float TextureSize = 1024.f;
+		const u32 rgb = RGBA(static_cast<u32>(color.x * 128.f), static_cast<u32>(color.y * 128.f),
+		                     static_cast<u32>(color.z * 128.f), 0);
 		for (int strip = 0; strip < Strips; strip++) {
 			// the tag resets nothing, but writing PRIM again starts a new strip
 			const u64 restart[][2] = {
@@ -771,15 +806,12 @@ namespace ps2 {
 					            py = y + sine[i] * ring.radius * radiusY;
 					const u32 alpha =
 					  static_cast<u32>(std::min(ring.brightness * strength * 128.f, 255.f));
-					*cursor++ =
-					  FloatBits(px / TextureSize) |
-					  (static_cast<u64>(FloatBits(py * scaleY / TextureSize)) << 32);
-					*cursor++ = color | (alpha << 24) | (static_cast<u64>(FloatBits(1.f)) << 32);
+					*cursor++ = FrameTexel(px, py);
+					*cursor++ = rgb | (alpha << 24) | (static_cast<u64>(FloatBits(1.f)) << 32);
 					*cursor++ = At(px, py);
 				}
 		}
-		state = State::Other;
-		gifTag = nullptr;
+		ReturnToFrame();
 	}
 
 	void Ps2Gfx::Held(const Solids &solids) {

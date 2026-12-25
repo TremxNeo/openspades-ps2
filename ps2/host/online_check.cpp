@@ -346,6 +346,20 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 	if (!a.IsIn() || !b.IsIn())
 		return failures;
 
+	const auto tap = [&](Person &p, uint32_t button) {
+		p.pad.buttons = button;
+		wait(0.02f, [] { return false; });
+		p.pad.buttons = 0;
+	};
+	const auto count = [](const Person &p) { return p.game->GetFlashlights().CountLit(); };
+	tap(a, ButtonRight);
+	Check(!a.game->HasFlashlight() && count(b) == 0, "the server decides about flashlights");
+	Check(wait(1.f, [&] { return a.game->HasFlashlight() && count(b) == 1; }),
+	      "it switches one on, and others see it");
+	wait(0.1f, [] { return false; });
+	tap(a, ButtonRight);
+	Check(wait(1.f, [&] { return !a.game->HasFlashlight() && count(b) == 0; }), "and off");
+
 	b.P().SetPosition(a.P().GetPosition() + MakeVector3(0.f, 6.f, 0.f));
 	const auto save = [&](const char *name) {
 		gfx.Clear();
@@ -357,6 +371,10 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 	      "the server turns the player, but not to nowhere");
 	wait(0.3f, [] { return false; });
 	save("online_numbers");
+	Check(count(a) == 1 &&
+	        a.game->GetFlashlights().GetBeam(b.P().GetId()).color[0] == 80 &&
+	        a.game->GetFlashlights().GetBeam(a.P().GetId()).color[2] == 255,
+	      "the server says which colours they have");
 	Check(a.IsIn() && a.P().IsAlive(), "nothing that a careless server sends ends the game");
 	wait(1.f, [] { return false; });
 	save("online_warning");
