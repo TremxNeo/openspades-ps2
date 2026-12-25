@@ -21,11 +21,14 @@ there and the other way round.
 For online play, switch on the emulator's PS2 network adapter, which is off at
 first ("DEV9 Ethernet", with the API "Sockets"). In ARMSX2 on Android:
 
-- 3.0.6: start the game, tap the pause button, then Features, Network Play. Set
-  "PS2 network mode" to "Online (Sockets)", tap Apply and confirm.
+- 3.0.6: start the game, open **Servers**, and tap the pause button, then
+  Features, Network Play. Set "PS2 network mode" to "Online (Sockets)", tap Apply
+  and confirm. If you start the ELF with the file picker, not from the library,
+  3.0.6 shows this setting next time but does not use it. Apply "Off" and then
+  "Online (Sockets)" again.
 - 3.0.5 and before: Settings, Network, "Enable DEV9 Ethernet".
 
-Then press Triangle on the Servers page, or start the game again.
+The Servers page finds the adapter a few seconds after it is switched on.
 
 ## Play online
 

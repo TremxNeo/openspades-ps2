@@ -28,7 +28,10 @@ namespace ps2 {
 
 		/** Turns the adapter on. `automatic` ignores the settings on the memory card. */
 		virtual void Start(bool automatic) = 0;
-		/** Looks for the adapter again if there was none. */
+		/**
+		 * Somebody is waiting for the adapter: looks for it again every few seconds while
+		 * this keeps coming.
+		 */
 		virtual void Retry() = 0;
 		virtual State GetState() const = 0;
 		/**

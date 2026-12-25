@@ -64,7 +64,7 @@ namespace ps2 {
 		info.stack_size = sizeof(stack);
 		info.gp_reg = &_gp;
 		info.initial_priority = ThreadPriority;
-		thread = result ? CreateThread(&info) : -1;
+		const int thread = result ? CreateThread(&info) : -1;
 		if (thread < 0) {
 			state = State::NoAdapter;
 			return;
@@ -73,22 +73,17 @@ namespace ps2 {
 		StartThread(thread, this);
 	}
 
-	void Ps2Network::Retry() {
-		if (state != State::NoAdapter || thread < 0)
-			return;
-		// it has ended itself, or is just about to
-		ee_thread_status_t status;
-		if (ReferThreadStatus(thread, &status) != THS_DORMANT)
-			return;
-		state = State::Starting;
-		StartThread(thread, this);
-	}
+	void Ps2Network::Retry() { wanted = true; }
 
 	void Ps2Network::ThreadMain(void *self) {
 		Ps2Network &n = *static_cast<Ps2Network *>(self);
-		if (!n.StartAdapter()) {
+		// an emulator can get its adapter while the game runs
+		while (!n.StartAdapter()) {
 			n.state = State::NoAdapter;
-			ExitThread();
+			n.wanted = false;
+			Pause(3000);
+			while (!n.wanted)
+				Pause(100);
 		}
 		for (;;) {
 			// the cable may come out at any time

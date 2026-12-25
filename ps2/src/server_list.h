@@ -26,7 +26,6 @@ namespace ps2 {
 		/** Gets the list again. */
 		void Refresh() {
 			network.Cancel();
-			network.Retry();
 			state = State::Waiting;
 		}
 		/** Finds a server that was typed in, and joins it. */

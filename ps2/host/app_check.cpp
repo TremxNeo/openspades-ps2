@@ -19,10 +19,7 @@ namespace {
 	class FakeNetwork : public Network {
 	public:
 		void Start(bool) override { state = State::Starting; }
-		void Retry() override {
-			if (state == State::NoAdapter)
-				state = State::Starting;
-		}
+		void Retry() override { retries++; }
 		State GetState() const override { return state; }
 		std::string GetDetails() const override { return "for testing"; }
 		void Get(const std::string &host, const std::string &path) override {
@@ -60,6 +57,7 @@ namespace {
 		void Cancel() override { job = Job::None; }
 
 		State state = State::Off;
+		int retries = 0;
 		std::string resolved;
 
 	private:
@@ -163,8 +161,8 @@ void CheckApp(const std::vector<unsigned char> &vxl, const Assets &assets, HostG
 	c.Save("servers_starting");
 	c.network.state = Network::State::NoAdapter;
 	c.Save("servers_no_adapter");
-	c.Tap(ButtonTriangle);
-	Check(c.network.state == Network::State::Starting, "triangle looks for the adapter again");
+	c.Idle(0.1f);
+	Check(c.network.retries > 0, "and keeps looking for an adapter");
 	c.network.state = Network::State::NoAddress;
 	c.Save("servers_no_address");
 	c.network.state = Network::State::Ready;

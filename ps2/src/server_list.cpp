@@ -85,6 +85,8 @@ namespace ps2 {
 
 	ServerList::Result ServerList::Update(const MenuInput::Buttons &buttons) {
 		const bool ready = network.GetState() == Network::State::Ready;
+		if (network.GetState() == Network::State::NoAdapter)
+			network.Retry();
 		const Network::Job job = network.GetJob();
 		const bool over = job == Network::Job::Done || job == Network::Job::Failed;
 		switch (state) {
@@ -190,12 +192,12 @@ namespace ps2 {
 				lines = {"On a PlayStation 2, the game needs the network port of a slim",
 				         "model, or the network adapter of an older one.",
 				         "",
-				         "In an emulator, switch on its PS2 network adapter. In ARMSX2, tap",
-				         "the pause button, then Features, Network Play, and set PS2 network",
-				         "mode to \"Online (Sockets)\". Then press Triangle here. If that is",
-				         "not enough, close the game and start it again.",
+				         "In an emulator, switch on its PS2 network adapter now. In ARMSX2,",
+				         "tap the pause button, then Features, Network Play. If the mode is",
+				         "\"Online (Sockets)\" already, apply \"Off\" and then that again.",
 				         "",
-				         "Playing offline works without a network."};
+				         "The game keeps looking for the adapter while you are here.",
+				         "Playing offline works without it."};
 				if (!network.GetDetails().empty())
 					lines.push_back("(" + network.GetDetails() + ")");
 				break;

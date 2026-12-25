@@ -24,9 +24,9 @@ namespace ps2 {
 		/** Written before `state` becomes `Ready` or `NoAdapter`. */
 		char details[96] = "";
 		bool automatic = false;
-		int thread = -1;
 		/** How far `StartAdapter` has come. It goes on from there if it runs again. */
 		int modulesLoaded = 0;
+		volatile bool wanted = false;
 		bool managerReady = false;
 
 		// The job of the thread. The game writes these before it changes `requested`,
