@@ -35,18 +35,19 @@ namespace ps2 {
 		~Game();
 
 		void Update(float dt, const PadState &pad);
-		/** `detail` as in `WorldView::Render`; the player's setting may overrule it. */
-		void Render(Gfx &gfx, int detail);
+		void Render(Gfx &gfx);
 		Settings &GetSettings() { return settings; }
 		/** False while the map screen hides the world. */
 		bool IsWorldShown() const { return !mapScreen.IsOpen(); }
 		/** Has to follow a change of the video mode. */
 		void RefreshPictures() { hud->RefreshPictures(); }
 		void ShowNotice(const char *text) { hud->ShowAlert(text, Hud::AlertType::Warning, 8.f); }
-		/** For display only. `frameTime` is in milliseconds. */
-		void SetSpeed(int framesPerSecond, float frameTime) {
+		/** For display only. The times are in milliseconds per frame. */
+		void SetSpeed(int framesPerSecond, float gameTime, float drawTime, int samples) {
 			hudState.framesPerSecond = framesPerSecond;
-			hudState.frameTime = frameTime;
+			hudState.gameTime = gameTime;
+			hudState.drawTime = drawTime;
+			hudState.samples = samples;
 		}
 
 		spades::client::World &GetWorld() { return *world; }

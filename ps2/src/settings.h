@@ -25,9 +25,9 @@ namespace ps2 {
 		bool wideScreen = false;
 		bool IsWide() const { return wideScreen || video == Video::Progressive720; }
 
-		enum { NumDetails = 4, NumDistances = 3, NumFields = 5 };
-		/** Index into `DetailNames`; the first one follows the speed. */
-		int detail = 0;
+		enum { NumSmoothings = 4, NumDistances = 3, NumFields = 5 };
+		/** Index into `SmoothingNames`; the first one follows the speed. */
+		int smoothing = 0;
 		/** Index into `Distances`. */
 		int distance = 2;
 		/** Index into `Fields`. */
@@ -44,10 +44,10 @@ namespace ps2 {
 			smallMap = static_cast<SmallMap>((static_cast<int>(smallMap) + step + 3) % 3);
 		}
 
-		static constexpr const char *DetailNames[NumDetails] = {"Automatic", "Low", "Medium",
-		                                                        "High"};
-		/** Lines of the world picture for each step (see `WorldView::Render`). */
-		static constexpr int DetailLines[NumDetails] = {0, 176, 272, 384};
+		static constexpr const char *SmoothingNames[NumSmoothings] = {"Automatic", "Off", "2x",
+		                                                              "4x"};
+		/** How often each picture is drawn, a fraction of a pixel apart, and averaged. */
+		static constexpr int Samples[NumSmoothings] = {0, 1, 2, 4};
 		/** How many blocks away the fog hides everything. */
 		static constexpr int Distances[NumDistances] = {64, 96, 128};
 		/** Vertical field of view in degrees. 68 is the desktop game's `cg_fov`. */

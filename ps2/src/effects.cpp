@@ -355,15 +355,14 @@ namespace ps2 {
 
 	void Effects::DrawSolid(ModelRenderer &renderer, const Camera &cam) {
 		lastEye = MakeVector3(cam.x, cam.y, cam.z);
-		for (const auto &f : falling)
-			if (IsVisible(lastEye, f->matrix.GetOrigin())) {
-				renderer.SetLight(surface.LightAt(f->matrix.GetOrigin()));
-				renderer.Add(*f->model, f->matrix);
-			}
+		for (const auto &f : falling) {
+			renderer.SetLight(surface.LightAt(f->matrix.GetOrigin()));
+			renderer.Add(*f->model, f->matrix);
+		}
 		for (const Fragment &f : fragments) {
 			const Vector3 v = cam.ToView(f.position);
 			if (v.z < 0.2f || fabsf(v.x) > v.z * cam.tanX * 1.2f ||
-			    fabsf(v.y) > v.z * cam.tanY * 1.2f || !IsVisible(lastEye, f.position))
+			    fabsf(v.y) > v.z * cam.tanY * 1.2f)
 				continue;
 			renderer.SetLight(surface.LightAt(f.position));
 			renderer.AddDot(f.position, f.radius * 2.f,

@@ -45,6 +45,10 @@ namespace ps2 {
 	public:
 		ModelRenderer(const Camera &cam, const Atmosphere &atmosphere);
 
+		/** For what is held right in front of the eye, instead of `WorldDepth`. */
+		static constexpr float HeldDepth = 0.05f;
+		void SetDepth(float d) { depthScale = d; }
+
 		/** For what is added next, for each colour. */
 		void SetLight(spades::Vector3 l) { light = l; }
 
@@ -56,9 +60,11 @@ namespace ps2 {
 		/** A line of constant `width` in pixels. */
 		void AddLine(spades::Vector3 a, spades::Vector3 b, float width, uint32_t color);
 
-		void Flush(Gfx &gfx);
+		const std::vector<SolidVertex> &GetTriangles() const { return triangles; }
+		void Clear() { triangles.clear(); }
 
 	private:
+		float depthScale = WorldDepth;
 		const Camera cam;
 		const Atmosphere &atmosphere;
 		spades::Vector3 light = spades::MakeVector3(1.f, 1.f, 1.f);

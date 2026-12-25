@@ -74,19 +74,93 @@ namespace ps2 {
 		p = out;
 	}
 
-	void HostGfx::World(const uint32_t *pixels, int lines, const WorldVertex *vertices,
-	                    int count) {
+	void HostGfx::Scene(const BlockScene &scene, const SolidVertex *models, int count) {
+		// where in a pixel each sample is, as in `Ps2Gfx::Scene`
+		std::vector<uint32_t> sum;
+		for (int sample = 0; sample < samples; sample++) {
+			const float shiftX = SampleOffsets[samples - 1][sample][0],
+			            shiftY = SampleOffsets[samples - 1][sample][1];
+			std::fill(depth.begin(), depth.end(), 0.f);
+			std::fill(color.begin(), color.end(),
+			          RGBA(scene.atmosphere->fogColor.x, scene.atmosphere->fogColor.y,
+			               scene.atmosphere->fogColor.z, 0));
+			for (int i = 0; i < scene.count; i++)
+				Batch(scene, scene.batches[i], shiftX, shiftY);
+			Solid(scene.nearFaces, scene.nearCount, shiftX, shiftY, true);
+			Solid(models, count, shiftX, shiftY, false);
+			if (sample == 0)
+				sum = color;
+			else
+				for (std::size_t i = 0; i < color.size(); i++)
+					sum[i] = Mix(sum[i], color[i], 1.f / (sample + 1));
+		}
+		color = sum;
+	}
+
+	void HostGfx::Batch(const BlockScene &scene, const BlockBatch &batch, float shiftX,
+	                    float shiftY) {
+		static const float corners[NumBlockSides][4][3] = {
+		  {{0, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 1, 1}}, {{1, 0, 0}, {1, 1, 0}, {1, 0, 1}, {1, 1, 1}},
+		  {{0, 0, 0}, {1, 0, 0}, {0, 0, 1}, {1, 0, 1}}, {{0, 1, 0}, {1, 1, 0}, {0, 1, 1}, {1, 1, 1}},
+		  {{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {1, 1, 0}}, {{0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {1, 1, 1}},
+		  {{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {1, 1, 0}}};
+		const Camera &cam = scene.cam;
+		const float scaleX = Width * 0.5f / cam.tanX, scaleY = Height * 0.5f / cam.tanY;
+		for (int i = 0; i < batch.count; i++) {
+			const BlockFace &face = batch.faces[i];
+			const float bx = batch.x + scene.originX + face.x, by = batch.y + scene.originY + face.y;
+			float p[4][3];
+			bool bad = false;
+			for (int k = 0; k < 4; k++) {
+				const float *const c = corners[(int)batch.side][k];
+				const spades::Vector3 v =
+				  cam.ToView(spades::MakeVector3(bx + c[0], by + c[1], face.z + c[2]));
+				if (NeedsClipping(v.x * scaleX, v.y * scaleY, v.z)) {
+					bad = true;
+					break;
+				}
+				p[k][0] = Width * 0.5f + v.x * scaleX / v.z + shiftX;
+				p[k][1] = Height * 0.5f + v.y * scaleY / v.z + shiftY;
+				p[k][2] = WorldDepth / v.z;
+			}
+			if (bad) {
+				if (!batch.near)
+					missingFaces++;
+				continue;
+			}
+			const Atmosphere &air = *scene.atmosphere;
+			const Atmosphere::Seen *const table = batch.side == BlockSide::Water ? air.water
+			                                      : batch.side == BlockSide::Top ? air.ground
+			                                                                     : air.sides;
+			const float dx = bx + 0.5f - cam.x, dy = by + 0.5f - cam.y;
+			const uint32_t c =
+			  air.Fog(RGBA(face.r, face.g, face.b, face.glow), table, std::sqrt(dx * dx + dy * dy),
+			          batch.side == BlockSide::Water ? scene.waves[face.wave] : 0);
+			for (int t = 0; t < 2; t++)
+				Rasterize(p[t][0], p[t][1], p[t + 1][0], p[t + 1][1], p[t + 2][0], p[t + 2][1],
+				          [&](int x, int y, float a, float b, float d) {
+					          const float z = p[t][2] * a + p[t + 1][2] * b + p[t + 2][2] * d;
+					          float &old = depth[y * Width + x];
+					          if (z > old) {
+						          old = z;
+						          color[y * Width + x] = c;
+					          }
+				          });
+		}
+	}
+
+	void HostGfx::Picture(const uint32_t *pixels, int lines, const PictureVertex *vertices,
+	                      int count) {
 		auto texel = [&](int u, int v) {
-			u = std::max(0, std::min(255, u));
+			u = std::max(0, std::min(PictureWidth - 1, u));
 			v = std::max(0, std::min(lines - 1, v));
-			return pixels[v * 256 + u];
+			return pixels[v * PictureWidth + u];
 		};
 		for (int i = 0; i + 2 < count; i += 3) {
-			const WorldVertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
+			const PictureVertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
 			Rasterize(a.x, a.y, b.x, b.y, c.x, c.y, [&](int x, int y, float wa, float wb, float wc) {
-				const float q = wa * a.q + wb * b.q + wc * c.q;
-				const float u = (wa * a.u * a.q + wb * b.u * b.q + wc * c.u * c.q) / q - 0.5f;
-				const float v = (wa * a.v * a.q + wb * b.v * b.q + wc * c.v * c.q) / q - 0.5f;
+				const float u = wa * a.u + wb * b.u + wc * c.u - 0.5f;
+				const float v = wa * a.v + wb * b.v + wc * c.v - 0.5f;
 				const int iu = (int)std::floor(u), iv = (int)std::floor(v);
 				color[y * Width + x] =
 				  Mix(Mix(texel(iu, iv), texel(iu + 1, iv), u - iu),
@@ -120,16 +194,29 @@ namespace ps2 {
 
 	void HostGfx::Triangles(const SolidVertex *vertices, int count) {
 		std::fill(depth.begin(), depth.end(), 0.f);
+		Solid(vertices, count, 0.f, 0.f, false);
+	}
+
+	void HostGfx::Solid(const SolidVertex *vertices, int count, float shiftX, float shiftY,
+	                    bool replace) {
 		for (int i = 0; i + 2 < count; i += 3) {
 			const SolidVertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
-			Rasterize(a.x, a.y, b.x, b.y, c.x, c.y, [&](int x, int y, float wa, float wb, float wc) {
-				const float z = wa * a.depth + wb * b.depth + wc * c.depth;
-				float &d = depth[y * Width + x];
-				if (z < d)
-					return;
-				d = z;
-				Blend(x, y, c.color, false);
-			});
+			Rasterize(a.x + shiftX, a.y + shiftY, b.x + shiftX, b.y + shiftY, c.x + shiftX,
+			          c.y + shiftY, [&](int x, int y, float wa, float wb, float wc) {
+				          const float z = wa * a.depth + wb * b.depth + wc * c.depth;
+				          float &d = depth[y * Width + x];
+				          if (z < d)
+					          return;
+				          d = z;
+				          uint32_t &p = color[y * Width + x];
+				          const uint32_t glow = p & 0xff000000U;
+				          if (replace) {
+					          p = c.color;
+					          return;
+				          }
+				          Blend(x, y, c.color, false);
+				          p = (p & 0xffffffU) | glow;
+			          });
 		}
 	}
 

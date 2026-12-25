@@ -28,23 +28,7 @@ namespace ps2 {
 		spades::Vector3 ambient, open;
 	};
 
-	/**
-	 * What distance and light do to a colour: `color * (r, g, b) / 256 + add`. The
-	 * alpha becomes how much brighter the flashlight makes it (0x80 is twice as
-	 * bright), for `Gfx::Spotlight`.
-	 */
-	struct Tone {
-		uint16_t r, g, b, unused;
-		uint32_t add;
-
-		inline uint32_t Apply(uint32_t color) const {
-			return ((((color & 0xffU) * r) >> 8) | (((color >> 8) & 0xffU) * g & 0xff00U) |
-			        ((((color >> 16) & 0xffU) * b & 0xff00U) << 8)) +
-			       add;
-		}
-	};
-
-	/** Tables of `Tone`s by distance, for each kind of face. */
+	/** What light and distance do to the colours of the map. */
 	struct Atmosphere {
 		enum Level {
 			Top,        ///< the top of a column, whose colour already has its light in it
@@ -56,8 +40,8 @@ namespace ps2 {
 			Ceiling,
 			NumLevels
 		};
-		/** Steps from the eye to where the fog hides everything. */
-		enum { Steps = 128, Extra = 4, WaveExtra = 32 };
+		/** Steps from the eye to where the fog hides everything, and how far tables go. */
+		enum { Steps = 128, TableSize = 160 };
 
 		/** What to follow the desktop version in. */
 		struct Style {
@@ -67,30 +51,65 @@ namespace ps2 {
 			}
 		};
 
+		/** How much is left of a colour at some distance; the rest is the fog's colour. */
+		struct Seen {
+			float r, g, b;
+			/** The same for the light of the flashlight. */
+			float glow;
+		};
+
+		spades::IntVector3 fogColor;
 		float stepsPerBlock;
-		Tone tones[NumLevels][Steps + Extra];
+		Seen sides[TableSize] __attribute__((aligned(16)));
+		/** Flat ground only gets the flashlight at a slant. */
+		Seen ground[TableSize] __attribute__((aligned(16)));
 		/**
 		 * Water reflects more of the sky the flatter you look at it. Waves tilt it,
 		 * which has the same effect as moving it closer or farther.
 		 */
-		Tone water[Steps + WaveExtra];
+		Seen water[TableSize] __attribute__((aligned(16)));
 
 		void Set(Style style, spades::IntVector3 fogColor, float fogDistance);
 		/** `height` is how far the eye is above the water. */
-		void SetWater(Style style, spades::IntVector3 fogColor, float fogDistance, float height);
+		void SetWater(Style style, float fogDistance, float height);
 
-		/** `t` is the horizontal distance, at most the fog distance and a block. */
-		inline uint32_t Shade(uint32_t color, int level, float t) const {
-			return tones[level][static_cast<int>(t * stepsPerBlock)].Apply(color);
+		/**
+		 * The colour of a face in some light, up close. The alpha is how much brighter
+		 * the flashlight makes it (0x80 is twice as bright), for `Gfx::Spotlight`.
+		 */
+		uint32_t Light(uint32_t color, Level level) const {
+			const uint16_t(&l)[4] = light[level];
+			auto part = [](uint32_t v, uint32_t f) {
+				v = v * f >> 8;
+				return v < 255U ? v : 255U;
+			};
+			return part(color & 0xffU, l[0]) | (part((color >> 8) & 0xffU, l[1]) << 8) |
+			       (part((color >> 16) & 0xffU, l[2]) << 16) | (static_cast<uint32_t>(l[3]) << 24);
 		}
-		inline uint32_t ShadeWater(uint32_t color, float t, int wave) const {
-			return water[static_cast<int>(t * stepsPerBlock) + wave].Apply(color);
+		/** Mixes in the fog. Any distance will do. */
+		uint32_t Fog(uint32_t color, float t) const { return Apply(color, sides, t) | (color & 0xff000000U); }
+		/** The same as VU1 does for a face of the map. */
+		uint32_t Fog(uint32_t color, const Seen *table, float t, int wave = 0) const {
+			const Seen &seen = table[Step(t) + wave];
+			return Apply(color, table, t, wave) |
+			       (static_cast<uint32_t>((color >> 24) * seen.glow) << 24);
 		}
-		/** For things that are not part of the map. Any distance will do. */
-		uint32_t Fog(uint32_t color, float t) const {
-			const int step = static_cast<int>(t * stepsPerBlock);
-			return (tones[Top][step < Steps ? step : Steps].Apply(color) & 0xffffffU) |
-			       (color & 0xff000000U);
+
+	private:
+		/** The light of each level, and the flashlight's: 256 is 1. */
+		uint16_t light[NumLevels][4];
+
+		int Step(float t) const {
+			const float step = t * stepsPerBlock;
+			return step < Steps ? static_cast<int>(step) : +Steps;
+		}
+		uint32_t Apply(uint32_t color, const Seen *table, float t, int wave = 0) const {
+			const Seen &seen = table[Step(t) + wave];
+			auto part = [](uint32_t v, int fog, float s) {
+				return static_cast<uint32_t>(fog + (static_cast<int>(v & 0xffU) - fog) * s);
+			};
+			return part(color, fogColor.x, seen.r) | (part(color >> 8, fogColor.y, seen.g) << 8) |
+			       (part(color >> 16, fogColor.z, seen.b) << 16);
 		}
 	};
 } // namespace ps2

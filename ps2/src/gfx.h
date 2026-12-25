@@ -7,6 +7,7 @@
 
 #include <cstdint>
 
+#include "atmosphere.h"
 #include "camera.h"
 
 namespace ps2 {
@@ -15,9 +16,9 @@ namespace ps2 {
 		return (a << 24) | (b << 16) | (g << 8) | r;
 	}
 
-	/** A corner of the world picture: position, 1/depth, and texel position. */
-	struct WorldVertex {
-		float x, y, q;
+	/** A corner of a picture that fills more than the sheet has room for. */
+	struct PictureVertex {
+		float x, y;
 		float u, v;
 	};
 
@@ -26,6 +27,66 @@ namespace ps2 {
 		float x, y, depth;
 		uint32_t color;
 	};
+
+	/** The depth of something in the world is this divided by its distance, at most 1. */
+	constexpr float WorldDepth = 0.5f;
+
+	/** Where a block face looks. Water is the top of the lowest block. */
+	enum class BlockSide : uint8_t { West, East, North, South, Top, Bottom, Water };
+	constexpr int NumBlockSides = 7;
+
+	/** A face of a block, just as VU1 takes it. */
+	struct BlockFace {
+		/** The block's place in its chunk. */
+		uint8_t x, y, z;
+		/** Which of `BlockScene::waves` it moves with; 0 unless it is water. */
+		uint8_t wave;
+		/** Without the fog. */
+		uint8_t r, g, b, glow;
+	};
+
+	/** Faces of one chunk that look the same way. */
+	struct BlockBatch {
+		/** Aligned to 16 bytes, and has to stay as it is until the next frame is complete. */
+		const BlockFace *faces;
+		int count;
+		BlockSide side;
+		/**
+		 * Some of it may be so close to the eye, or so far beside the picture, that the
+		 * GS cannot draw it. `Gfx` leaves such faces out. See `NeedsClipping`.
+		 */
+		bool near;
+		/** Where the chunk is, from `BlockScene::origin`. */
+		float x, y;
+		/** The rows of the picture that it is in. */
+		float top, bottom;
+	};
+
+	/** The map as seen from somewhere. */
+	struct BlockScene {
+		Camera cam;
+		/** The block that the eye is in. Everything is relative to it, for precision. */
+		int originX, originY;
+		const Atmosphere *atmosphere;
+		enum { NumWaves = 64 };
+		uint8_t waves[NumWaves];
+		/** The nearest first. */
+		const BlockBatch *batches;
+		int count;
+		/** The faces that `Gfx` leaves out, cut to size. Their alpha is for `Spotlight`. */
+		const SolidVertex *nearFaces;
+		int nearCount;
+	};
+
+	/**
+	 * True if VU1 leaves a face with this corner to the CPU: a corner in camera space,
+	 * times the scale of the picture. The GS can only address 4096 pixels.
+	 */
+	constexpr float GuardBand = 1680.f;
+	inline bool NeedsClipping(float x, float y, float ahead, float margin = 1.f) {
+		const float limit = ahead * GuardBand / margin;
+		return ahead < 0.5f * margin || x > limit || x < -limit || y > limit || y < -limit;
+	}
 
 	class Gfx {
 	public:
@@ -42,26 +103,22 @@ namespace ps2 {
 		}
 
 		/**
-		 * Draws the world: triangles textured, with perspective correction, from
-		 * `pixels`, which is 256 texels wide and `lines` high. The pixels must stay
-		 * as they are until the next frame is complete. Their alpha is for
-		 * `Spotlight`. It is best to have triangles
-		 * with the same lines together, and no triangle may use more than 128 lines.
+		 * Starts the picture: the map, and `models` in it, which are triangles like for
+		 * `Triangles`. Whatever is not covered gets the colour of the fog.
 		 */
-		virtual void World(const uint32_t *pixels, int lines, const WorldVertex *vertices,
-		                   int count) = 0;
+		virtual void Scene(const BlockScene &scene, const SolidVertex *models, int count) = 0;
 
 		/**
 		 * Makes a round part of the world brighter: by the alpha of its pixels, and
-		 * less towards the edge. Has to come right after `World`. The light reaches
+		 * less towards the edge. Has to come right after `Scene`. The light reaches
 		 * `radiusX` and `radiusY` far, but most of it is in the middle third.
 		 */
 		virtual void Spotlight(float x, float y, float radiusX, float radiusY,
 		                       float strength) = 0;
 
 		/**
-		 * Triangles, three vertices each. The depth decides between those of one call;
-		 * whatever is drawn next appears in front of them.
+		 * Triangles, three vertices each, in front of everything so far. The depth
+		 * decides between those of one call.
 		 */
 		virtual void Triangles(const SolidVertex *vertices, int count) = 0;
 
@@ -79,10 +136,25 @@ namespace ps2 {
 		virtual void Glow(float strength) = 0;
 		/** Mixes `strength` of the last frame into this one. */
 		virtual void Trail(float strength) = 0;
+		/**
+		 * Triangles from a picture of `PictureWidth` texels per line. It must stay as it
+		 * is until the next frame is complete. It is best to have triangles with the
+		 * same lines together, and no triangle may use more than 128 lines.
+		 */
+		virtual void Picture(const uint32_t *pixels, int lines, const PictureVertex *vertices,
+		                     int count) = 0;
 		/** The minimap window, `MinimapSize` pixels square. */
 		virtual void Minimap(const uint16_t *pixels, bool changed, float x, float y) = 0;
 
 	protected:
+		/** Where in a pixel to take samples, for 1 to 4 of them. */
+		enum { MaxSamples = 4 };
+		static constexpr float SampleOffsets[MaxSamples][MaxSamples][2] = {
+		  {{0.f, 0.f}},
+		  {{-.25f, -.25f}, {.25f, .25f}},
+		  {{-.3125f, .0625f}, {.0625f, -.3125f}, {.25f, .25f}},
+		  {{-.125f, -.375f}, {.375f, -.125f}, {-.375f, .125f}, {.125f, .375f}}};
+
 		/** Brightness of `Gfx/Spotlight.jpg`, from the centre to the edge. */
 		struct SpotlightRing {
 			float radius, brightness;
@@ -101,5 +173,5 @@ namespace ps2 {
 	/** For `Gfx::SetSqueeze`, on 16:9 screens. */
 	constexpr float WideSqueeze = 0.75f;
 
-	constexpr int MinimapSize = 128;
+	constexpr int MinimapSize = 128, PictureWidth = 256;
 } // namespace ps2

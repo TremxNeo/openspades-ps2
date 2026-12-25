@@ -689,7 +689,7 @@ namespace spades {
 			return inp;
 		}
 
-		std::string NetClient::DisconnectReasonString(enet_uint32 num) {
+		std::string NetClient::DisconnectReasonString(uint32_t num) {
 			switch (num) {
 				case 1: return _Tr("NetClient", "You are banned from this server.");
 				case 2:

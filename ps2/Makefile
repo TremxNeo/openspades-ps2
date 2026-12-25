@@ -18,8 +18,11 @@ PAK   ?= $(RES)/pak000-Nonfree.pak
 # OPENSPADES_PS2 switches).
 CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
         Core/Math Core/Exception Core/IStream Core/MemoryStream Core/RandomAccessAdaptor \
-        Core/VoxelModel
-PORT := assets atmosphere camera controls effects game hud map_screen map_wrapper menu hittest_stub lens_flare model \
+        Core/VoxelModel \
+        Client/NetClient Client/GameProperties Client/IGameMode Client/CTFGameMode \
+        Client/TCGameMode Core/CP437 Core/DeflateStream
+ENET := callbacks compress host list packet peer protocol
+PORT := assets atmosphere block_mesh camera controls effects game hud map_loader map_screen map_wrapper menu hittest_stub lens_flare model \
         platform_stubs surface_map tint view_weapon world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
@@ -36,12 +39,14 @@ EE_BIN  := $(BUILD)/openspades.elf
 EE_OBJS := $(patsubst %,$(BUILD)/core/%.o,$(CORE)) \
            $(patsubst %,$(BUILD)/port/%.o,$(PORT) audio_ps2 gfx_ps2 main_ps2) \
            $(BUILD)/map_data.o $(BUILD)/asset_data.o $(BUILD)/audsrv_irx.o \
-           $(BUILD)/freesd_irx.o
-EE_INCS     := $(INCS) -I$(GSKIT)/include
+           $(BUILD)/freesd_irx.o $(BUILD)/vu_program.o \
+           $(patsubst %,$(BUILD)/enet/%.o,$(ENET))
+EE_INCS     := $(INCS) -I$(GSKIT)/include -I$(PS2SDK)/ports/include
 EE_CXXFLAGS := $(DEFS) $(CXXSTD) -MMD -MP -fexceptions -frtti -ffunction-sections -fdata-sections
 EE_OPTFLAGS := -O3
-EE_LDFLAGS  := -L$(GSKIT)/lib -Wl,--gc-sections
-EE_LIBS     := -lgskit -ldmakit -laudsrv -lpad -lpatches -ldebug
+EE_DVP ?= dvp-as
+EE_LDFLAGS  := -L$(GSKIT)/lib -L$(PS2SDK)/ports/lib -Wl,--gc-sections
+EE_LIBS     := -lz -lgskit -ldmakit -laudsrv -lpad -lpatches -ldebug
 
 all: $(EE_BIN)
 	$(EE_STRIP) --strip-all $(EE_BIN)
@@ -56,6 +61,20 @@ $(BUILD)/core/%.o: $(SRC)/%.cpp
 $(BUILD)/port/%.o: src/%.cpp $(GEN)
 	@mkdir -p $(dir $@)
 	$(EE_CXX) $(EE_CXXFLAGS) $(EE_INCS) -c $< -o $@
+
+$(BUILD)/port/gfx_ps2.o: $(BUILD)/gen/vu_program.h
+
+$(BUILD)/gen/vu_program.h: tools/make_vu_program.py src/vu_layout.h
+	@mkdir -p $(dir $@)
+	python3 tools/make_vu_program.py --layout src/vu_layout.h \
+	  --program $(BUILD)/gen/vu_program.vsm --header $@
+
+$(BUILD)/vu_program.o: $(BUILD)/gen/vu_program.h
+	$(EE_DVP) $(BUILD)/gen/vu_program.vsm -o $@
+
+$(BUILD)/enet/%.o: $(SRC)/ENet/%.c
+	@mkdir -p $(dir $@)
+	$(EE_CC) $(EE_CFLAGS) $(DEFS) -MMD -MP -w $(EE_INCS) -c $< -o $@
 
 # everything is built into the ELF, so nothing else has to be read from USB
 $(BUILD)/map_data.c: $(MAP)
@@ -85,18 +104,25 @@ $(PAK):
 	@false
 
 HOST_CXX ?= g++
+HOST_CC ?= gcc
 HOST_OBJS := $(patsubst %,$(BUILD)/host-obj/core/%.o,$(CORE)) \
-             $(patsubst %,$(BUILD)/host-obj/port/%.o,$(PORT))
+             $(patsubst %,$(BUILD)/host-obj/port/%.o,$(PORT)) \
+             $(patsubst %,$(BUILD)/host-obj/enet/%.o,$(ENET) unix)
+HOST_ENET := -DHAS_SOCKLEN_T -DHAS_FCNTL -DHAS_POLL -DHAS_INET_PTON -DHAS_INET_NTOP -DHAS_MSGHDR_FLAGS
 HOST_FLAGS := $(DEFS) $(CXXSTD) -MMD -MP -O2 -g $(INCS)
 
 host: $(BUILD)/host
 
-$(BUILD)/host: $(HOST_OBJS) host/host_main.cpp host/gfx_host.cpp
-	$(HOST_CXX) $(HOST_FLAGS) $^ -o $@
+$(BUILD)/host: $(HOST_OBJS) host/host_main.cpp host/gfx_host.cpp host/platform_host.cpp
+	$(HOST_CXX) $(HOST_FLAGS) $^ -lz -o $@
 
 $(BUILD)/host-obj/core/%.o: $(SRC)/%.cpp
 	@mkdir -p $(dir $@)
 	$(HOST_CXX) $(HOST_FLAGS) -c $< -o $@
+
+$(BUILD)/host-obj/enet/%.o: $(SRC)/ENet/%.c
+	@mkdir -p $(dir $@)
+	$(HOST_CC) $(DEFS) $(HOST_ENET) -MMD -MP -O2 -g -w -I$(SRC)/ENet/include -c $< -o $@
 
 $(BUILD)/host-obj/port/%.o: src/%.cpp $(GEN)
 	@mkdir -p $(dir $@)

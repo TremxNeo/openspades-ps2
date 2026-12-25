@@ -2,6 +2,8 @@
 #include "map_screen.h"
 
 #include <cstdio>
+#include <malloc.h>
+#include <new>
 
 #include "hud.h"
 
@@ -14,26 +16,27 @@ namespace ps2 {
 
 		/** The left half of the map, and below it the right half. */
 		void Fill(uint32_t *out, const SurfaceMap &surface) {
-			static_assert(WorldView::Rows * 2 == MapSize && WorldView::MaxLines == MapSize * 2,
-			              "the map does not fit");
 			const uint32_t *const cells = surface.Cells();
-			for (int half = 0; half < MapSize; half += WorldView::Rows)
+			for (int half = 0; half < MapSize; half += PictureWidth)
 				for (int y = 0; y < MapSize; y++) {
 					const uint32_t *const row = cells + SurfaceMap::IndexY(y);
-					for (int x = half; x < half + WorldView::Rows; x++)
+					for (int x = half; x < half + PictureWidth; x++)
 						*out++ = (row[SurfaceMap::IndexX(x)] & SurfaceMap::ColorMask) | 0x80000000U;
 				}
 		}
 	} // namespace
 
-	void MapScreen::Draw(Gfx &gfx, WorldView &view, const SurfaceMap &surface,
+	void MapScreen::Draw(Gfx &gfx, const SurfaceMap &surface,
 	                     spades::client::World &world, spades::client::Player &player,
 	                     const Settings &settings) {
-		uint32_t *const pixels = view.NextBuffer();
-		if (buffersToFill > 0) {
-			Fill(pixels, surface);
-			buffersToFill--;
-		}
+		if (!picture)
+			picture.reset(static_cast<uint32_t *>(memalign(128, MapSize * MapSize * 4)));
+		if (!picture)
+			throw std::bad_alloc();
+		if (!filled)
+			Fill(picture.get(), surface);
+		filled = true;
+		const uint32_t *const pixels = picture.get();
 
 		const uint32_t white = RGBA(128, 128, 128), grey = RGBA(80, 80, 80);
 		gfx.Rect(0, 0, ViewW, ViewH, RGBA(12, 14, 18));
@@ -42,17 +45,17 @@ namespace ps2 {
 
 		// in strips, because a triangle may not use too many lines
 		constexpr int Strips = MapSize / SquareSize, Count = 2 * Strips * 6;
-		WorldVertex vertices[Count];
+		PictureVertex vertices[Count];
 		for (int i = 0; i < Count; i++) {
 			static const int corners[6][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 0}, {1, 1}, {0, 1}};
 			const int strip = i / 6, half = strip / Strips, right = corners[i % 6][0];
 			const int row = strip % Strips + corners[i % 6][1];
 			const float x = Left + (half + right) * Width * 0.5f;
-			vertices[i] = {center + (x - center) * squeeze, Top + row * Height / Strips, 1.f,
-			               static_cast<float>(right * WorldView::Rows),
+			vertices[i] = {center + (x - center) * squeeze, Top + row * Height / Strips,
+			               static_cast<float>(right * PictureWidth),
 			               static_cast<float>(half * MapSize + row * SquareSize)};
 		}
-		gfx.World(pixels, WorldView::MaxLines, vertices, Count);
+		gfx.Picture(pixels, MapSize * 2, vertices, Count);
 
 		// the grid that map squares are named after
 		for (int i = 0; i <= MapSize / SquareSize; i++) {

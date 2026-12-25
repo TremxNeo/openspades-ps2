@@ -20,7 +20,7 @@ namespace ps2 {
 			// the second page
 			VideoMode,
 			Shape,
-			Detail,
+			Smoothing,
 			Distance,
 			Field,
 			Sunlight,
@@ -39,7 +39,7 @@ namespace ps2 {
 		const char *const Names[NumItems] = {
 		  "Look speed",    "Aiming speed", "Look up / down",   "Crouch",        "FPS counter",
 		  "Gun",           "Respawn",      "Back to the game",
-		  "Video mode",    "Screen shape", "Detail",           "View distance", "Field of view",
+		  "Video mode",    "Screen shape", "Smooth edges",     "View distance", "Field of view",
 		  "Sun and shade", "Fog",          "Water",            "Glow",          "Lens flare",
 		  "Motion blur"};
 
@@ -61,7 +61,7 @@ namespace ps2 {
 				case Crouch: word = s.holdToCrouch ? "Hold Circle" : "Press Circle"; break;
 				case VideoMode: word = VideoNames[static_cast<int>(s.video)]; break;
 				case Shape: word = s.IsWide() ? "16:9 wide" : "4:3"; break;
-				case Detail: word = Settings::DetailNames[s.detail]; break;
+				case Smoothing: word = Settings::SmoothingNames[s.smoothing]; break;
 				case Distance:
 					std::snprintf(text, sizeof(text), "%d blocks", Settings::Distances[s.distance]);
 					return;
@@ -144,7 +144,7 @@ namespace ps2 {
 				}
 				break;
 			case Shape: flip(settings.wideScreen); break;
-			case Detail: choose(settings.detail, Settings::NumDetails); break;
+			case Smoothing: choose(settings.smoothing, Settings::NumSmoothings); break;
 			case Distance: choose(settings.distance, Settings::NumDistances); break;
 			case Field: choose(settings.field, Settings::NumFields); break;
 			case Speed: flip(settings.showSpeed); break;

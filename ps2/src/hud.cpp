@@ -456,9 +456,10 @@ namespace ps2 {
 			DrawText(gfx, x + 116.f, y + 10.f + i * LineHeight, lines[i][1], White);
 		}
 		char text[64];
-		std::snprintf(text, sizeof(text), "Detail %d, %d.%d ms per frame", state.detail,
-		              static_cast<int>(state.frameTime),
-		              static_cast<int>(state.frameTime * 10.f) % 10);
+		std::snprintf(text, sizeof(text), "Game %d.%d ms, graphics %d.%d ms, %d x smoothing",
+		              static_cast<int>(state.gameTime), static_cast<int>(state.gameTime * 10.f) % 10,
+		              static_cast<int>(state.drawTime), static_cast<int>(state.drawTime * 10.f) % 10,
+		              state.samples);
 		DrawText(gfx, x + 16.f, y + 14.f + count * LineHeight, text, Tint(.7f, .7f, .7f));
 	}
 } // namespace ps2

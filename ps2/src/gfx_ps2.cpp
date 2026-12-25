@@ -13,13 +13,19 @@
 #include <kernel.h>
 #include <timer.h>
 
-#include "world_view.h"
+#include "vu_layout.h"
+#include "vu_program.h"
+
+extern "C" {
+extern const u64 vu_program[], vu_program_end[];
+}
 
 namespace ps2 {
 	namespace {
 		// GIF tags: a list of vertices, plain image data, or register writes
 		constexpr u64 FormatPacked = 0, FormatRegisterList = 1, FormatImage = 2;
-		constexpr u64 RegRgbaq = 1, RegSt = 2, RegUv = 3, RegXyz2 = 5, RegAd = 14, RegNop = 15;
+		constexpr u64 RegRgbaq = 1, RegSt = 2, RegUv = 3, RegXyzf2 = 4, RegXyz2 = 5, RegAd = 14,
+		              RegNop = 15;
 		constexpr u64 PrimTriangle = 3, PrimTriangleStrip = 4, PrimSprite = 6;
 
 		constexpr u64 GifTag(u64 loops, u64 format, u64 numRegisters) {
@@ -34,12 +40,37 @@ namespace ps2 {
 		constexpr u64 DmaTag(u64 quadwords, u64 id, u64 address) {
 			return quadwords | (id << 28) | (address << 32);
 		}
-		constexpr u64 DmaContinue = 1, DmaReference = 3, DmaEnd = 7;
+		constexpr u64 DmaContinue = 1, DmaNext = 2, DmaReference = 3, DmaCall = 5, DmaReturn = 6,
+		              DmaEnd = 7;
+
+		// commands for VIF1, which stands between the DMA controller, VU1, and the GS
+		constexpr u32 VifNop = 0, VifFlushE = 0x10U << 24, VifFlush = 0x11U << 24;
+		constexpr u32 VifCycle = (1U << 24) | 0x101U; // write everything that comes
+		constexpr u32 VifBase(u32 address) { return (3U << 24) | address; }
+		constexpr u32 VifOffset(u32 size) { return (2U << 24) | size; }
+		/** Starts the program, once it is done with the last batch. */
+		constexpr u32 VifCall(u32 entry) { return (0x14U << 24) | entry; }
+		constexpr u32 VifProgram(u32 address, u32 count) {
+			return (0x4aU << 24) | ((count & 255U) << 16) | address;
+		}
+		/** Data for the GS. */
+		constexpr u32 VifDirect(u32 quadwords) { return (0x50U << 24) | quadwords; }
+		/** Puts `count` vectors into VU1's memory, of floats or words. */
+		constexpr u32 VifUnpack(u32 address, u32 count) {
+			return (0x6cU << 24) | ((count & 255U) << 16) | address;
+		}
+		constexpr u32 InBuffer = 1U << 15;
+		/** The same for vectors of bytes. */
+		constexpr u32 VifUnpackBytes(u32 address, u32 count) {
+			return (0x6eU << 24) | ((count & 255U) << 16) | (1U << 14) | address;
+		}
 
 		constexpr u64 Blend = GS_SETREG_ALPHA(0, 1, 0, 1, 0);    // towards the new colour
 		constexpr u64 BlendAdd = GS_SETREG_ALPHA(0, 2, 0, 1, 0); // on top of the old one
 		constexpr u64 DepthAlways = GS_SETREG_TEST(0, 0, 0, 0, 0, 0, 1, 1);
 		constexpr u64 DepthNearer = GS_SETREG_TEST(0, 0, 0, 0, 0, 0, 1, 2);
+		/** The same, but the first one stays if both are at the same place. */
+		constexpr u64 DepthNearerFirst = GS_SETREG_TEST(0, 0, 0, 0, 0, 0, 1, 3);
 		constexpr u64 Bilinear = GS_SETREG_TEX1(1, 0, 1, 1, 0, 0, 0);
 		constexpr u64 Nearest = GS_SETREG_TEX1(1, 0, 0, 0, 0, 0, 0);
 
@@ -79,8 +110,10 @@ namespace ps2 {
 			return 0;
 		}
 
+		inline float Seconds(u32 ticks) { return static_cast<float>(ticks) / kBUSCLK; }
+
 		void WaitForDma() {
-			while (*R_EE_D2_CHCR & 0x100) {
+			while (*R_EE_D1_CHCR & 0x100) {
 			}
 		}
 	} // namespace
@@ -90,13 +123,14 @@ namespace ps2 {
 		gs->Width = static_cast<int>(ViewW);
 		gs->PSM = GS_PSM_CT32;
 		gs->PSMZ = GS_PSMZ_16S;
-		gs->ZBuffering = GS_SETTING_ON;
+		gs->ZBuffering = GS_SETTING_OFF;
 		gs->DoubleBuffering = GS_SETTING_ON;
 
 		dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC, D_CTRL_STD_OFF,
 		            D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
 		dmaKit_chan_init(DMA_CHANNEL_GIF);
 		SetMode(video);
+		SendProgram();
 
 		for (u64 *&packet : packets) {
 			packet = static_cast<u64 *>(memalign(64, PacketSize));
@@ -122,7 +156,6 @@ namespace ps2 {
 		int height = static_cast<int>(ViewH);
 		gs->Interlace = GS_NONINTERLACED;
 		gs->Field = GS_FRAME;
-		gs->ZBuffering = GS_SETTING_ON;
 		switch (video) {
 			case Settings::Video::Interlaced480:
 				// 60 Hz on PAL consoles too: their taller picture would not fit into VRAM
@@ -133,11 +166,9 @@ namespace ps2 {
 			case Settings::Video::Progressive480: gs->Mode = GS_MODE_DTV_480P; break;
 			case Settings::Video::Progressive720:
 				// Two 1280 pixels wide pictures do not fit into VRAM, so the GS doubles
-				// every pixel sideways. Even so, they leave only 1/10 of it: the world
-				// picture and the depth buffer share a small area, and are used piece by
-				// piece.
+				// every pixel sideways. Even so, they leave only 1/10 of it, and the
+				// scene has to be drawn in bands with a small depth buffer.
 				gs->Mode = GS_MODE_DTV_720P;
-				gs->ZBuffering = GS_SETTING_OFF;
 				height = 720;
 				break;
 		}
@@ -145,28 +176,27 @@ namespace ps2 {
 		scaleY = height / ViewH;
 		gsKit_init_screen(gs);
 
-		auto allocate = [&](int width, int height, int format) {
-			const u32 address = gsKit_vram_alloc(gs, gsKit_texture_size(width, height, format),
-			                                     GSKIT_ALLOC_USERBUFFER);
-			if (address == GSKIT_ALLOC_ERROR)
-				throw std::runtime_error("out of video memory");
-			return address / 256;
-		};
-		if (gs->ZBuffering == GS_SETTING_ON) {
-			worldLinesLog2 = 10;
-			worldBase = allocate(WorldView::Rows, 1 << worldLinesLog2, GS_PSM_CT32);
-			depthPage = gs->ZBuffer / 8192;
+		// VRAM has 512 pages of 8 KiB, 64x32 pixels each. The two pictures come first.
+		const u32 framePages = gs->Width / 64 * ((height + 31) / 32);
+		gs->ScreenBuffer[0] = 0;
+		gs->ScreenBuffer[1] = framePages * 8192;
+		depthPage = framePages * 2;
+		// the sheet (8 pages), the minimap (4), and the palette at the end
+		sheetBase = (512 - 13) * 32;
+		minimapBase = (512 - 5) * 32;
+		paletteBase = (512 - 1) * 32;
+		if (height <= 448) {
+			// 16 bits of depth for each pixel, and a third picture
 			bandHeight = height;
+			spareBase = sampleBase = (depthPage + framePages / 2) * 32;
+			spareLinesLog2 = 10;
 		} else {
-			// 32 pages of 8 KiB, and 30 for a depth buffer of 640x192
-			worldLinesLog2 = 8;
-			worldBase = allocate(WorldView::Rows, 1 << worldLinesLog2, GS_PSM_CT32);
-			depthPage = worldBase / 32;
+			// 39 pages are left, which is enough for the depth of 640x192 pixels
 			bandHeight = 192;
+			sampleBase = 0;
+			spareBase = depthPage * 32;
+			spareLinesLog2 = 8;
 		}
-		sheetBase = allocate(SheetSize, SheetSize, GS_PSM_T8);
-		minimapBase = allocate(MinimapSize, MinimapSize, GS_PSM_CT16);
-		paletteBase = allocate(16, 16, GS_PSM_CT32);
 
 		// the display starts out on buffer 0
 		drawBuffer = 1;
@@ -177,6 +207,11 @@ namespace ps2 {
 
 	inline u64 Ps2Gfx::At(float x, float y, u32 z) const { return Position(x, y * scaleY, z); }
 
+	void Ps2Gfx::Tag(u64 id, int quadwords, const void *address, u32 first, u32 second) {
+		*cursor++ = DmaTag(quadwords, id, reinterpret_cast<u32>(address));
+		*cursor++ = first | (static_cast<u64>(second) << 32);
+	}
+
 	void Ps2Gfx::OpenDma() {
 		dmaTag = cursor;
 		cursor += 2;
@@ -184,15 +219,47 @@ namespace ps2 {
 	}
 
 	void Ps2Gfx::CloseDma() {
-		dmaTag[0] = DmaTag((cursor - dmaTag) / 2 - 1, DmaContinue, 0);
-		dmaTag[1] = 0;
+		const u32 quadwords = (cursor - dmaTag) / 2 - 1;
+		dmaTag[0] = DmaTag(quadwords, DmaContinue, 0);
+		// VU1 has to be done with what came before
+		dmaTag[1] =
+		  VifFlush | (static_cast<u64>(quadwords ? VifDirect(quadwords) : VifNop) << 32);
 	}
 
 	void Ps2Gfx::Reference(const void *data, int quadwords) {
 		CloseDma();
-		*cursor++ = DmaTag(quadwords, DmaReference, reinterpret_cast<u32>(data));
-		*cursor++ = 0;
+		// This may be in the middle of something, so there is nothing to wait for.
+		Tag(DmaReference, quadwords, data, VifNop, VifDirect(quadwords));
 		OpenDma();
+	}
+
+	void Ps2Gfx::SendProgram() {
+		const int size = vu_program_end - vu_program; // instructions
+		static u64 chain[32] __attribute__((aligned(64)));
+		cursor = chain;
+		for (int at = 0; at < size; at += 256) {
+			const int part = std::min(size - at, 256);
+			Tag(DmaReference, (part + 1) / 2, vu_program + at, VifFlushE, VifProgram(at, part));
+		}
+		// Every face is a strip of four corners, and the first two do not make a triangle.
+		// VU1 leaves the bits that say so as they are here.
+		static u32 strips[VuLayout::MaxFaces * 5][4] __attribute__((aligned(64)));
+		for (int i = 0; i < VuLayout::MaxFaces; i++)
+			strips[i * 5 + 1][3] = strips[i * 5 + 2][3] = 0x8000;
+		Tag(DmaContinue, 0, nullptr, VifNop, VifCycle);
+		for (int i = 0; i < 2; i++)
+			Tag(DmaReference, VuLayout::MaxFaces * 5, strips, VifNop,
+			    VifUnpack(VuLayout::Buffers + i * VuLayout::BufferSize + VuLayout::OutTag + 1,
+			              VuLayout::MaxFaces * 5));
+		Tag(DmaEnd, 0, nullptr, VifNop, VifNop);
+		FlushCache(0);
+		WaitForDma();
+		*R_EE_D1_QWC = 0;
+		*R_EE_D1_TADR = reinterpret_cast<u32>(chain);
+		asm volatile("sync.l");
+		*R_EE_D1_CHCR = 0x145;
+		asm volatile("sync.l");
+		WaitForDma();
 	}
 
 	void Ps2Gfx::SetRegisters(const u64 (*values)[2], int count) {
@@ -233,26 +300,33 @@ namespace ps2 {
 		// `limit` leaves room for this
 		const u64 finish[][2] = {{0, GS_FINISH}};
 		SetRegisters(finish, 1);
-		dmaTag[0] = DmaTag((cursor - dmaTag) / 2 - 1, DmaEnd, 0);
-		dmaTag[1] = 0;
+		CloseDma();
+		dmaTag[0] |= DmaTag(0, DmaEnd, 0);
 
 		const u32 start = static_cast<u32>(GetTimerSystemTime());
+		bool drawn = false;
 		while (flipPending) {
 			// the buffer to draw to is still being shown, or its frame being drawn
+			if (!drawn && (*GS_CSR & 2)) {
+				drawn = true;
+				drawTime = Seconds(static_cast<u32>(GetTimerSystemTime()) - drawStart);
+			}
 		}
+		if (!drawn)
+			drawTime = Seconds(static_cast<u32>(GetTimerSystemTime()) - drawStart);
 		WaitForDma();
-		waitTime = static_cast<float>(static_cast<u32>(GetTimerSystemTime()) - start) /
-		           static_cast<float>(kBUSCLK);
+		waitTime = Seconds(static_cast<u32>(GetTimerSystemTime()) - start);
 
 		FlushCache(0); // write everything back to memory
 		*GS_CSR = 2;   // forget the last FINISH
 		nextDisplay = (gs->ScreenBuffer[drawBuffer] / 8192) | ((gs->Width / 64) << 9) |
 		              (GS_PSM_CT32 << 15);
-		*R_EE_D2_QWC = 0;
-		*R_EE_D2_TADR = reinterpret_cast<u32>(packets[packetIndex]);
+		*R_EE_D1_QWC = 0;
+		*R_EE_D1_TADR = reinterpret_cast<u32>(packets[packetIndex]);
+		drawStart = static_cast<u32>(GetTimerSystemTime());
 		flipPending = true;
 		asm volatile("sync.l");
-		*R_EE_D2_CHCR = 0x105; // from memory, chain mode, start
+		*R_EE_D1_CHCR = 0x145; // from memory, chain mode with commands in the tags, start
 		asm volatile("sync.l");
 
 		drawBuffer ^= 1;
@@ -305,10 +379,224 @@ namespace ps2 {
 		state = State::Other;
 	}
 
-	void Ps2Gfx::World(const uint32_t *pixels, int lines, const WorldVertex *vertices, int count) {
-		const int capacity = 1 << worldLinesLog2;
+	void Ps2Gfx::Blocks(const BlockScene &scene, float top, float bottom) {
+		const auto word = [this](u32 a, u32 b, u32 c, u32 d) {
+			*cursor++ = a | (static_cast<u64>(b) << 32);
+			*cursor++ = c | (static_cast<u64>(d) << 32);
+		};
+		const Atmosphere::Seen *const tables[3] = {scene.atmosphere->sides, scene.atmosphere->ground,
+		                                           scene.atmosphere->water};
+		u32 pending = VifNop;
+		int kind = -1;
+		for (const BlockBatch *batch = scene.batches, *end = batch + scene.count; batch != end;
+		     batch++) {
+			if (batch->bottom < top || batch->top > bottom)
+				continue;
+
+			const int wanted =
+			  batch->side == BlockSide::Water ? 2 : batch->side == BlockSide::Top ? 1 : 0;
+			if (wanted != kind) {
+				// The next table can only replace the last one when nobody uses it.
+				constexpr int Size = VuLayout::TableSize, Waves = VuLayout::NumWaves;
+				static_assert(+Size == +Atmosphere::TableSize && +Waves == +BlockScene::NumWaves &&
+				                VuLayout::Waves == VuLayout::Table + VuLayout::TableSize,
+				              "different tables");
+				if (!HasRoom((Size + Waves) * 2 + 16))
+					break;
+				kind = wanted;
+				Tag(DmaContinue, 0, nullptr, pending, VifNop);
+				pending = VifNop;
+				Tag(DmaContinue, Size + Waves, nullptr, VifFlushE,
+				    VifUnpack(VuLayout::Table, Size + Waves));
+				std::memcpy(cursor, tables[kind], Size * 16);
+				cursor += Size * 2;
+				for (int i = 0; i < Waves; i++)
+					word(kind == 2 ? scene.waves[i] : 0, 0, 0, 0);
+			}
+
+			const int side = static_cast<int>(batch->side);
+			const bool along = batch->side == BlockSide::North || batch->side == BlockSide::South;
+			const u32 entry = VifCall(batch->near ? VuNear : along ? VuAlong : VuWide);
+			for (int first = 0; first < batch->count; first += VuLayout::MaxFaces) {
+				if (!HasRoom(64))
+					break;
+				const int count = std::min<int>(batch->count - first, VuLayout::MaxFaces);
+				Tag(DmaContinue, 1, nullptr, pending, VifUnpack(VuLayout::Header, 1) | InBuffer);
+				word(FloatBits(batch->x), FloatBits(batch->y), count, VuLayout::Corners + side * 4);
+				Tag(DmaReference, (count + 1) / 2, batch->faces + first, VifNop,
+				    VifUnpackBytes(VuLayout::Input, count * 2) | InBuffer);
+				pending = entry;
+			}
+		}
+		Tag(DmaContinue, 0, nullptr, pending, VifFlush);
+	}
+
+	void Ps2Gfx::List(const SolidVertex *vertices, int count) {
+		// more than anyone can see is left out
+		count = std::min(count, static_cast<int>(limit - cursor - 1024) / 2 / 3 * 3);
+		while (count > 0) {
+			int part = std::min(count, 3 * 8192);
+			count -= part;
+			*cursor++ = GifTag(part, FormatRegisterList, 2);
+			*cursor++ = RegRgbaq | (RegXyz2 << 4);
+			u64 *out = cursor;
+			for (; part > 0; part--, vertices++) {
+				*out++ = vertices->color;
+				*out++ = At(vertices->x, vertices->y,
+				            static_cast<u32>(static_cast<int>(vertices->depth * ZMax)));
+			}
+			cursor = out;
+		}
+	}
+
+	void Ps2Gfx::Scene(const BlockScene &scene, const SolidVertex *models, int count) {
+		if (!HasRoom(4096))
+			return;
+
+		// --- what VU1 needs to know -------------------------------------------------------
+		CloseDma();
+		const Camera &cam = scene.cam;
+		// The GS counts pixels from 0 to 4095, and VU1 sets everything up so that the
+		// picture is somewhere in the middle. See also `Position`.
+		const float centerX = 2048.f + ViewW * 0.5f - 0.5f,
+		            centerY = 2048.f + gs->Height * 0.5f - 0.5f;
+		const float scaleX = ViewW * 0.5f / cam.tanX, scaleDown = gs->Height * 0.5f / cam.tanY;
+		// Camera::ToView and ViewToScreen, but before the division by the distance
+		const auto project = [&](float right, float down, float ahead, float depth, float *out) {
+			out[0] = right * scaleX + ahead * centerX;
+			out[1] = down * scaleDown + ahead * centerY;
+			out[2] = depth;
+			out[3] = ahead;
+		};
+		float memory[VuLayout::Table][4] __attribute__((aligned(16))) = {};
+		project(-cam.sinYaw, -cam.cosYaw * cam.sinPitch, cam.cosYaw * cam.cosPitch, 0.f, memory[0]);
+		project(cam.cosYaw, -cam.sinYaw * cam.sinPitch, cam.sinYaw * cam.cosPitch, 0.f, memory[1]);
+		project(0.f, cam.cosPitch, cam.sinPitch, 0.f, memory[2]);
+		const float eye[3] = {cam.x - scene.originX, cam.y - scene.originY, cam.z};
+		for (int i = 0; i < 4; i++) {
+			memory[3][i] = -(memory[0][i] * eye[0] + memory[1][i] * eye[1] + memory[2][i] * eye[2]);
+			memory[VuLayout::Eye][i] = i < 2 ? eye[i] : 0.f;
+			memory[VuLayout::ClipA][i] = i < 2 ? 1.f : 0.f;
+		}
+		memory[3][2] = ZMax * WorldDepth;
+		const spades::IntVector3 fog = scene.atmosphere->fogColor;
+		float *const constants[4] = {memory[VuLayout::Fog], memory[VuLayout::Misc],
+		                             memory[VuLayout::ClipB], memory[VuLayout::ClipC]};
+		constants[0][0] = fog.x;
+		constants[0][1] = fog.y;
+		constants[0][2] = fog.z;
+		constants[1][0] = scene.atmosphere->stepsPerBlock;
+		constants[1][1] = Atmosphere::Steps;
+		constants[1][2] = 0.5f;
+		// these are `NeedsClipping`
+		constants[2][0] = centerX;
+		constants[2][1] = centerY;
+		constants[2][2] = constants[2][3] = constants[3][2] = GuardBand;
+		const u64 tag[2] = {
+		  GifTag(0, FormatPacked, 5) | (1ULL << 46) | (Prim(PrimTriangleStrip, false, false, false) << 47),
+		  RegRgbaq | (RegXyzf2 << 4) | (RegXyzf2 << 8) | (RegXyzf2 << 12) | (RegXyzf2 << 16)};
+		std::memcpy(memory[VuLayout::Tag], tag, 16);
+		// For the first four sides, x or y stays, and then the first two corners only
+		// differ in y. VU1 depends on that.
+		static const u8 corners[NumBlockSides][4][3] = {
+		  {{0, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 1, 1}}, {{1, 0, 0}, {1, 1, 0}, {1, 0, 1}, {1, 1, 1}},
+		  {{0, 0, 0}, {1, 0, 0}, {0, 0, 1}, {1, 0, 1}}, {{0, 1, 0}, {1, 1, 0}, {0, 1, 1}, {1, 1, 1}},
+		  {{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {1, 1, 0}}, {{0, 0, 1}, {0, 1, 1}, {1, 0, 1}, {1, 1, 1}},
+		  {{0, 0, 0}, {0, 1, 0}, {1, 0, 0}, {1, 1, 0}}};
+		for (int i = 0; i < NumBlockSides * 4; i++)
+			for (int j = 0; j < 3; j++)
+				memory[VuLayout::Corners + i][j] = corners[i / 4][i % 4][j];
+
+		Tag(DmaContinue, 0, nullptr, VifFlush, VifCycle);
+		Tag(DmaContinue, 0, nullptr, VifBase(VuLayout::Buffers), VifOffset(VuLayout::BufferSize));
+		Tag(DmaContinue, VuLayout::Table, nullptr, VifNop, VifUnpack(0, VuLayout::Table));
+		std::memcpy(cursor, memory, sizeof(memory));
+		cursor += sizeof(memory) / 8;
+
+		// --- the lists, which are used for every sample -------------------------------------
+		constexpr int MaxBands = 4;
+		const void *blocks[MaxBands];
+		u64 *jump = cursor;
+		cursor += 2;
+		const int bands = (gs->Height + bandHeight - 1) / bandHeight;
+		for (int i = 0; i < bands; i++) {
+			blocks[i] = cursor;
+			// a row more for the samples
+			Blocks(scene, i * bandHeight / scaleY - 2.f, (i + 1) * bandHeight / scaleY + 2.f);
+			OpenDma();
+			const u64 plain[][2] = {{DepthNearer, GS_TEST_1},
+			                        {Prim(PrimTriangle, false, false, false), GS_PRIM}};
+			SetRegisters(plain, 2);
+			List(scene.nearFaces, scene.nearCount);
+			CloseDma();
+			Tag(DmaReturn, 0, nullptr, VifNop, VifNop);
+		}
+		const void *const modelList = cursor;
+		OpenDma();
+		if (count > 0) {
+			const u64 blended[][2] = {{Prim(PrimTriangle, false, true, false), GS_PRIM}};
+			SetRegisters(blended, 1);
+			List(models, count);
+		}
+		CloseDma();
+		Tag(DmaReturn, 0, nullptr, VifNop, VifNop);
+		std::swap(cursor, jump);
+		Tag(DmaNext, 0, jump, VifNop, VifNop);
+		cursor = jump;
+
+		// --- now draw ---------------------------------------------------------------------------
+		const int numSamples = GetSamples();
+		const Buffer frame = GetFrame(drawBuffer);
+		Buffer extra = frame;
+		extra.page = sampleBase / 32;
+		OpenDma();
+		for (int sample = 0; sample < numSamples; sample++) {
+			const Buffer &target = sample ? extra : frame;
+			const u64 screen = GS_SETREG_FRAME(target.page, target.stride, GS_PSM_CT32, 0);
+			const float *const offset = SampleOffsets[numSamples - 1][sample];
+			for (int i = 0; i < bands; i++) {
+				const int y = i * bandHeight, last = std::min(y + bandHeight, gs->Height) - 1;
+				// as in `StartBand`
+				const u32 depthStart = depthPage - y / 64 * (gs->Width / 64);
+				const u64 setup[][2] = {
+				  {screen, GS_FRAME_1},
+				  {GS_SETREG_SCISSOR(0, gs->Width - 1, y, last), GS_SCISSOR_1},
+				  {GS_SETREG_XYOFFSET(2048 * 16, 2048 * 16), GS_XYOFFSET_1},
+				  {GS_SETREG_ZBUF(depthStart, GS_PSMZ_16S & 15, 0), GS_ZBUF_1},
+				  {DepthAlways, GS_TEST_1},
+				  {Prim(PrimSprite, false, false, false), GS_PRIM},
+				  {RGBA(fog.x, fog.y, fog.z, 0), GS_RGBAQ},
+				  {At(0.f, 0.f), GS_XYZ2},
+				  {At(ViewW + 1.f, ViewH + 1.f), GS_XYZ2},
+				  {GS_SETREG_XYOFFSET(2048 * 16 - static_cast<int>(offset[0] * 16.f),
+				                      2048 * 16 - static_cast<int>(offset[1] * 16.f)),
+				   GS_XYOFFSET_1},
+				  {DepthNearerFirst, GS_TEST_1},
+				};
+				SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
+				CloseDma();
+				Tag(DmaCall, 0, blocks[i], VifNop, VifNop);
+				OpenDma();
+				// Models do not change the alpha, so the flashlight treats them like what
+				// is behind them.
+				const u64 masked[][2] = {{screen | (0xff000000ULL << 32), GS_FRAME_1},
+				                         {Blend, GS_ALPHA_1}};
+				SetRegisters(masked, 2);
+				CloseDma();
+				Tag(DmaCall, 0, modelList, VifNop, VifNop);
+				OpenDma();
+			}
+			if (sample)
+				Stretch(frame, extra, 0.5f, 0.5f, 0x80 / (sample + 1));
+		}
+		ReturnToFrame();
+	}
+
+	void Ps2Gfx::Picture(const uint32_t *pixels, int lines, const PictureVertex *vertices,
+	                     int count) {
+		const int capacity = 1 << spareLinesLog2;
 		if (lines <= capacity) {
-			WorldPart(pixels, 0, lines, vertices, count);
+			PicturePart(pixels, 0, lines, vertices, count);
 			return;
 		}
 		// only some of the lines at a time, with those next to them for the filter
@@ -325,38 +613,35 @@ namespace ps2 {
 				if ((first > 0 && low(end) < first) ||
 				    (first + capacity < lines && high(end) > first + capacity))
 					break;
-			WorldPart(pixels + first * WorldView::Rows, first, capacity, vertices + i, end - i);
+			PicturePart(pixels + first * PictureWidth, first, capacity, vertices + i, end - i);
 		}
 	}
 
-	void Ps2Gfx::WorldPart(const uint32_t *pixels, int firstLine, int lines,
-	                       const WorldVertex *vertices, int count) {
+	void Ps2Gfx::PicturePart(const uint32_t *pixels, int firstLine, int lines,
+	                         const PictureVertex *vertices, int count) {
 		if (count <= 0 || !HasRoom(count * 3 + 64))
 			return;
-		UploadImage(pixels, worldBase, WorldView::Rows / 64, GS_PSM_CT32, WorldView::Rows, lines,
-		            lines * (WorldView::Rows / 4), false);
+		UploadImage(pixels, spareBase, PictureWidth / 64, GS_PSM_CT32, PictureWidth, lines,
+		            lines * (PictureWidth / 4), false);
 		const u64 setup[][2] = {
-		  // 256 texels wide, colours and alpha as they are
-		  {GS_SETREG_TEX0(worldBase, WorldView::Rows / 64, GS_PSM_CT32, 8, worldLinesLog2, 1, 1, 0, 0,
+		  // 256 texels wide, colours as they are
+		  {GS_SETREG_TEX0(spareBase, PictureWidth / 64, GS_PSM_CT32, 8, spareLinesLog2, 0, 1, 0, 0,
 		                  0, 0, 0),
 		   GS_TEX0_1},
 		  {Bilinear, GS_TEX1_1},
 		  {DepthAlways, GS_TEST_1},
 		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
-		  {Prim(PrimTriangle, true, false, false), GS_PRIM},
+		  {Prim(PrimTriangle, true, false, true), GS_PRIM},
 		};
-		SetRegisters(setup, 5);
+		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
 		state = State::Other;
 
-		const float scaleU = 1.f / WorldView::Rows, scaleV = 1.f / (1 << worldLinesLog2);
-		const float offsetV = static_cast<float>(firstLine);
 		*cursor++ = GifTag(count, FormatRegisterList, 3);
-		*cursor++ = RegSt | (RegRgbaq << 4) | (RegXyz2 << 8);
+		*cursor++ = RegUv | (RegRgbaq << 4) | (RegXyz2 << 8);
 		u64 *out = cursor;
-		for (const WorldVertex *p = vertices, *end = vertices + count; p != end; p++) {
-			*out++ = FloatBits(p->u * p->q * scaleU) |
-			         (static_cast<u64>(FloatBits((p->v - offsetV) * p->q * scaleV)) << 32);
-			*out++ = 0x80808080U | (static_cast<u64>(FloatBits(p->q)) << 32);
+		for (const PictureVertex *p = vertices, *end = vertices + count; p != end; p++) {
+			*out++ = Texel(p->u, p->v - firstLine);
+			*out++ = 0x80808080U;
 			*out++ = At(p->x, p->y);
 		}
 		if (count & 1)
@@ -419,10 +704,8 @@ namespace ps2 {
 	}
 
 	void Ps2Gfx::Triangles(const SolidVertex *vertices, int count) {
-		if (count <= 0 || !HasRoom(1024))
+		if (count <= 0 || !HasRoom(2048))
 			return;
-		// more than anyone can see is left out
-		count = std::min(count, static_cast<int>(limit - cursor - 1024) / 2 / 3 * 3);
 
 		float top = ViewH, bottom = 0.f;
 		for (int i = 0; i < count; i++) {
@@ -442,19 +725,7 @@ namespace ps2 {
 				continue;
 			}
 			list = cursor;
-			while (count > 0) {
-				int part = std::min(count, 3 * 8192);
-				count -= part;
-				*cursor++ = GifTag(part, FormatRegisterList, 2);
-				*cursor++ = RegRgbaq | (RegXyz2 << 4);
-				u64 *out = cursor;
-				for (; part > 0; part--, vertices++) {
-					*out++ = vertices->color;
-					*out++ = At(vertices->x, vertices->y,
-					            static_cast<u32>(static_cast<int>(vertices->depth * ZMax)));
-				}
-				cursor = out;
-			}
+			List(vertices, count);
 			listSize = (cursor - list) / 2;
 		}
 
@@ -577,7 +848,7 @@ namespace ps2 {
 	}
 
 	void Ps2Gfx::Stretch(const Buffer &to, const Buffer &from, float offsetX, float offsetY,
-	                     u32 alpha) {
+	                     u32 mix) {
 		// wide shapes go in strips, to stay within the GS's page buffer
 		constexpr int StripWidth = 64;
 		if (!HasRoom(64 + to.width / StripWidth * 6))
@@ -589,13 +860,13 @@ namespace ps2 {
 		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
 		  {DepthAlways, GS_TEST_1},
 		  // 1024x1024 texels, colours as they are, not beyond the edges
-		  {GS_SETREG_TEX0(from.page * 32, from.stride, GS_PSM_CT32, 10, 10, 0, 1, 0, 0, 0, 0, 0),
+		  {GS_SETREG_TEX0(from.page * 32, from.stride, GS_PSM_CT32, 10, 10, 1, 1, 0, 0, 0, 0, 0),
 		   GS_TEX0_1},
 		  {GS_SETREG_CLAMP(2, 2, 0, from.width - 1, 0, from.height - 1), GS_CLAMP_1},
 		  {Bilinear, GS_TEX1_1},
-		  {Blend, GS_ALPHA_1},
-		  {Prim(PrimSprite, true, alpha < 0x80, true), GS_PRIM},
-		  {0x808080U | (alpha << 24), GS_RGBAQ},
+		  {GS_SETREG_ALPHA(0, 1, 2, 1, mix), GS_ALPHA_1},
+		  {Prim(PrimSprite, true, mix < 0x80, true), GS_PRIM},
+		  {0x80808080U, GS_RGBAQ},
 		};
 		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
 
@@ -631,11 +902,11 @@ namespace ps2 {
 	}
 
 	void Ps2Gfx::Glow(float strength) {
-		// The world picture has been used up by now, so there is room in its place.
+		// Everything with depth has been drawn by now, so there is room.
 		// As in GLBloomFilter: halve the picture a few times, then put the small ones
 		// on top of the larger ones again, which gives a wide and smooth blur.
 		constexpr int Levels = 4;
-		const u32 page = worldBase / 32;
+		const u32 page = spareBase / 32;
 		const Buffer levels[Levels] = {{page, 3, 160, 112},
 		                               {page + 12, 2, 80, 56},
 		                               {page + 16, 1, 40, 28},

@@ -98,7 +98,7 @@ namespace {
 		}
 		void Save(const char *name) {
 			gfx.Clear();
-			game->Render(gfx, 320);
+			game->Render(gfx);
 			gfx.Save(out + "/" + name + ".ppm");
 		}
 		int CountSolid() {
@@ -524,7 +524,6 @@ int main(int argc, char **argv) {
 		settings.video = Settings::Video::Progressive480;
 		for (int i = 0; i < Settings::NumDistances; i++) {
 			settings.distance = i;
-			settings.detail = i + 1;
 			settings.field = i * 2;
 			s.Save(i == 0 ? "short_low" : i == 1 ? "medium" : "far_high");
 		}
@@ -652,7 +651,7 @@ int main(int argc, char **argv) {
 		s.game->Update((1 + i % 3) / 90.f, pad);
 		if (i % 60 == 0) {
 			s.gfx.Clear();
-			s.game->Render(s.gfx, 208);
+			s.game->Render(s.gfx);
 			// The world fills the screen: nothing may stay in the clear colour. The
 			// centre column is free of the display's pictures except the sight.
 			for (int y = 0; y < HostGfx::Height; y++)
@@ -661,6 +660,7 @@ int main(int argc, char **argv) {
 		}
 	}
 	Check(drawn, "a minute of random input draws full pictures");
+	Check(s.gfx.missingFaces == 0, "no block is left out for being too close");
 
 	std::printf("%d failure(s)\n", failures);
 	return failures ? 1 : 0;

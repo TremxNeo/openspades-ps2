@@ -177,7 +177,7 @@ namespace ps2 {
 				for (int i = 0; i < n; i++) {
 					const float q = 1.f / polygon[i].ahead;
 					projected[i] = {ViewW * 0.5f + polygon[i].right * q * scaleX,
-					                ViewH * 0.5f + polygon[i].down * q * scaleY, q * NearClip,
+					                ViewH * 0.5f + polygon[i].down * q * scaleY, std::min(q * depthScale, 1.f),
 					                lastShade};
 				}
 				for (int i = 2; i < n; i++) {
@@ -198,7 +198,7 @@ namespace ps2 {
 		const float q = 1.f / v.z;
 		const float w = std::max(size * 0.5f * q * (ViewW * 0.5f) / cam.tanX, 1.f);
 		const float h = std::max(size * 0.5f * q * (ViewH * 0.5f) / cam.tanY, 1.f);
-		const float depth = q * NearClip;
+		const float depth = std::min(q * depthScale, 1.f);
 		color = atmosphere.Fog(RGBA(static_cast<uint32_t>((color & 0xff) * light.x),
 		                            static_cast<uint32_t>(((color >> 8) & 0xff) * light.y),
 		                            static_cast<uint32_t>(((color >> 16) & 0xff) * light.z),
@@ -247,7 +247,7 @@ namespace ps2 {
 			return;
 		const float nx = -dy / length * width * 0.5f, ny = dx / length * width * 0.5f;
 		// 1/z is linear along the line in the picture
-		const float q0 = NearClip / from.z, q1 = NearClip / to.z;
+		const float q0 = std::min(depthScale / from.z, 1.f), q1 = std::min(depthScale / to.z, 1.f);
 		const float xs = x0 + dx * start, ys = y0 + dy * start, qs = q0 + (q1 - q0) * start;
 		const float xe = x0 + dx * end, ye = y0 + dy * end, qe = q0 + (q1 - q0) * end;
 		const SolidVertex corners[4] = {{xs - nx, ys - ny, qs, color},
@@ -256,11 +256,5 @@ namespace ps2 {
 		                                {xe + nx, ye + ny, qe, color}};
 		for (int i : {0, 1, 2, 2, 1, 3})
 			triangles.push_back(corners[i]);
-	}
-
-	void ModelRenderer::Flush(Gfx &gfx) {
-		if (!triangles.empty())
-			gfx.Triangles(triangles.data(), static_cast<int>(triangles.size()));
-		triangles.clear();
 	}
 } // namespace ps2

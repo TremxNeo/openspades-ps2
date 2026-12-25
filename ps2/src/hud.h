@@ -31,9 +31,9 @@ namespace ps2 {
 			const char *nextGun = "";
 			float aimDownState = 0.f;
 			int framesPerSecond = 0;
-			/** For the controls page: lines in the world picture and milliseconds per frame. */
-			int detail = 0;
-			float frameTime = 0.f;
+			/** For the controls page: milliseconds per frame, and samples per pixel. */
+			float gameTime = 0.f, drawTime = 0.f;
+			int samples = 1;
 			bool padConnected = true;
 			bool showSpeed = true;
 			/** The picture is shown on a 16:9 screen. */

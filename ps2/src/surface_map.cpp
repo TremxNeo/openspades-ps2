@@ -78,6 +78,8 @@ namespace ps2 {
 		if (sunlight == on)
 			return;
 		sunlight = on;
+		std::function<void(int, int)> muted;
+		listener.swap(muted);
 		std::memset(sunEnd, 64, sizeof(sunEnd));
 		changed.clear();
 		isChanged.reset();
@@ -107,6 +109,7 @@ namespace ps2 {
 					Light(x, y);
 				else
 					ReadColumn(x, y);
+		listener.swap(muted);
 	}
 
 	void SurfaceMap::Light(int x, int y) {
@@ -139,9 +142,12 @@ namespace ps2 {
 		const bool sunny = IsSunny(x, y, top);
 		const uint8_t(&l)[3] = light[sunny][sky];
 		const uint32_t color = ShownColor(map.GetColor(x, y, top));
+		const uint32_t before = cell;
 		cell = (cell & ~(ColorMask | Shaded)) | (sunny ? 0U : +Shaded) |
 		       (((color & 0xffU) * l[0]) >> 8) | ((((color >> 8) & 0xffU) * l[1]) & 0xff00U) |
 		       ((((color >> 16) * l[2]) & 0xff00U) << 8);
+		if (cell != before && listener)
+			listener(x, y);
 	}
 
 	void SurfaceMap::TraceSun(int x, int start, int z) {
@@ -162,12 +168,22 @@ namespace ps2 {
 			const int y = (start + i) & 511;
 			if (Top(At(x, y)) == i)
 				Light(x, y);
+			else if (listener)
+				listener(x, y);
 		}
 	}
 
 	void SurfaceMap::GameMapChanged(int x, int y, int z, GameMap *) {
 		const int before = Top(At(x, y));
 		ReadColumn(x, y);
+		if (listener) {
+			// the sides of its neighbours can be open or closed now
+			listener(x, y);
+			listener((x + 1) & 511, y);
+			listener((x - 1) & 511, y);
+			listener(x, (y + 1) & 511);
+			listener(x, (y - 1) & 511);
+		}
 		if (!sunlight)
 			return;
 		TraceSun(x, (y - z) & 511, z);

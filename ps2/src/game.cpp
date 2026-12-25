@@ -63,7 +63,7 @@ namespace ps2 {
 		const IntVector3 fogColor = IntVector3::Make(128, 232, 255);
 		surface.reset(new SurfaceMap(*map, fogColor));
 		surface->SetSunlight(settings.sunlight);
-		worldView.reset(new WorldView());
+		worldView.reset(new WorldView(*map, *surface));
 		effects.reset(new Effects(*map, *surface));
 		hud.reset(new Hud(*surface));
 		viewWeapon.reset(new ViewWeapon(assets, audio));
@@ -636,11 +636,9 @@ namespace ps2 {
 	}
 
 	void Game::AddGrenades(ModelRenderer &renderer, const Camera &cam) {
-		const Vector3 eye = MakeVector3(cam.x, cam.y, cam.z);
 		for (const auto &g : world->GetAllGrenades()) {
 			const Vector3 position = g->GetPosition();
-			if (position.z > 63.f || cam.ToView(position).z < 0.f ||
-			    !effects->IsVisible(eye, position))
+			if (position.z > 63.f || cam.ToView(position).z < 0.f)
 				continue;
 			renderer.SetLight(surface->LightAt(position));
 			renderer.Add(*grenadeModel, Matrix4::Translate(position) *
@@ -685,42 +683,44 @@ namespace ps2 {
 		if (!(wanted == style) || distance != shownDistance) {
 			surface->SetSunlight(wanted.sunlight);
 			atmosphere.Set(wanted, fogColor, distance);
+			worldView->SetAtmosphere(atmosphere);
 			style = wanted;
 			shownDistance = distance;
 		}
-		atmosphere.SetWater(style, fogColor, distance, 63.f - cam.z);
+		atmosphere.SetWater(style, distance, 63.f - cam.z);
 	}
 
-	void Game::Render(Gfx &gfx, int detail) {
+	void Game::Render(Gfx &gfx) {
 		Player &player = GetPlayer();
 		if (mapScreen.IsOpen()) {
-			mapScreen.Draw(gfx, *worldView, *surface, *world, player, settings);
+			mapScreen.Draw(gfx, *surface, *world, player, settings);
 			return;
 		}
+		mapScreen.Rest();
 
 		const Camera cam = GetCamera();
-		if (settings.detail != 0)
-			detail = Settings::DetailLines[settings.detail];
-
 		PrepareAtmosphere(cam);
-		worldView->Render(*world->GetMap(), *surface, cam, atmosphere, world->GetFogColor(),
-		                  shownDistance, detail, style.water ? world->GetTime() : -1.f);
-		worldView->Draw(gfx);
-		if (flashlight && player.IsAlive())
-			DrawFlashlight(gfx, cam);
+		worldView->Prepare(cam, shownDistance, style.water ? world->GetTime() : -1.f);
 
 		ModelRenderer renderer(cam, atmosphere);
 		effects->DrawSolid(renderer, cam);
 		AddGrenades(renderer, cam);
 		AddBlockCursor(renderer);
-		renderer.Flush(gfx);
+		gfx.Scene(worldView->GetScene(), renderer.GetTriangles().data(),
+		          static_cast<int>(renderer.GetTriangles().size()));
+		renderer.Clear();
+		if (flashlight && player.IsAlive())
+			DrawFlashlight(gfx, cam);
 		effects->DrawSmoke(gfx, cam, atmosphere);
 
 		if (player.IsAlive()) {
 			renderer.SetLight(heldLight);
+			renderer.SetDepth(ModelRenderer::HeldDepth);
 			viewWeapon->Draw(renderer, player, world->GetTime());
 			DrawMuzzleFlash(gfx, cam);
-			renderer.Flush(gfx);
+			gfx.Triangles(renderer.GetTriangles().data(),
+			              static_cast<int>(renderer.GetTriangles().size()));
+			renderer.Clear();
 		}
 
 		if (settings.glow)
@@ -730,7 +730,6 @@ namespace ps2 {
 		if (settings.motionBlur)
 			gfx.Trail(0.4f);
 
-		hudState.detail = detail;
 		hudState.aimDownState = viewWeapon->GetAimDownState();
 		hudState.showSpeed = settings.showSpeed;
 		hudState.smallMap = settings.smallMap;

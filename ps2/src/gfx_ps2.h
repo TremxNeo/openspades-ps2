@@ -9,9 +9,10 @@
 
 namespace ps2 {
 	/**
-	 * Draws with the Graphics Synthesizer. A frame's commands are collected in a
-	 * packet, which the DMA controller feeds to the GS while the CPU works on the
-	 * next frame.
+	 * Draws with the Graphics Synthesizer and VU1. A frame's commands are collected in
+	 * a packet, which the DMA controller feeds to VIF1 while the CPU works on the next
+	 * frame. VIF1 hands blocks to VU1, which turns them into triangles for the GS, and
+	 * everything else to the GS as it is.
 	 */
 	class Ps2Gfx : public Gfx {
 	public:
@@ -23,15 +24,20 @@ namespace ps2 {
 		/** Has to come first, before anything but `Rect` is drawn. */
 		void SetSheet(const Assets &assets);
 
+		/** How many samples per pixel `Scene` takes, 1 to 4. Some video modes only have 1. */
+		void SetSamples(int n) { samples = n; }
+		int GetSamples() const { return sampleBase ? samples : 1; }
+
 		void Begin();
 		/** Shows the frame at the next vertical blank after the GS has drawn it. */
 		void End();
 
 		/** Time that the last `End` had to wait for the GS and the TV. */
 		float GetWaitTime() const { return waitTime; }
+		/** Time that VU1 and the GS took for the frame before the last one, or less. */
+		float GetDrawTime() const { return drawTime; }
 
-		void World(const uint32_t *pixels, int lines, const WorldVertex *vertices,
-		           int count) override;
+		void Scene(const BlockScene &scene, const SolidVertex *models, int count) override;
 		void Spotlight(float x, float y, float radiusX, float radiusY, float strength) override;
 		void Triangles(const SolidVertex *vertices, int count) override;
 		void Rect(float x, float y, float w, float h, uint32_t color) override;
@@ -41,6 +47,8 @@ namespace ps2 {
 		               bool additive) override;
 		void Glow(float strength) override;
 		void Trail(float strength) override;
+		void Picture(const uint32_t *pixels, int lines, const PictureVertex *vertices,
+		             int count) override;
 		void Minimap(const uint16_t *pixels, bool changed, float x, float y) override;
 
 	private:
@@ -55,23 +63,28 @@ namespace ps2 {
 		/** What the GS registers are set up for. */
 		enum class State { None, Rect, Image, Other };
 
-		enum { PacketSize = 640 * 1024 };
+		enum { PacketSize = 768 * 1024 };
 
 		GSGLOBAL *gs;
 		/** VRAM addresses, in units of 256 bytes. */
-		u32 worldBase, sheetBase, minimapBase, paletteBase;
-		/** How many lines of the world picture there is room for. */
-		int worldLinesLog2;
+		u32 sheetBase, minimapBase, paletteBase;
+		/** Room for a second picture, or 0. */
+		u32 sampleBase;
+		/** Room for other things while nothing else needs it, and lines of `Picture` in it. */
+		u32 spareBase;
+		int spareLinesLog2;
 		/** Where the depth buffer is, in pages, and for how many lines of the picture. */
 		u32 depthPage;
 		int bandHeight;
+		int samples = 1;
 
 		u64 *packets[2];
 		int packetIndex = 0;
 		u64 *cursor = nullptr, *limit = nullptr;
 		u64 *dmaTag = nullptr, *gifTag = nullptr;
 		State state = State::None;
-		float waitTime = 0.f;
+		float waitTime = 0.f, drawTime = 0.f;
+		u32 drawStart = 0;
 		int drawBuffer = 0;
 		/** Lines of the TV picture for each line of the layout. */
 		float scaleY = 1.f;
@@ -80,24 +93,33 @@ namespace ps2 {
 		bool HasRoom(int words) const { return cursor + words < limit; }
 		/** Position in the layout to a register value. */
 		u64 At(float x, float y, u32 z = 0) const;
+		/** Starts a block of data for the GS. */
 		void OpenDma();
 		void CloseDma();
+		/** Continues with data that is somewhere else. */
 		void Reference(const void *data, int quadwords);
+		/** A DMA tag, with two commands for VIF1. */
+		void Tag(u64 id, int quadwords, const void *address, u32 first, u32 second);
 		void SetRegisters(const u64 (*values)[2], int count);
 		void SetState(State s);
 		/** Continues or starts a list of two-corner shapes, and returns room for one. */
 		u64 *AddSprite(State s, int words);
-		void WorldPart(const uint32_t *pixels, int firstLine, int lines,
-		               const WorldVertex *vertices, int count);
+		void SendProgram();
+		/** The parts of the map between two rows of the picture, as a DMA subroutine. */
+		void Blocks(const BlockScene &scene, float top, float bottom);
+		/** A list of plain triangles. */
+		void List(const SolidVertex *vertices, int count);
+		void PicturePart(const uint32_t *pixels, int firstLine, int lines,
+		                 const PictureVertex *vertices, int count);
 		Buffer GetFrame(int index) const {
 			return {gs->ScreenBuffer[index] / 8192, gs->Width / 64, gs->Width, gs->Height};
 		}
 		/**
-		 * Stretches one buffer over another. `alpha` (0x80 = 1) is how much of it to
-		 * mix in, and the offsets are in texels of `from`.
+		 * Stretches one buffer over another. `mix` (0x80 = 1) is how much of it to mix
+		 * in, and the offsets are in texels of `from`. Its alpha is copied.
 		 */
 		void Stretch(const Buffer &to, const Buffer &from, float offsetX, float offsetY,
-		             u32 alpha);
+		             u32 mix);
 		/** Draws to the picture of this frame again. */
 		void ReturnToFrame();
 		/** Prepares the part of the picture from line `y` for depth-tested triangles. */

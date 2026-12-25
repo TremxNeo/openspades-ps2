@@ -3,6 +3,7 @@
 
 #include <bitset>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include <Client/GameMap.h>
@@ -13,10 +14,9 @@ namespace ps2 {
 	/**
 	 * One word per map column: how high it is and the colour of its top block.
 	 *
-	 * This is all the renderer needs for most columns. It walks tens of thousands
-	 * of them per frame, and the EE's data cache is only 8 KiB, so the columns are
-	 * stored in 4x4 tiles: a tile is one 64-byte cache line, whichever way the
-	 * walk goes. Reading `GameMap` directly misses the cache on almost every step.
+	 * This is all that is needed for most columns. They are stored in 4x4 tiles: a
+	 * tile is one 64-byte line of the EE's data cache, which has only 8 KiB. Reading
+	 * `GameMap` directly misses the cache on almost every step.
 	 *
 	 * The colours can have sunlight, shadows and corner shading in them. That is
 	 * only worked out again where blocks change.
@@ -70,7 +70,10 @@ namespace ps2 {
 			return color & ColorMask;
 		}
 
-		/** Goes over the whole map, which takes about a second. */
+		/** `fn(x, y)` hears of columns that may look different now. */
+		void SetListener(std::function<void(int, int)> fn) { listener = std::move(fn); }
+
+		/** Goes over the whole map, which takes about a second. Tells no listener. */
 		void SetSunlight(bool on);
 		/** Whether the sun reaches a place. It does everywhere without `SetSunlight`. */
 		inline bool IsSunny(int x, int y, int z) const {
@@ -90,6 +93,7 @@ namespace ps2 {
 		int highestZ;
 		uint32_t waterColor;
 		bool sunlight = false;
+		std::function<void(int, int)> listener;
 
 		/**
 		 * Sun rays go one block down for each block towards +y. This is the z where

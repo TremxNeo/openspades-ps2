@@ -23,6 +23,7 @@
 #include "game.h"
 #include "gfx_ps2.h"
 #include "hud.h"
+#include "platform.h"
 
 extern "C" {
 extern unsigned char map_vxl[];
@@ -44,6 +45,8 @@ unsigned int __atomic_fetch_sub_4(volatile void *p, unsigned int v, int) {
 	return old;
 }
 }
+
+double ps2::GetSeconds() { return static_cast<double>(GetTimerSystemTime()) / kBUSCLK; }
 
 namespace {
 	char padBuffer[256] __attribute__((aligned(64)));
@@ -143,27 +146,41 @@ namespace {
 	}
 
 	/**
-	 * Decides how many lines of the world to draw, so that the game keeps up with
-	 * the TV's 60 pictures a second where it can.
+	 * Decides how smooth edges can be, so that the game keeps up with the TV's 60
+	 * pictures a second where it can.
 	 */
-	class DetailControl {
+	class SmoothingControl {
 	public:
-		int Get() const { return static_cast<int>(detail) & ~7; }
-		float GetAverageTime() const { return average; }
-		/** `busy` is the time the last frame took, without waiting for the TV. */
-		void Update(float busy) {
-			// leave a little for the frames that take longer
-			const float target = 0.0150f;
-			average += (busy - average) * 0.1f;
-			const float wanted = detail * target / std::max(average, 0.004f);
-			// sharpen slowly, or the picture would shimmer
-			detail += (wanted - detail) * (wanted < detail ? 0.08f : 0.01f);
-			detail = std::max(MinDetail, std::min(detail, MaxDetail));
+		int GetSamples() const { return samples; }
+		float GetGameTime() const { return game; }
+		float GetDrawTime() const { return draw; }
+		/** Times of the last frame, without waiting for the TV. */
+		void Update(float gameTime, float drawTime, float elapsed) {
+			game += (gameTime - game) * 0.1f;
+			draw += (drawTime - draw) * 0.1f;
+			sinceChange += elapsed;
+			if (sinceChange < 1.f)
+				return;
+			// how long it takes with one sample more
+			const float more = draw * (samples + 1.2f) / (samples + 0.2f);
+			if (draw > 0.0160f && samples > 1)
+				Change(samples - 1);
+			else if (more < 0.0145f && samples < 4 && sinceChange > wait)
+				Change(samples + 1);
 		}
 
 	private:
-		static constexpr float MinDetail = 224.f, MaxDetail = 384.f;
-		float detail = 320.f, average = 0.015f;
+		int samples = 2;
+		float game = 0.f, draw = 0.012f, sinceChange = 0.f;
+		/** Until the next try with more. It grows if it does not work out. */
+		float wait = 2.f;
+
+		void Change(int n) {
+			if (n < samples)
+				wait = std::min(wait * 2.f, 60.f);
+			samples = n;
+			sinceChange = 0.f;
+		}
 	};
 } // namespace
 
@@ -192,7 +209,7 @@ int main() {
 
 		game->GetSettings().video = video;
 
-		DetailControl detail;
+		SmoothingControl smoothing;
 		ps2::Settings::Video shownVideo = video;
 		u64 last = GetTimerSystemTime();
 		float elapsed = 1.f / 60.f;
@@ -219,7 +236,9 @@ int main() {
 				gfx->SetSheet(assets);
 				game->RefreshPictures();
 			}
-			game->Render(*gfx, detail.Get());
+			const int wanted = ps2::Settings::Samples[game->GetSettings().smoothing];
+			gfx->SetSamples(wanted ? wanted : smoothing.GetSamples());
+			game->Render(*gfx);
 			gfx->End();
 
 			const u64 now = GetTimerSystemTime();
@@ -227,13 +246,14 @@ int main() {
 			  static_cast<float>(static_cast<u32>(now - last)) / static_cast<float>(kBUSCLK);
 			last = now;
 			if (game->IsWorldShown())
-				detail.Update(elapsed - gfx->GetWaitTime());
+				smoothing.Update(elapsed - gfx->GetWaitTime(), gfx->GetDrawTime(), elapsed);
 
 			frames++;
 			second += elapsed;
 			if (second >= 1.f) {
 				game->SetSpeed(static_cast<int>(frames / second + 0.5f),
-				               detail.GetAverageTime() * 1000.f);
+				               smoothing.GetGameTime() * 1000.f,
+				               smoothing.GetDrawTime() * 1000.f, gfx->GetSamples());
 				frames = 0;
 				second = 0.f;
 			}
