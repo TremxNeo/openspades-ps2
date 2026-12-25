@@ -67,10 +67,16 @@ Servers that ask which program this is get the answer OpenSpades, "PlayStation 2
 port". Maps, players, blocks and shots follow the server's rules, as on the
 desktop.
 
-Of the protocol extensions that newer servers offer, this version has Player Limit
-(up to 255 players; without it, some servers only let you watch). The active desktop
-version, [ZeroSpades](https://github.com/siecvi/zerospades), is the reference for
-which extensions there are.
+Of the protocol extensions that newer servers offer, this version has:
+
+- **Player Limit**: up to 255 players. Without it, some servers only let you watch.
+- **Message Types**: a server can show notices, warnings and errors in a box.
+- **Kick Reason**: the server list says why a server has thrown you out.
+- **Damage Markers**: the server says how much a hit has hurt. The number goes up from
+  where you have hit. For servers without it, the game shows what the gun should do.
+
+The active desktop version, [ZeroSpades](https://github.com/siecvi/zerospades), is the
+reference for which extensions there are and how they look.
 
 ## Controls
 
@@ -103,7 +109,9 @@ a memory card, as `SYS-CONF/OPENSPADES.CNF`. Nothing is written without that.
 The page "Controls" has the speed of looking and aiming, inverted looking, and
 holding or pressing to crouch. As in the desktop version, another gun is for the
 next life. D-pad left and right choose it on the screen that you see after dying,
-too.
+too. Three more switches are there: the FPS counter, the numbers for hits, and "Echo and
+walls", which makes sounds echo in rooms and tunnels, and dull when they come from
+behind something.
 
 The page "Graphics":
 
@@ -116,8 +124,10 @@ The page "Graphics":
   mixes the pictures, against jagged and flickering edges. Automatic does as much
   as there is time for. In an emulator the graphics chip seems to take no time at
   all, so there it depends on how much is in view, and online on whether the game
-  runs in slow motion. 720p has no memory for it.
-- **View distance** and **field of view**.
+  runs in slow motion. 720p has no memory for it. Through the sights of a gun there is
+  less to draw, so automatic goes up to 8 times there.
+- **View distance** and **field of view**. Through the sights of a gun, the view
+  distance always is the largest.
 - **Sun and shade**: shadows, bluish shade and darker corners.
 - **Fog**: the desktop version's fog, clear nearby and bluish far away.
 - **Water**: waves, and the sky's reflection in it.
@@ -154,12 +164,26 @@ Changed in `Sources/`, nearly always only when `OPENSPADES_PS2` is defined:
   never heard that this version supports Player Limit. Players above number 32 are no
   longer ignored, and there can be 255.
 
+Fixed in the same files, for the desktop version, too. ZeroSpades had found nearly all
+of them, and its changes are the model for these:
+
+- When a server moved a player to another team, the connection ended with an error. An
+  impossible gun number ended it as well.
+- Somebody who carried the intel when you joined was given the wrong one.
+- Blocks outside the map, and lines of blocks across its edge, damaged the memory. One
+  could build out there, too.
+- A direction of zero length from the server made a player's view unusable.
+- Spectators fell and moved like players, and a reload went on after death.
+- The map comes a little sooner from servers that are far away.
+
 Carried over by hand, because the originals are scripts or need the desktop
 client: how held items move, aim, recoil and reload (`view_weapon.cpp`, from
 `ClientPlayer` and the weapon skins), how players look (`bodies.cpp`), the display
 (`hud.cpp`), chat, scores and the choice of a team (`messages.cpp`,
 `online_screens.cpp`), the main menu and the server list (`app.cpp`,
 `server_list.cpp`), and block fragments, smoke and falling blocks (`effects.cpp`).
+
+The numbers for hits (`damage_numbers.cpp`) look like those of ZeroSpades.
 
 Written for the PS2, in `ps2/src/`:
 
@@ -168,20 +192,33 @@ Written for the PS2, in `ps2/src/`:
 - `world_view.cpp`, `block_mesh.cpp`: which parts of the map are in view, and the
   visible faces of its blocks in chunks of 16x16 columns.
   Neighbouring blocks of the same colour share a face, except close to the eye.
+- `horizon.cpp`: leaves out what is behind hills and walls. It goes outwards from the
+  eye in 64 directions and remembers how high the ground hides everything behind it.
 - `pace.cpp`: an emulator that cannot keep up runs in slow motion, together with the
   console's clock. Online, the game compares that clock with the server's. Then it
   moves on by the time that has really passed, and the FPS counter shows how many
   pictures there really are in a second.
-- `tools/make_vu_program.py`: writes the program for the vector unit VU1, which turns
-  those faces into polygons while the CPU does something else.
+- `tools/make_vu_program.py`: writes the programs for the vector unit VU1, which turns
+  those faces, and players and what they hold, into polygons while the CPU does
+  something else.
+- `math_ps2.cpp`: a few functions such as `floorf`, which take several times as long
+  in the C library, and are called thousands of times per picture.
 - `gfx_ps2.cpp`: graphics chip packets, built while the last one is drawn.
 - `surface_map.cpp`: one word per map column, with sunlight and shade worked out
   ahead of time.
 - `atmosphere.cpp`: tables of what light, fog, water and the flashlight do to a
   colour, after the desktop version's shaders.
+- `smoothing.cpp`: how many pictures "Smooth edges" mixes, from the time they take.
 - `lens_flare.cpp`: after `GLLensFlareFilter`.
 - `model.cpp`: turns KV6 models into triangles.
+- `shadow.cpp`: the shadows of players. It looks at a player from the sun, where every
+  face of the map that the sun can reach is a square, and draws each part into those.
 - `audio_ps2.cpp`: plays sounds on the SPU2 from its own thread.
+- `room.cpp`: feels for the walls around the player in random directions, as
+  `ALDevice` does for its echo, and whether something is between the player and a
+  sound. If so, a second version of that sound is played, without its high part.
+- `iop/echo/echo.c`: a small module for the second processor that switches on the
+  sound chip's own echo, which `audsrv` does not use, and gives it one of 7 sizes.
 - `network.cpp`: looks up names and gets pages over plain HTTP. Every step has a
   time limit and can be given up, so the game never waits for the network.
   PS2SDK's `fcntl(O_NONBLOCK)` reports success but does nothing, so sockets are
@@ -218,6 +255,10 @@ only a private server should have to put up with. Start
 [piqueserver](https://github.com/piqueserver/piqueserver) on your own PC for that,
 with `speedhack_detect = false` and `rubberband_distance = 1000`, and use
 `aos://127.0.0.1:32887`. Never use somebody else's server.
+
+PS2SDK's linker script does not mention the tables that C++ needs to handle an
+exception, and `--gc-sections` throws them away. Every error would then end the program
+instead of showing a message, so the Makefile makes a linker script that keeps them.
 
 ## Licence
 

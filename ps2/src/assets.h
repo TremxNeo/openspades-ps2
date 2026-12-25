@@ -28,6 +28,11 @@ namespace ps2 {
 		Blob GetSound(SoundId id) const {
 			return Get(2 + static_cast<int>(ModelId::Count) + static_cast<int>(id));
 		}
+		/** How it sounds from behind a wall. Empty if that cannot happen. */
+		Blob GetDullSound(SoundId id) const {
+			return Get(2 + static_cast<int>(ModelId::Count) + static_cast<int>(SoundId::Count) +
+			           static_cast<int>(id));
+		}
 
 	private:
 		const unsigned char *pack;

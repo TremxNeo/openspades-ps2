@@ -23,10 +23,10 @@ CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
         Client/TCGameMode Core/CP437 Core/DeflateStream \
         json/json_reader json/json_value json/json_writer
 ENET := callbacks compress host list packet peer protocol
-PORT := app assets atmosphere block_mesh bodies camera controls damage_numbers effects game \
+PORT := app assets atmosphere audio block_mesh bodies camera controls damage_numbers effects game \
         hittest_stub horizon hud keyboard lens_flare map_loader map_screen map_wrapper menu messages \
-        model network offline_game online_game online_screens pace platform_stubs server_list settings \
-        shadow smoothing surface_map tint title_scene ui view_weapon world_view
+        model network offline_game online_game online_screens pace platform_stubs room server_list \
+        settings shadow smoothing surface_map tint title_scene ui view_weapon world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
 CXXSTD := -std=gnu++17 -fsingle-precision-constant
@@ -42,7 +42,7 @@ EE_BIN  := $(BUILD)/openspades.elf
 EE_OBJS := $(patsubst %,$(BUILD)/core/%.o,$(CORE)) \
            $(patsubst %,$(BUILD)/port/%.o,$(PORT) atomics_ps2 audio_ps2 gfx_ps2 main_ps2 math_ps2 memory_card_ps2 network_ps2) \
            $(BUILD)/map_data.o $(BUILD)/asset_data.o $(BUILD)/audsrv_irx.o \
-           $(BUILD)/freesd_irx.o $(BUILD)/vu_program.o \
+           $(BUILD)/freesd_irx.o $(BUILD)/echo_irx.o $(BUILD)/vu_program.o \
            $(patsubst %,$(BUILD)/%_irx.o,ps2dev9 netman smap adapter_probe) \
            $(BUILD)/enet/enet_socket.o \
            $(patsubst %,$(BUILD)/enet/%.o,$(ENET))
@@ -51,7 +51,8 @@ EE_CXXFLAGS := $(DEFS) $(CXXSTD) -MMD -MP -fexceptions -frtti -ffunction-section
 EE_OPTFLAGS := -O3
 EE_DVP ?= dvp-as
 EE_LDFLAGS  := -L$(GSKIT)/lib -L$(PS2SDK)/ports/lib -Wl,--gc-sections
-# the only code of our own for the IOP
+EE_LINKFILE := $(BUILD)/linkfile
+# our own code for the IOP: this, and echo.irx below
 IOP_BIN      := $(BUILD)/adapter_probe.irx
 IOP_OBJS     := adapter_probe.o imports.o
 IOP_SRC_DIR  := src/iop/
@@ -61,10 +62,19 @@ EE_LIBS     := -lz -lgskit -ldmakit -laudsrv -lpad -lmc -lnetman -lps2ip -lpatch
 
 all: $(EE_BIN)
 	$(EE_STRIP) --strip-all $(EE_BIN)
+	@$(EE_OBJDUMP) -h $(EE_BIN) | grep -q '\.eh_frame' || \
+	  { echo "without .eh_frame every exception would end the program" >&2; exit 1; }
 
 include $(PS2SDK)/samples/Makefile.pref
 include $(PS2SDK)/samples/Makefile.eeglobal_cpp
 include $(PS2SDK)/samples/Makefile.iopglobal
+
+# --gc-sections throws the tables for exceptions away unless the linker script asks for them
+$(EE_LINKFILE): $(PS2SDK)/ee/startup/linkfile
+	@mkdir -p $(dir $@)
+	sed 's/^\t\.gcc_except_table .*/\t.gcc_except_table ALIGN(128): { *(.gcc_except_table .gcc_except_table.*) }\n\t.eh_frame ALIGN(16): { KEEP(*(.eh_frame)) }/' $< > $@
+
+$(EE_BIN): $(EE_LINKFILE)
 
 $(BUILD)/core/%.o: $(SRC)/%.cpp
 	@mkdir -p $(dir $@)
@@ -102,6 +112,22 @@ $(BUILD)/asset_data.c: $(GEN)
 
 $(BUILD)/adapter_probe_irx.c: $(IOP_BIN)
 	$(PS2SDK)/bin/bin2c $< $@ adapter_probe_irx
+
+$(BUILD)/echo_irx.c: $(BUILD)/echo.irx
+	$(PS2SDK)/bin/bin2c $< $@ echo_irx
+
+$(BUILD)/echo.irx: $(BUILD)/iop/echo/echo.o $(BUILD)/iop/echo/imports.o
+	$(IOP_C_COMPILE) -T$(IOP_LINKFILE) $(IOP_OPTFLAGS) -o $(BUILD)/iop/echo/echo.elf $^ $(IOP_LDFLAGS)
+	$(IOP_STRIP) --strip-unneeded --remove-section=.pdr --remove-section=.comment \
+	  --remove-section=.mdebug.abi32 --remove-section=.gnu.attributes $(BUILD)/iop/echo/echo.elf
+	iopfixup $(IOP_SRXFIXUP_FLAGS) -o $@ $(BUILD)/iop/echo/echo.elf
+
+$(BUILD)/iop/echo/echo.o $(BUILD)/port/audio_ps2.o: src/iop/echo/echo.h
+
+$(BUILD)/iop/echo/imports.o: src/iop/echo/imports.lst src/iop/echo/irx_imports.h
+	@mkdir -p $(dir $@)
+	(echo '#include "echo/irx_imports.h"'; cat $<) > $(BUILD)/iop/echo/imports.c
+	$(IOP_C_COMPILE) $(IOP_IETABLE_CFLAGS) -c $(BUILD)/iop/echo/imports.c -o $@
 
 $(BUILD)/%_irx.c: $(PS2SDK)/iop/irx/%.irx
 	@mkdir -p $(dir $@)

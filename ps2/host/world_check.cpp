@@ -160,6 +160,44 @@ namespace {
 	}
 
 	/** Compares the shadow of a box with following the sun's rays through the map. */
+	void CheckRooms() {
+		// ground at 60, and in it a tunnel, 5 blocks wide and 4 high, and a hall
+		auto map = spades::Handle<GameMap>::New();
+		for (int x = 0; x < 512; x++)
+			for (int y = 0; y < 512; y++)
+				for (int z = 0; z < 64; z++) {
+					const bool tunnel = x >= 100 && x < 105 && y >= 50 && y < 300 && z >= 50 && z < 54;
+					const bool hall = x >= 200 && x < 230 && y >= 200 && y < 230 && z >= 36 && z < 56;
+					map->Set(x, y, z, z >= 30 && !tunnel && !hall, 0x808080 | (100U << 24), true);
+				}
+		LogAudio audio;
+		audio.SetMap(map.GetPointerOrNull());
+		const auto listen = [&](float x, float y, float z) {
+			for (int i = 0; i < 400; i++)
+				audio.SetListener(MakeVector3(x, y, z), MakeVector3(1, 0, 0));
+			std::printf("     room of size %d, echo %.3f\n", audio.echo.size, audio.echo.amount);
+			return audio.echo;
+		};
+		const Echo field = listen(300.f, 100.f, 27.7f);
+		const Echo tunnel = listen(102.5f, 170.f, 51.7f);
+		const Echo hall = listen(215.f, 215.f, 53.7f);
+		Check(field.amount < 0.1f, "there is hardly an echo in the open");
+		Check(tunnel.amount > 0.25f && tunnel.size <= 2, "a tunnel has a short, strong one");
+		Check(hall.amount > 0.25f && hall.size > tunnel.size, "and a hall has a longer one");
+
+		const auto blocked = [&](float x, float y, float z) {
+			audio.log.clear();
+			audio.Play(SoundId::RifleFire, MakeVector3(x, y, z), {20.f, 1.f});
+			return audio.log.size() == 1 && audio.log[0].blocked;
+		};
+		Check(!blocked(225.f, 205.f, 55.5f), "nothing is between two places in a hall");
+		Check(blocked(215.f, 215.f, 28.f), "but the ground is between it and what is above");
+		Check(!blocked(215.f, 215.f, 53.7f), "a sound right at the ear is not behind a wall");
+		audio.SetMap(nullptr);
+		Check(audio.echo.amount == 0.f && !blocked(215.f, 215.f, 28.f),
+		      "without a map there are no walls");
+	}
+
 	void CheckShadow() {
 		auto map = spades::Handle<GameMap>::New();
 		const auto ground = [](int x, int y) { return 58 + (x * 7 + y * 5 + x * y) % 4; };
@@ -271,6 +309,7 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	CheckPace();
 	CheckSmoothing();
 	CheckShadow();
+	CheckRooms();
 
 	spades::MemoryStream stream(reinterpret_cast<const char *>(vxl.data()), vxl.size());
 	const std::size_t memory = check::freeMemory;

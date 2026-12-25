@@ -25,8 +25,11 @@ public:
 	struct Entry {
 		ps2::SoundId id;
 		float gain, pan;
+		/** From behind something. */
+		bool blocked;
 	};
 	std::vector<Entry> log;
+	ps2::Echo echo;
 
 	bool Has(ps2::SoundId first, ps2::SoundId last) const {
 		return std::any_of(log.begin(), log.end(), [&](const Entry &e) {
@@ -36,7 +39,10 @@ public:
 	bool Has(ps2::SoundId id) const { return Has(id, id); }
 
 protected:
-	void Start(ps2::SoundId id, float gain, float pan) override { log.push_back({id, gain, pan}); }
+	void Start(ps2::SoundId id, float gain, float pan, Way way) override {
+		log.push_back({id, gain, pan, way == Way::Blocked});
+	}
+	void SetEcho(const ps2::Echo &e) override { echo = e; }
 };
 
 void CheckApp(const std::vector<unsigned char> &vxl, const ps2::Assets &assets, ps2::HostGfx &gfx,

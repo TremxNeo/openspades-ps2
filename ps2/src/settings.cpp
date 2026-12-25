@@ -37,6 +37,7 @@ namespace ps2 {
 		  {"motion_blur", &Settings::motionBlur},   {"show_speed", &Settings::showSpeed},
 		  {"join_message", &Settings::joinMessage}, {"card_network", &Settings::cardNetwork},
 		  {"damage_numbers", &Settings::damageNumbers},
+		  {"echo", &Settings::echo},
 		};
 		constexpr Text Texts[] = {
 		  {"name", &Settings::name, Settings::MaxName},

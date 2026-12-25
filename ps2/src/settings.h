@@ -43,6 +43,8 @@ namespace ps2 {
 		/** Drawn by the GS on its own, after the rest. */
 		bool glow = true, lensFlare = true, motionBlur = false;
 		bool showSpeed = true;
+		/** Whether sounds depend on the walls: echoes, and dull sounds from behind them. */
+		bool echo = true;
 		/** Online, how much one's hits have hurt others. */
 		bool damageNumbers = true;
 

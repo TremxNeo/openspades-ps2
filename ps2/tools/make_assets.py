@@ -12,8 +12,10 @@ Needs Pillow, numpy and ffmpeg, and adpenc from the PS2SDK.
 import argparse
 import io
 import os
+import re
 import struct
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -119,7 +121,14 @@ SOUNDS = [
     ("Win", "Feedback/Win", 5),
     ("Lose", "Feedback/Lose", 5),
 ]
+# only the player who makes these hears them, or they are not in the world
+NEVER_BEHIND_A_WALL = re.compile(
+    r"Local$|Local\d$|Stereo$|Ambience|Raise$|^(Flashlight|AimDownSight|GrenadeFire|Chat|"
+    r"HeadshotFeedback|IntelPickedUp|YourTeamCaptured|EnemyCaptured|Win|Lose)$")
 SOUND_RATE = 24000
+DULL_SOUND_RATE = 8000
+# the last part of the sound memory is for the echo (ECHO_MEMORY), the first for audsrv
+SOUND_MEMORY = 2048 * 1024 - 88 * 1024 - 0x5010
 SHEET_SIZE = 256
 
 
@@ -141,7 +150,8 @@ class Sources:
         return Image.open(io.BytesIO(self.read(name))).convert("RGBA")
 
 
-def make_sound(sources, name, limit, adpenc, folder):
+def make_sound(sources, name, limit, adpenc, folder, dull=False):
+    """A dull one is as from behind a wall: ALDevice's filter takes 20 dB from the high sounds."""
     source = os.path.join(folder, "in.opus")
     wave = os.path.join(folder, "out.wav")
     packed = os.path.join(folder, "out.adp")
@@ -151,8 +161,9 @@ def make_sound(sources, name, limit, adpenc, folder):
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-i", source, "-t", str(limit),
          # fades out only what is cut short
-         "-af", f"afade=t=out:st={limit - fade}:d={fade}",
-         "-ac", "1", "-ar", str(SOUND_RATE), "-c:a", "pcm_s16le",
+         "-af", f"afade=t=out:st={limit - fade}:d={fade}"
+         + (",highshelf=f=5000:t=s:w=1:g=-20" if dull else ""),
+         "-ac", "1", "-ar", str(DULL_SOUND_RATE if dull else SOUND_RATE), "-c:a", "pcm_s16le",
          "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", wave],
         check=True)
     subprocess.run([adpenc, wave, packed], check=True, stdout=subprocess.DEVNULL)
@@ -314,6 +325,12 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         blobs += [make_sound(sources, path, limit, args.adpenc, folder)
                   for _, path, limit in SOUNDS]
+        blobs += [b"" if NEVER_BEHIND_A_WALL.search(name)
+                  else make_sound(sources, path, limit, args.adpenc, folder, dull=True)
+                  for name, path, limit in SOUNDS]
+    sounds = sum(len(b) for b in blobs[2 + len(MODELS):])
+    if sounds > SOUND_MEMORY:
+        sys.exit(f"{sounds} bytes of sounds do not fit into the console's sound memory")
 
     # "OSP2", count, then offset and size of each; everything 64-byte aligned
     position = (8 + len(blobs) * 8 + 63) & ~63
@@ -339,7 +356,6 @@ def main():
     with open(os.path.join(args.out, "assets_gen.h"), "w") as f:
         f.write("\n".join(lines))
 
-    sounds = sum(len(b) for b in blobs[2 + len(MODELS):])
     print(f"assets: {len(blobs)} files, sounds {sounds // 1024} KiB, "
           f"sheet filled to line {sheet.y + sheet.row}")
 

@@ -72,6 +72,7 @@ namespace ps2 {
 		if (world)
 			world->SetListener(nullptr);
 		// all of these look at the old map
+		audio.SetMap(nullptr);
 		mapScreen.SetOpen(false);
 		hud.reset();
 		effects.reset();
@@ -188,7 +189,7 @@ namespace ps2 {
 		if (pressed & ButtonRight) {
 			flashlight = !flashlight;
 			flashlightTime = 0.f;
-			audio.PlayLocal(SoundId::Flashlight);
+			audio.PlayMessage(SoundId::Flashlight);
 		}
 
 		if (pressed & ButtonR1)
@@ -413,6 +414,7 @@ namespace ps2 {
 			const Vector3 eye = MakeVector3(cam.x, cam.y, cam.z);
 			if (settings.lensFlare)
 				lensFlare.Update(dt, eye, surface->HighestZ(), *effects);
+			audio.SetMap(settings.echo ? world->GetMap().GetPointerOrNull() : nullptr);
 			audio.SetListener(eye, MakeVector3(-sinf(yaw), cosf(yaw), 0.f));
 			return;
 		}
@@ -430,6 +432,7 @@ namespace ps2 {
 		                   (player.GetFront() - flashlightFront) * (1.f - expf(-13.8f * dt)))
 		                    .Normalize();
 		heldLight += (surface->LightAt(player.GetEye()) - heldLight) * std::min(dt * 8.f, 1.f);
+		audio.SetMap(settings.echo ? world->GetMap().GetPointerOrNull() : nullptr);
 		audio.SetListener(player.GetEye(), player.GetRight());
 	}
 

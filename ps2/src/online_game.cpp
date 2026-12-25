@@ -115,7 +115,9 @@ namespace ps2 {
 		const bool receiving = net->GetStatus() == spades::client::NetClientStatusReceivingMap;
 		std::string status = PlainText(net->GetStatusString());
 		float done = 0.f;
-		if (unpacked >= 0.f) {
+		if (!endReason.empty()) {
+			status = "Leaving the server";
+		} else if (unpacked >= 0.f) {
 			status = "Unpacking the map";
 			done = unpacked;
 		} else if (receiving) {
@@ -134,7 +136,8 @@ namespace ps2 {
 			const float at = 0.5f - 0.5f * cosf(time * 2.f);
 			gfx.Rect(center - BarWidth * 0.5f + (BarWidth - 40.f) * at, 214.f, 40.f, 8.f, Grey);
 		}
-		DrawTextCentered(gfx, center, 244.f, "Circle: cancel", Grey);
+		if (endReason.empty())
+			DrawTextCentered(gfx, center, 244.f, "Circle: cancel", Grey);
 	}
 
 	stmp::optional<World &> OnlineGame::GetWorld() {
@@ -424,7 +427,7 @@ namespace ps2 {
 		if (type == HitTypeHead && !heard.head) {
 			SoundParam soft;
 			soft.volume = 0.5f;
-			audio.PlayLocal(SoundId::HeadshotFeedback, 0.f, soft);
+			audio.PlayMessage(SoundId::HeadshotFeedback, soft);
 			heard.head = true;
 		}
 		hudState.hitMarker = 1.f;
@@ -474,7 +477,7 @@ namespace ps2 {
 		messages.AddChat((global ? "[Global] " : "") +
 		                 Messages::TeamColored(p.GetName(), p.GetTeamId()) + ": " + text);
 		if (!IsLocal(p))
-			audio.PlayLocal(SoundId::Chat);
+			audio.PlayMessage(SoundId::Chat);
 	}
 
 	void OnlineGame::ServerSentMessage(const std::string &text) {
@@ -507,13 +510,13 @@ namespace ps2 {
 	void OnlineGame::PlayerCapturedIntel(Player &p) {
 		AnnounceIntel(p, "captured");
 		if (Player *const local = GetLocalPlayer())
-			audio.PlayLocal(p.GetTeamId() == local->GetTeamId() ? SoundId::YourTeamCaptured
+			audio.PlayMessage(p.GetTeamId() == local->GetTeamId() ? SoundId::YourTeamCaptured
 			                                                    : SoundId::EnemyCaptured);
 	}
 
 	void OnlineGame::PlayerPickedIntel(Player &p) {
 		AnnounceIntel(p, "picked up");
-		audio.PlayLocal(SoundId::IntelPickedUp);
+		audio.PlayMessage(SoundId::IntelPickedUp);
 	}
 
 	void OnlineGame::PlayerDropIntel(Player &p) { AnnounceIntel(p, "dropped"); }
@@ -530,7 +533,7 @@ namespace ps2 {
 			Announce(Messages::TeamColored(name, team) + " captured a neutral territory",
 			         name + " captured a neutral territory");
 		if (Player *const local = GetLocalPlayer())
-			audio.PlayLocal(team == local->GetTeamId() ? SoundId::YourTeamCaptured
+			audio.PlayMessage(team == local->GetTeamId() ? SoundId::YourTeamCaptured
 			                                           : SoundId::EnemyCaptured);
 	}
 
@@ -538,7 +541,7 @@ namespace ps2 {
 		Announce(Messages::TeamColored(TeamNameOf(team), team) + " wins!",
 		         TeamNameOf(team) + " wins!");
 		if (Player *const local = GetLocalPlayer())
-			audio.PlayLocal(team == local->GetTeamId() ? SoundId::Win : SoundId::Lose);
+			audio.PlayMessage(team == local->GetTeamId() ? SoundId::Win : SoundId::Lose);
 	}
 
 	void OnlineGame::PlayerJoinedTeam(Player &p) {

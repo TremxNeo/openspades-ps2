@@ -14,7 +14,7 @@ namespace ps2 {
 			return v;
 		}
 		constexpr uint32_t NumBlobs = 2 + static_cast<uint32_t>(ModelId::Count) +
-		                              static_cast<uint32_t>(SoundId::Count);
+		                              2 * static_cast<uint32_t>(SoundId::Count);
 	} // namespace
 
 	Assets::Assets(const unsigned char *pack, std::size_t size) : pack(pack) {

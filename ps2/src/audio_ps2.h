@@ -22,14 +22,17 @@ namespace ps2 {
 		const char *GetError() const { return error; }
 
 	protected:
-		void Start(SoundId id, float gain, float pan) override;
+		void Start(SoundId id, float gain, float pan, Way way) override;
+		void SetEcho(const Echo &echo) override;
 
 	private:
 		enum { NumSounds = static_cast<int>(SoundId::Count), NumVoices = 24, QueueSize = 32 };
 
 		struct Sound {
 			audsrv_adpcm_t sample;
-			bool loaded = false;
+			/** From behind a wall. */
+			audsrv_adpcm_t dullSample;
+			bool loaded = false, dullLoaded = false;
 			/** In bus clocks. */
 			u64 length = 0;
 			u64 lastStart = 0;
@@ -38,6 +41,7 @@ namespace ps2 {
 		struct Request {
 			short sound;
 			signed char volume, pan;
+			Way way;
 		};
 
 		const char *error = "";
@@ -49,8 +53,15 @@ namespace ps2 {
 		volatile int queueHead = 0, queueTail = 0;
 		int queueSema = -1;
 
+		/** Whether `echo.irx` is there. */
+		bool hasEcho = false;
+		/** What it should do next, in the form of an `EchoRequest`: size, then amount. */
+		volatile u32 wantedEcho = 0, sentEcho = 0;
+
 		static void ThreadMain(void *self);
 		void RunThread();
 		void PlayNow(const Request &request);
+		bool LoadEcho();
+		void SendEcho();
 	};
 } // namespace ps2
