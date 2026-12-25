@@ -21,7 +21,9 @@ namespace {
 		void Start(bool) override { state = State::Starting; }
 		void Retry() override { retries++; }
 		State GetState() const override { return state; }
-		std::string GetDetails() const override { return "for testing"; }
+		Fault fault = Fault::Unknown;
+		Fault GetFault() const override { return fault; }
+		std::string GetDetails() const override { return "ps2dev9 296 1, bay 32 0 5, chip 11 23, 0, look 12"; }
 		void Get(const std::string &host, const std::string &path) override {
 			job = host == "services.buildandshoot.com" && path == "/serverlist.json" ? Job::Done
 			                                                                         : Job::Failed;
@@ -161,6 +163,12 @@ void CheckApp(const std::vector<unsigned char> &vxl, const Assets &assets, HostG
 	c.Save("servers_starting");
 	c.network.state = Network::State::NoAdapter;
 	c.Save("servers_no_adapter");
+	c.network.fault = Network::Fault::Silent;
+	c.Save("servers_adapter_silent");
+	c.network.fault = Network::Fault::NoPort;
+	c.Save("servers_adapter_no_port");
+	c.network.fault = Network::Fault::Driver;
+	c.Save("servers_adapter_driver");
 	c.Idle(0.1f);
 	Check(c.network.retries > 0, "and keeps looking for an adapter");
 	c.network.state = Network::State::NoAddress;

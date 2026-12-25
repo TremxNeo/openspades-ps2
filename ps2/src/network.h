@@ -22,6 +22,18 @@ namespace ps2 {
 			NoAddress,
 			Ready
 		};
+		/** Why there is `NoAdapter`. */
+		enum class Fault {
+			Unknown,
+			/** Nothing answers at all, not even what every console has. */
+			Silent,
+			/** A console that can have an adapter, but has none. */
+			Empty,
+			/** It has a hard disk and no network. */
+			NoPort,
+			/** It is there, but its driver does not start. */
+			Driver
+		};
 		enum class Job { None, Busy, Done, Failed };
 
 		virtual ~Network() {}
@@ -34,6 +46,7 @@ namespace ps2 {
 		 */
 		virtual void Retry() = 0;
 		virtual State GetState() const = 0;
+		virtual Fault GetFault() const = 0;
 		/**
 		 * For people: where the settings came from and the address, or what happened if
 		 * the adapter did not start.

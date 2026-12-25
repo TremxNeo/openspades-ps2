@@ -12,6 +12,7 @@ namespace ps2 {
 		void Start(bool automatic) override;
 		void Retry() override;
 		State GetState() const override { return state; }
+		Fault GetFault() const override { return fault; }
 		std::string GetDetails() const override;
 		void Get(const std::string &host, const std::string &path) override;
 		void Resolve(const std::string &name) override;
@@ -21,8 +22,11 @@ namespace ps2 {
 
 	private:
 		volatile State state = State::Off;
-		/** Written before `state` becomes `Ready` or `NoAdapter`. */
+		// written before `state` becomes `Ready` or `NoAdapter`
+		volatile Fault fault = Fault::Unknown;
 		char details[96] = "";
+		/** How often it has looked for the adapter. */
+		int looks = 0;
 		bool automatic = false;
 		/** How far `StartAdapter` has come. It goes on from there if it runs again. */
 		int modulesLoaded = 0;
@@ -41,6 +45,8 @@ namespace ps2 {
 
 		static void ThreadMain(void *self);
 		bool StartAdapter();
+		/** Finds out why a driver did not start. True if the game can go on without it. */
+		bool Investigate(const char *driver, int id, int answer);
 		bool WaitForAddress();
 		void DoJob();
 		void Queue(const std::string &host, const std::string &path);

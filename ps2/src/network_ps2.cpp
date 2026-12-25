@@ -16,11 +16,12 @@ extern "C" {
 #include <ps2ip.h>
 }
 
+#include "iop/adapter_probe.h"
 #include "memory_card.h"
 
 extern "C" {
-extern unsigned char ps2dev9_irx[], netman_irx[], smap_irx[];
-extern unsigned int size_ps2dev9_irx, size_netman_irx, size_smap_irx;
+extern unsigned char ps2dev9_irx[], netman_irx[], smap_irx[], adapter_probe_irx[];
+extern unsigned int size_ps2dev9_irx, size_netman_irx, size_smap_irx, size_adapter_probe_irx;
 }
 
 namespace ps2 {
@@ -47,6 +48,17 @@ namespace ps2 {
 		bool IsLinkUp() {
 			return NetManIoctl(NETMAN_NETIF_IOCTL_GET_LINK_STATUS, nullptr, 0, nullptr, 0) ==
 			       NETMAN_NETIF_ETH_LINK_STATE_UP;
+		}
+
+		/** Asks for one of the `PROBE_` values. -1 if that does not work. */
+		int Probe(char what) {
+			const char arguments[2] = {what, 0};
+			int answer = 0;
+			const int id =
+			  SifExecModuleBuffer(adapter_probe_irx, size_adapter_probe_irx, sizeof(arguments),
+			                      arguments, &answer);
+			const int value = PROBE_VALUE(answer);
+			return id < 0 || value == PROBE_NONSENSE ? -1 : value;
 		}
 
 		void Pause(int milliseconds) { DelayThread(milliseconds * 1000); }
@@ -94,17 +106,40 @@ namespace ps2 {
 		}
 	}
 
+	bool Ps2Network::Investigate(const char *driver, int id, int answer) {
+		const int revision = Probe(PROBE_REVISION), slot = Probe(PROBE_SLOT),
+		          power = Probe(PROBE_POWER);
+		const int kind = revision & 0xf0;
+		const bool known = revision >= 0 && (kind == 0x20 || kind == 0x30);
+		// the first models have a PC card slot, which has two of these bits
+		const bool there = known && (kind == 0x20 ? (slot & 3) != 3 : !(slot & 1));
+		// its own registers must be left alone while it is off
+		const bool on = there && kind == 0x30 && (power & 5) == 5;
+		const int chip = on ? Probe(PROBE_CHIP) : 0, parts = on ? Probe(PROBE_PARTS) : 0;
+		const int before = there ? Probe(PROBE_DRIVER) : 0;
+
+		fault = revision < 0 ? Fault::Unknown
+		        : !known     ? Fault::Silent
+		        : !there     ? Fault::Empty
+		        : on && !(parts & 1) ? Fault::NoPort
+		                             : Fault::Driver;
+		std::snprintf(details, sizeof(details), "%s %d %d, bay %x %x %x, chip %x %x, %d, look %d",
+		              driver, id, answer, revision, slot, power, chip, parts, before, looks);
+		// ps2dev9 does not start twice, but another one does as well
+		return there && before == 1 && !std::strcmp(driver, "ps2dev9");
+	}
+
 	bool Ps2Network::StartAdapter() {
+		looks++;
 		for (; modulesLoaded < NumModules; modulesLoaded++) {
 			const Module &m = Modules[modulesLoaded];
 			int answer = 0;
 			const int id = SifExecModuleBuffer(m.data, *m.size, 0, nullptr, &answer);
 			// a driver that does not want to stay says "not there"
-			if (id < 0 || (answer & 3) == 1) {
-				std::snprintf(details, sizeof(details), "%s: %d, %d", m.name, id, answer);
+			if ((id < 0 || (answer & 3) == 1) && !Investigate(m.name, id, answer))
 				return false;
-			}
 		}
+		fault = Fault::Driver;
 		if (!managerReady) {
 			const int error = NetManInit();
 			if (error) {

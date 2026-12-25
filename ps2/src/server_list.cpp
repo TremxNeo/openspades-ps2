@@ -189,15 +189,30 @@ namespace ps2 {
 		std::vector<std::string> lines;
 		switch (network.GetState()) {
 			case Network::State::NoAdapter:
-				lines = {"On a PlayStation 2, the game needs the network port of a slim",
-				         "model, or the network adapter of an older one.",
-				         "",
-				         "In an emulator, switch on its PS2 network adapter now. In ARMSX2,",
-				         "tap the pause button, then Features, Network Play. If the mode is",
-				         "\"Online (Sockets)\" already, apply \"Off\" and then that again.",
-				         "",
-				         "The game keeps looking for the adapter while you are here.",
-				         "Playing offline works without it."};
+				switch (network.GetFault()) {
+					case Network::Fault::Silent:
+						lines = {"The machine itself says that it has no network adapter. Every",
+						         "PlayStation 2 answers something, so this is an emulator, and its",
+						         "own PS2 network adapter is off or could not start.",
+						         "",
+						         "ARMSX2: pause button, Features, Network Play, \"Online (Sockets)\"."};
+						break;
+					case Network::Fault::NoPort:
+						lines = {"There is an adapter, but only its hard disk is switched on.",
+						         "In an emulator, switch on its PS2 network (Ethernet) too."};
+						break;
+					case Network::Fault::Driver:
+						lines = {"There is an adapter, but the game could not start it.",
+						         "Please report the line below."};
+						break;
+					default:
+						lines = {"The game needs the network port of a slim PlayStation 2,",
+						         "or the network adapter of an older one."};
+						break;
+				}
+				lines.push_back("");
+				lines.push_back("The game keeps looking for the adapter while you are here.");
+				lines.push_back("Playing offline works without it.");
 				if (!network.GetDetails().empty())
 					lines.push_back("(" + network.GetDetails() + ")");
 				break;

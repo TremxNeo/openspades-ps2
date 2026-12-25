@@ -28,7 +28,12 @@ first ("DEV9 Ethernet", with the API "Sockets"). In ARMSX2 on Android:
   "Online (Sockets)" again.
 - 3.0.5 and before: Settings, Network, "Enable DEV9 Ethernet".
 
-The Servers page finds the adapter a few seconds after it is switched on.
+The Servers page finds the adapter a few seconds after it is switched on. If there
+is none, the page says what the game sees. The line in brackets has the details:
+the driver that did not start and its answer, three registers of the expansion bay
+(revision, slot, power), two of the adapter's own chip (revision, parts), whether
+another driver is there already, and how often the game has looked. A revision of 0
+means that the emulator itself offers no adapter, and no game can change that.
 
 ## Play online
 
@@ -154,6 +159,8 @@ Written for the PS2, in `ps2/src/`:
 - `audio_ps2.cpp`: plays sounds on the SPU2 from its own thread.
 - `network_ps2.cpp`, `enet_socket.c`: the network adapter, with lwIP on the EE. It
   keeps only two packets per socket, so a thread of its own takes them away.
+- `iop/adapter_probe.c`: a small module for the second processor that reads those
+  registers when a driver does not start.
 - `map_wrapper.cpp`: falling blocks without the 16 MiB link table.
 - `controls.cpp`, `menu.cpp`, `keyboard.cpp`, `map_screen.cpp`, `settings.cpp`: the
   controller, settings, the keyboard on the screen, and the map.
@@ -166,7 +173,7 @@ it loads.
 ## Build
 
 You need [ps2dev](https://github.com/ps2dev/ps2dev) (`PS2DEV`, `PS2SDK` and
-`GSKIT` set), Python 3 with numpy and Pillow, and ffmpeg.
+`GSKIT` set, its programs for the EE, the IOP and the VUs in `PATH`), Python 3 with numpy and Pillow, and ffmpeg.
 
     (cd Resources && ./downloadpak.sh)   # OpenSpades' own models, sounds, fonts
     make -C ps2                          # ps2/build/openspades.elf

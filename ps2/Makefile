@@ -42,13 +42,20 @@ EE_OBJS := $(patsubst %,$(BUILD)/core/%.o,$(CORE)) \
            $(patsubst %,$(BUILD)/port/%.o,$(PORT) atomics_ps2 audio_ps2 gfx_ps2 main_ps2 memory_card_ps2 network_ps2) \
            $(BUILD)/map_data.o $(BUILD)/asset_data.o $(BUILD)/audsrv_irx.o \
            $(BUILD)/freesd_irx.o $(BUILD)/vu_program.o \
-           $(patsubst %,$(BUILD)/%_irx.o,ps2dev9 netman smap) $(BUILD)/enet/enet_socket.o \
+           $(patsubst %,$(BUILD)/%_irx.o,ps2dev9 netman smap adapter_probe) \
+           $(BUILD)/enet/enet_socket.o \
            $(patsubst %,$(BUILD)/enet/%.o,$(ENET))
 EE_INCS     := $(INCS) -I$(GSKIT)/include -I$(PS2SDK)/ports/include
 EE_CXXFLAGS := $(DEFS) $(CXXSTD) -MMD -MP -fexceptions -frtti -ffunction-sections -fdata-sections
 EE_OPTFLAGS := -O3
 EE_DVP ?= dvp-as
 EE_LDFLAGS  := -L$(GSKIT)/lib -L$(PS2SDK)/ports/lib -Wl,--gc-sections
+# the only code of our own for the IOP
+IOP_BIN      := $(BUILD)/adapter_probe.irx
+IOP_OBJS     := adapter_probe.o imports.o
+IOP_SRC_DIR  := src/iop/
+IOP_INC_DIR  := src/iop/
+IOP_OBJS_DIR := $(BUILD)/iop/
 EE_LIBS     := -lz -lgskit -ldmakit -laudsrv -lpad -lmc -lnetman -lps2ip -lpatches -ldebug
 
 all: $(EE_BIN)
@@ -56,6 +63,7 @@ all: $(EE_BIN)
 
 include $(PS2SDK)/samples/Makefile.pref
 include $(PS2SDK)/samples/Makefile.eeglobal_cpp
+include $(PS2SDK)/samples/Makefile.iopglobal
 
 $(BUILD)/core/%.o: $(SRC)/%.cpp
 	@mkdir -p $(dir $@)
@@ -90,6 +98,9 @@ $(BUILD)/map_data.c: $(MAP)
 
 $(BUILD)/asset_data.c: $(GEN)
 	$(PS2SDK)/bin/bin2c $< $@ asset_pack
+
+$(BUILD)/adapter_probe_irx.c: $(IOP_BIN)
+	$(PS2SDK)/bin/bin2c $< $@ adapter_probe_irx
 
 $(BUILD)/%_irx.c: $(PS2SDK)/iop/irx/%.irx
 	@mkdir -p $(dir $@)

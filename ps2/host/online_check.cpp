@@ -263,7 +263,8 @@ int CheckOnline(const char *address, const Assets &assets, HostGfx &gfx, const s
 		aim(a, [&] { return flag; }, 4.f);
 		idle(0.3f);
 		save(a, "online_intel");
-		standAt(a, flag.x, flag.y);
+		// in the middle of the block, or a higher one next to it keeps the player too far up
+		standAt(a, flag.x + 0.5f, flag.y + 0.5f);
 		Check(wait(4.f, [&] { return ctf.GetTeam(0).hasIntel; }), "the intel can be taken");
 		standAt(b, a.P().GetPosition().x - 4.f, a.P().GetPosition().y);
 		idle(1.2f);
@@ -277,7 +278,7 @@ int CheckOnline(const char *address, const Assets &assets, HostGfx &gfx, const s
 		idle(0.5f);
 		aim(a, [&] { return base; }, 4.f);
 		save(a, "online_base");
-		standAt(a, base.x, base.y);
+		standAt(a, base.x + 0.5f, base.y + 0.5f);
 		Check(wait(4.f, [&] { return ctf.GetTeam(0).score == score + 1; }), "and brought home");
 		idle(0.3f);
 		save(a, "online_captured");
