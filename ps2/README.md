@@ -83,6 +83,8 @@ reference for which extensions there are and how they look.
 
 ## Controls
 
+**Controls** in the main menu shows them on a drawing of the controller.
+
 | Button | Action |
 | --- | --- |
 | Left stick | Move. A light push walks quietly |
@@ -100,7 +102,7 @@ reference for which extensions there are and how they look.
 | D-pad right | Flashlight |
 | D-pad down | Block: next colour. Hold it to choose one with the right stick |
 | Start | Menu and settings |
-| Select | Offline: the list of buttons, and the time per frame. Online: scores and chat |
+| Select | Offline: the controls, and the time per frame. Online: scores and chat |
 
 While you watch others online, L1 and R1 choose whom.
 
@@ -149,11 +151,15 @@ The page "Graphics":
 - **Sun and shade**: shadows, bluish shade and darker corners.
 - **Fog**: the desktop version's fog, clear nearby and bluish far away.
 - **Water**: waves, and the sky's reflection in it.
+- **Clouds**: blocky ones that drift and hide the sun.
 - **Glow**, **lens flare** and **motion blur**, which the graphics chip draws. Only
   motion blur is off at first.
 
-"Button list" in the menu ends with how long the game and the graphics take, and how
-much of the map is drawn. That helps to find out why a map is slow.
+"Controls" in the menu that Start opens ends with how long the game and the graphics
+take, and how much of the map is drawn. That helps to find out why a map is slow.
+
+Pieces of blocks, bricks, sparks, shells and smoke are for show. Only the server decides
+which blocks go and who is hit. When a scene leaves little time for them, there are fewer.
 
 If the sound chip cannot be started, the game says so on the screen and runs
 without sound.
@@ -207,6 +213,7 @@ From [ZeroSpades](https://github.com/siecvi/zerospades), which is under the same
   (`Sources/Client/PieMenu.*` nearly as it is, `pie_menu.cpp` for a controller).
 - How weapons swing, kick and are reloaded (`view_weapon.cpp`), after PTrooper's
   animations, and most movements of other players (`bodies.cpp`).
+- How bodies fall (`corpse.cpp`, after its `Corpse`).
 - The items and the health bar (`hud.cpp`) with their pictures
   (`Resources/Gfx/Hotbar/`), and the numbers for hits (`damage_numbers.cpp`).
 
@@ -222,6 +229,14 @@ Written for the PS2, in `ps2/src/`:
 - `dots.cpp`: up to 1024 pieces of broken blocks. The vector unit VU0 moves them, works
   out where they are in the picture and mixes their colour with the fog, with four
   numbers at a time.
+- `bricks.cpp`: up to 384 tumbling cubes: collapsing buildings, shells from guns, and
+  larger pieces of blocks. VU0 turns them, lets them bounce off the map and draws them.
+- `effects.cpp`: a building that has lost its ground breaks into up to 24 pieces, which
+  fall, and burst into bricks and dust where they land.
+- `flashes.cpp`: the light of explosions and shots on the map, players and weapons, in
+  the way of the flashlights.
+- `clouds.cpp`: the clouds. VU1 draws them like the models of players.
+- `controls_screen.cpp`: the drawing of the controller.
 - `flashlights.cpp`: the flashlights of others. Rays in a cone find what they shine on, and
   the graphics chip adds the light to what is drawn there already.
 - `aim_assist.cpp`: how close the crosshair is to an enemy that one can see. What it does

@@ -4,6 +4,7 @@
 #include <map>
 #include <vector>
 
+#include <Client/GameMap.h>
 #include <Client/World.h>
 #include <Core/Math.h>
 
@@ -17,6 +18,13 @@ namespace ps2 {
 	 * The flashlights of other players, which a server tells everybody about: after
 	 * `Flashlight.cpp`, `FlashlightBudget.cpp` and `FlashlightGlare.cpp` of ZeroSpades.
 	 */
+	/**
+	 * What `GameMap::CastRay2` finds on the way from `from` to `from + way`, in less than half
+	 * the time: for light, not for the rules. `hitPos` is set only if something is hit.
+	 */
+	spades::client::GameMap::RayCastResult FindWall(const spades::client::GameMap &map,
+	                                                spades::Vector3 from, spades::Vector3 way);
+
 	class Flashlights {
 	public:
 		using Beam = spades::client::FlashlightBeam;

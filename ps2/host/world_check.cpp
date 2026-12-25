@@ -651,6 +651,32 @@ namespace {
 		Check(count(front, true) == 0 && surface.LightAt(place).x == before, "and it is over soon");
 	}
 
+	/** The quick ray for lights must agree with the one for shots. */
+	void CheckFindWall(const GameMap &map) {
+		using spades::SampleRandomFloat;
+		int hits = 0, wrong = 0;
+		for (int i = 0; i < 4000; i++) {
+			const spades::Vector3 from =
+			  MakeVector3(SampleRandomFloat() * 512.f, SampleRandomFloat() * 512.f,
+			              SampleRandomFloat() * 64.f);
+			const spades::Vector3 way = MakeVector3(SampleRandomFloat() - .5f, SampleRandomFloat() - .5f,
+			              SampleRandomFloat() - .5f) * (SampleRandomFloat() * 80.f);
+			const int steps = static_cast<int>(fabsf(way.x) + fabsf(way.y) + fabsf(way.z)) + 3;
+			auto usual = map.CastRay2(from, way, steps);
+			const auto quick = FindWall(map, from, way);
+			if (usual.hit && !usual.startSolid &&
+			    (usual.hitPos - from).GetLength() > way.GetLength())
+				usual.hit = false; // beyond the end
+			hits += quick.hit && !quick.startSolid;
+			// they may disagree where a ray goes through the edge of a block
+			wrong += quick.hit != usual.hit ||
+			         (quick.hit && ((quick.hitPos - usual.hitPos).GetLength() > .02f ||
+			                        !(quick.normal == usual.normal)));
+		}
+		std::printf("     %d hits, %d differ\n", hits, wrong);
+		Check(hits > 300 && wrong <= 4, "light finds the same walls as shots");
+	}
+
 	void CheckTurning() {
 		using spades::Vector3;
 		using spades::client::Player;
@@ -942,6 +968,7 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 		check::freeMemory = which ? 3700 << 10 : 3000 << 10;
 		View view(which ? MakeMaze() : spades::Handle<GameMap>(GameMap::Load(&stream), false));
 		const char *const name = which ? "maze" : "map";
+		CheckFindWall(*view.map);
 		std::printf("     %s:\n", name);
 
 		view.Look(100.f, 200.f, 2.f, 1.f, 0.f, 200);

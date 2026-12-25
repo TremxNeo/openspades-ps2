@@ -45,10 +45,6 @@ namespace ps2 {
 
 		float ConeAngle(const Flashlights::Beam &beam) { return beam.cone * (Pi / 256.f); }
 
-		int Steps(Vector3 way) {
-			return static_cast<int>(fabsf(way.x) + fabsf(way.y) + fabsf(way.z)) + 1;
-		}
-
 		/** Seconds until a flickering light changes: often short, and sometimes long. */
 		float FlickerTime(const Flashlights::Beam &beam, bool dark) {
 			const float darkness = beam.flicker / 512.f;
@@ -56,6 +52,64 @@ namespace ps2 {
 			return std::max(-mean * logf(1.f - spades::SampleRandomFloat() * 0.999f), 0.02f);
 		}
 	} // namespace
+
+	GameMap::RayCastResult FindWall(const GameMap &map, Vector3 from, Vector3 way) {
+		GameMap::RayCastResult result = {};
+		IntVector3 at = from.Floor();
+		if (map.IsSolidWrapped(at.x, at.y, at.z)) {
+			result.hit = result.startSolid = true;
+			result.hitPos = from;
+			result.hitBlock = at;
+			return result;
+		}
+		// When the ray gets to the next block along each axis, where 1 is its end.
+		constexpr float Never = 1e6f;
+		const int stepX = way.x < 0.f ? -1 : 1, stepY = way.y < 0.f ? -1 : 1;
+		const int stepZ = way.z < 0.f ? -1 : 1;
+		const float perX = fabsf(way.x) > 1e-5f ? 1.f / fabsf(way.x) : Never;
+		const float perY = fabsf(way.y) > 1e-5f ? 1.f / fabsf(way.y) : Never;
+		const float perZ = fabsf(way.z) > 1e-5f ? 1.f / fabsf(way.z) : Never;
+		const auto first = [](float position, int block, int step, float per) {
+			if (per >= Never)
+				return Never;
+			return (step < 0 ? position - block : block + 1 - position) * per;
+		};
+		float nextX = first(from.x, at.x, stepX, perX), nextY = first(from.y, at.y, stepY, perY);
+		float nextZ = first(from.z, at.z, stepZ, perZ);
+		uint64_t column = map.GetSolidMapWrapped(at.x, at.y);
+		for (;;) {
+			float time;
+			IntVector3 normal = IntVector3::Make(0, 0, 0);
+			if (nextZ < nextX && nextZ < nextY) {
+				time = nextZ;
+				nextZ += perZ;
+				at.z += stepZ;
+				normal.z = -stepZ;
+			} else {
+				if (nextX < nextY) {
+					time = nextX;
+					nextX += perX;
+					at.x += stepX;
+					normal.x = -stepX;
+				} else {
+					time = nextY;
+					nextY += perY;
+					at.y += stepY;
+					normal.y = -stepY;
+				}
+				column = map.GetSolidMapWrapped(at.x, at.y);
+			}
+			if (time >= 1.f)
+				return result;
+			if (at.z >= 64 || (at.z >= 0 && (column >> at.z & 1))) {
+				result.hit = true;
+				result.hitPos = from + way * time;
+				result.hitBlock = at;
+				result.normal = normal;
+				return result;
+			}
+		}
+	}
 
 	const Flashlights::Beam &Flashlights::GetBeam(int player) const {
 		static const Beam usual;
@@ -125,7 +179,7 @@ namespace ps2 {
 				way += (right * cosf(angle) + up * sinf(angle)) * (RingRadius[ring] * edge);
 			}
 			const float length = way.GetLength();
-			const GameMap::RayCastResult hit = map.CastRay2(lamp, way, Steps(way * (reach / length)));
+			const GameMap::RayCastResult hit = FindWall(map, lamp, way * (reach / length));
 			const float distance = hit.hit ? (hit.hitPos - lamp).GetLength() : reach;
 			ahead[i] = distance / length;
 			light.sides[i] = hit.normal;
@@ -244,7 +298,7 @@ namespace ps2 {
 		if (v.z < 0.2f || facing <= 0.f || !beam.reach || !beam.cone)
 			return;
 
-		const GameMap::RayCastResult wall = map.CastRay2(lamp, way, Steps(way));
+		const GameMap::RayCastResult wall = FindWall(map, lamp, way);
 		const bool visible = !wall.hit || (wall.hitPos - lamp).GetPoweredLength() >= way.GetPoweredLength();
 		light.shown += ((visible ? 1.f : 0.f) - light.shown) * (1.f - expf(dt * -30.f));
 
@@ -334,7 +388,7 @@ namespace ps2 {
 			if (!canHideLight) {
 				// all or nothing
 				const Vector3 way = light.points[light.brightest] - eye;
-				const GameMap::RayCastResult wall = map.CastRay2(eye, way, Steps(way));
+				const GameMap::RayCastResult wall = FindWall(map, eye, way);
 				if (wall.hit && (wall.hitPos - eye).GetLength() < way.GetLength() - MostLift)
 					continue;
 			}
