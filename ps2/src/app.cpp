@@ -163,7 +163,7 @@ namespace ps2 {
 				}
 				break;
 			case Screen::Servers:
-				switch (servers.Update(buttons)) {
+				switch (servers.Update(dt, buttons)) {
 					case ServerList::Result::Join: Join(servers.GetChosen()); break;
 					case ServerList::Result::TypeAddress:
 						typing = Typing::Address;

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <set>
 #include <string>
 
 #include <unistd.h>
@@ -25,8 +26,18 @@ namespace {
 		Fault GetFault() const override { return fault; }
 		std::string GetDetails() const override { return "ps2dev9 296 1, bay 32 0 5, chip 11 23, 0, look 12"; }
 		void Get(const std::string &host, const std::string &path) override {
-			job = host == "services.buildandshoot.com" && path == "/serverlist.json" ? Job::Done
-			                                                                         : Job::Failed;
+			fetches++;
+			if (busy || !problem.empty()) {
+				job = busy ? Job::Busy : Job::Failed;
+				return;
+			}
+			job = path == "/serverlist.json" && !down.count(host) ? Job::Done : Job::Failed;
+			if (host == "checkpoint.aos.coffee" || host == "notaburner.mooo.com") {
+				result = "[{\"name\": \"Only here\", \"identifier\": \"aos://" + host.substr(0, 1) +
+				         "\"}, {\"name\": \"Test server\", \"identifier\": \"aos://127.0.0.1:32887\", "
+				         "\"players_current\": 98, \"players_max\": 100}]";
+				return;
+			}
 			result = "[{\"name\": \"Test server\", \"identifier\": \"aos://127.0.0.1:32887\", "
 			         "\"map\": \"classicgen\", \"game_mode\": \"ctf\", \"latency\": 5, "
 			         "\"players_current\": 99, \"players_max\": 100, \"game_version\": \"0.75\"}, "
@@ -51,6 +62,10 @@ namespace {
 			job = result.empty() ? Job::Failed : Job::Done;
 		}
 		Job GetJob() const override { return job; }
+		Step GetStep() const override { return step; }
+		std::string GetProblem() const override {
+			return problem.empty() ? "is down at the moment (error 522)" : problem;
+		}
 		std::string TakeResult() override {
 			const std::string r = job == Job::Done ? result : "";
 			job = Job::None;
@@ -59,7 +74,12 @@ namespace {
 		void Cancel() override { job = Job::None; }
 
 		State state = State::Off;
-		int retries = 0;
+		int retries = 0, fetches = 0;
+		/** What the next `Get` does: nothing yet, or this problem. */
+		bool busy = false;
+		std::string problem;
+		std::set<std::string> down;
+		Step step = Step::Lookup;
 		std::string resolved;
 
 	private:
@@ -118,8 +138,42 @@ namespace {
 	};
 } // namespace
 
+/** The list comes from three places. Any of them can be down. */
+static void CheckSources() {
+	FakeNetwork network;
+	network.state = Network::State::Ready;
+	ServerList list(network);
+	const auto update = [&](float seconds) {
+		for (float t = 0.f; t < seconds; t += 0.1f)
+			list.Update(0.1f, MenuInput::Buttons());
+	};
+	const auto count = [&](const char *name) {
+		int n = 0;
+		for (const ServerEntry &s : list.GetServers())
+			n += s.name == name;
+		return n;
+	};
+	update(1.f);
+	Check(network.fetches == 3 && count("Test server") == 1 && count("Only here") == 2 &&
+	        list.GetServers().size() == 43,
+	      "the lists of all sites are put together, without doubles");
+	network.down = {"checkpoint.aos.coffee", "services.buildandshoot.com"};
+	list.Refresh();
+	update(1.f);
+	Check(list.GetServers().size() == 2, "one site is enough");
+	network.down.insert("notaburner.mooo.com");
+	list.Refresh();
+	update(1.f);
+	Check(list.GetServers().size() == 2, "the last list stays if all of them are down");
+	network.down.clear();
+	update(6.f);
+	Check(list.GetServers().size() == 43, "until one of them is back");
+}
+
 void CheckApp(const std::vector<unsigned char> &vxl, const Assets &assets, HostGfx &gfx,
               const std::string &out) {
+	CheckSources();
+
 	Console c(vxl, assets, gfx, out);
 	c.Save("title_dark");
 	c.Idle(3.f);
@@ -174,8 +228,28 @@ void CheckApp(const std::vector<unsigned char> &vxl, const Assets &assets, HostG
 	c.network.state = Network::State::NoAddress;
 	c.Save("servers_no_address");
 	c.network.state = Network::State::Ready;
+	c.network.busy = true;
+	c.Idle(0.1f);
+	c.Save("servers_lookup");
+	c.Tap(ButtonCircle);
+	c.Tap(ButtonCross);
+	Check(c.network.fetches == 2, "leaving the server list and coming back asks for it again");
+	c.network.busy = false;
+	c.network.problem = "no name server answers (4 asked, 0 do not know it)";
+	c.Tap(ButtonTriangle);
+	c.Save("servers_failed");
+	const int fetches = c.network.fetches;
+	c.Idle(5.5f);
+	Check(c.network.fetches == fetches + 3, "a list that did not arrive is asked for again");
+	c.network.problem.clear();
+	c.Tap(ButtonTriangle);
 	c.Idle(0.2f);
 	c.Save("servers");
+	c.network.problem = "the connection ended after 4000 of 9000 bytes";
+	c.Tap(ButtonTriangle);
+	c.Save("servers_old_list");
+	c.network.problem.clear();
+	c.Tap(ButtonTriangle);
 	c.Tap(ButtonDown, 20);
 	c.Save("servers_down");
 	c.Tap(ButtonSelect);

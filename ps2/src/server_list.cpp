@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <set>
 
 #include <json/json.h>
 
@@ -10,9 +11,20 @@ namespace ps2 {
 	using namespace colors;
 
 	namespace {
-		// `cl_serverListUrl`
-		constexpr const char *ListHost = "services.buildandshoot.com",
-		                     *ListPath = "/serverlist.json";
+		/**
+		 * All of them speak the format of Build and Shoot's. Any of them can be down for a
+		 * while, so the game asks all and puts the answers together.
+		 */
+		constexpr const char *Sources[] = {
+		  // a mirror of Build and Shoot's
+		  "checkpoint.aos.coffee",
+		  // `cl_serverListUrl`
+		  "services.buildandshoot.com",
+		  // where LSd servers announce themselves
+		  "notaburner.mooo.com",
+		};
+		constexpr int NumSources = 3;
+		constexpr const char *ListPath = "/serverlist.json";
 
 		constexpr float Left = 24.f, Top = 20.f, Width = ViewW - 48.f, Height = ViewH - 40.f;
 		constexpr float RowHeight = 20.f, ListTop = Top + 58.f;
@@ -59,6 +71,8 @@ namespace ps2 {
 	}
 
 	void ServerList::Sort() {
+		const std::string address =
+		  servers.empty() ? std::string() : servers[selected].address;
 		std::stable_sort(servers.begin(), servers.end(),
 		                 [&](const ServerEntry &a, const ServerEntry &b) {
 			                 switch (order) {
@@ -67,7 +81,56 @@ namespace ps2 {
 				                 default: return a.players > b.players;
 			                 }
 		                 });
-		selected = first = 0;
+		if (selected == 0)
+			return;
+		// more servers must not move what is about to be chosen
+		for (std::size_t i = 0; i < servers.size(); i++)
+			if (servers[i].address == address)
+				selected = i;
+		KeepInView();
+	}
+
+	void ServerList::Merge(std::vector<ServerEntry> list) {
+		if (list.empty()) {
+			problems.push_back(std::string(Sources[source]) + ": no servers in its answer");
+			return;
+		}
+		if (!arrived) {
+			// instead of the last ones
+			if (selected < static_cast<int>(servers.size())) {
+				const std::string address = servers[selected].address;
+				const auto same = std::find_if(list.begin(), list.end(), [&](const ServerEntry &e) {
+					return e.address == address;
+				});
+				selected = selected && same != list.end() ? same - list.begin() : 0;
+			} else {
+				selected = 0;
+			}
+			first = 0;
+			servers.swap(list);
+		} else {
+			std::set<std::string> known;
+			for (const ServerEntry &s : servers)
+				known.insert(s.address);
+			for (const ServerEntry &s : list)
+				if (known.insert(s.address).second)
+					servers.push_back(s);
+		}
+		arrived++;
+		Sort();
+	}
+
+	void ServerList::FetchNext() {
+		if (source < NumSources) {
+			network.Get(Sources[source], ListPath);
+			state = State::Fetching;
+		} else if (arrived) {
+			state = State::Ready;
+			failures = 0;
+		} else {
+			state = State::Failed;
+			retry = std::min(5.f * ++failures, 20.f);
+		}
 	}
 
 	void ServerList::Find(const std::string &address, const std::string &version) {
@@ -83,7 +146,7 @@ namespace ps2 {
 		first = std::max(std::min(first, static_cast<int>(servers.size()) - Rows), 0);
 	}
 
-	ServerList::Result ServerList::Update(const MenuInput::Buttons &buttons) {
+	ServerList::Result ServerList::Update(float dt, const MenuInput::Buttons &buttons) {
 		const bool ready = network.GetState() == Network::State::Ready;
 		if (network.GetState() == Network::State::NoAdapter)
 			network.Retry();
@@ -92,16 +155,27 @@ namespace ps2 {
 		switch (state) {
 			case State::Waiting:
 				if (ready) {
-					network.Get(ListHost, ListPath);
-					state = State::Fetching;
+					source = 0;
+					arrived = 0;
+					FetchNext();
 				}
 				break;
 			case State::Fetching:
 				if (over) {
-					servers = ParseServerList(network.TakeResult());
-					Sort();
-					state = servers.empty() ? State::Failed : State::Ready;
+					if (source == 0)
+						problems.clear();
+					if (job == Network::Job::Done)
+						Merge(ParseServerList(network.TakeResult()));
+					else
+						problems.push_back(std::string(Sources[source]) + ": " +
+						                   network.GetProblem());
+					source++;
+					FetchNext();
 				}
+				break;
+			case State::Failed:
+				if ((retry -= dt) <= 0.f)
+					state = State::Waiting;
 				break;
 			case State::WaitingToFind:
 				if (ready) {
@@ -115,6 +189,7 @@ namespace ps2 {
 				break;
 			case State::Finding:
 				if (over) {
+					problems.assign(1, chosen.name + ": " + network.GetProblem());
 					const std::string number = network.TakeResult();
 					state = servers.empty() ? State::Waiting : State::Ready;
 					if (number.empty()) {
@@ -161,6 +236,8 @@ namespace ps2 {
 			selected = std::min(selected + Rows, count - 1);
 		KeepInView();
 		if (buttons.pressed & ButtonCross) {
+			network.Cancel();
+			state = State::Ready;
 			chosen = servers[selected];
 			return Result::Join;
 		}
@@ -171,9 +248,16 @@ namespace ps2 {
 		if (network.GetState() != Network::State::Ready)
 			return Network::Describe(network.GetState());
 		switch (state) {
-			case State::Waiting:
-			case State::Fetching: return "Getting the list of servers...";
-			case State::Failed: return "The list of servers did not arrive.";
+			case State::Waiting: return "Getting the list of servers...";
+			case State::Fetching:
+				if (!arrived)
+					return std::string(network.GetStep() == Network::Step::Receive ? "Getting the list of "
+					                                                               : "Asking ") +
+					       Sources[source] + "...";
+				break;
+			case State::Failed:
+				return servers.empty() ? "The list of servers did not arrive."
+				                       : "No new list arrived. This is the last one.";
 			case State::WaitingToFind:
 			case State::Finding: return "Looking for " + chosen.name + "...";
 			case State::NotFound: return chosen.name + " was not found.";
@@ -182,7 +266,16 @@ namespace ps2 {
 		int players = 0;
 		for (const ServerEntry &s : servers)
 			players += s.players;
-		return std::to_string(servers.size()) + " servers, " + std::to_string(players) + " players";
+		const auto count = [](int n, const char *what) {
+			return std::to_string(n) + " " + what + (n == 1 ? "" : "s");
+		};
+		std::string text = count(servers.size(), "server") + ", " + count(players, "player");
+		if (state == State::Fetching)
+			text += "...";
+		else if (!problems.empty() && arrived)
+			text += " (" + std::to_string(arrived) + " of " + std::to_string(NumSources) +
+			        " sites answered)";
+		return text;
 	}
 
 	void ServerList::DrawHelp(Gfx &gfx) const {
@@ -226,9 +319,17 @@ namespace ps2 {
 				         "a memory card work without that."};
 				break;
 			case Network::State::Ready:
-				if (state == State::Failed)
-					lines = {"It comes from services.buildandshoot.com. Triangle tries again.",
-					         "Square is for typing the address of a server instead."};
+				lines = problems;
+				if (state == State::Failed) {
+					lines.push_back("");
+					lines.push_back("Next try in " +
+					                std::to_string(static_cast<int>(std::max(retry, 0.f)) + 1) +
+					                " s. Triangle tries again now.");
+				}
+				if (state == State::Failed || state == State::NotFound) {
+					lines.push_back("Square: type the address of a server, and join it without the list.");
+					lines.push_back("(" + network.GetDetails() + ")");
+				}
 				break;
 			default: break;
 		}

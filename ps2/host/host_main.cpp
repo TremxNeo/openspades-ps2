@@ -128,6 +128,7 @@ int main(int argc, char **argv) {
 		std::printf("%d failure(s)\n", failures);
 		return failures ? 1 : 0;
 	}
+	CheckNetwork();
 	CheckApp(vxl, assets, s.gfx, s.out);
 
 	s.game.reset(new OfflineGame(vxl.data(), vxl.size(), s.settings, assets, s.audio));

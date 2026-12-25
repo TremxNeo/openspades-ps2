@@ -44,12 +44,17 @@ time. Offline play never needs it.
 - **Address**: if uLaunchELF's network settings are on a memory card
   (`SYS-CONF/IPCONFIG.DAT`), the game takes its address from there, and asks the
   gateway for names. Otherwise the router chooses (DHCP). "Network" on the page
-  "Online" of the settings switches to automatic for everything. If the network
-  names no name server, the game asks 1.1.1.1 and 8.8.8.8.
-- **Servers** shows the list that the desktop version shows. Select sorts by
-  players, ping or name, Triangle gets it again, and Square is for typing an
-  address, such as `aos://1234567890:32887`, `10.0.0.2` or a name with a port. L1
-  chooses the version there.
+  "Online" of the settings switches to automatic for everything, and the game does
+  so by itself if nobody answers with uLaunchELF's settings. If the network's name
+  servers do not answer, the game asks 1.1.1.1 and 8.8.8.8.
+- **Servers** puts three lists together: services.buildandshoot.com (the one that
+  the desktop version shows), checkpoint.aos.coffee and notaburner.mooo.com. If
+  one of them is down, the others are enough. If all are, the game keeps the last
+  list, says what is wrong, and tries again by itself. Select sorts by players,
+  ping or name, and Triangle gets the lists again.
+- **Square** there is for typing an address, such as `aos://1234567890:32887`,
+  `10.0.0.2` or a name with a port. It works without a list. L1 chooses the
+  version.
 - Choose a team and a gun, then press Cross. Start has the same screen under
   "Team and gun", and "Leave the server".
 - **Select** shows the scores and the chat. Square writes to everybody there and
@@ -157,6 +162,10 @@ Written for the PS2, in `ps2/src/`:
 - `lens_flare.cpp`: after `GLLensFlareFilter`.
 - `model.cpp`: turns KV6 models into triangles.
 - `audio_ps2.cpp`: plays sounds on the SPU2 from its own thread.
+- `network.cpp`: looks up names and gets pages over plain HTTP. Every step has a
+  time limit and can be given up, so the game never waits for the network.
+  PS2SDK's `fcntl(O_NONBLOCK)` reports success but does nothing, so sockets are
+  switched with `FIONBIO`.
 - `network_ps2.cpp`, `enet_socket.c`: the network adapter, with lwIP on the EE. It
   keeps only two packets per socket, so a thread of its own takes them away.
 - `iop/adapter_probe.c`: a small module for the second processor that reads those

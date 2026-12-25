@@ -1,6 +1,7 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 #include "network_ps2.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -9,7 +10,6 @@
 #include <kernel.h>
 #include <libmc.h>
 #include <loadfile.h>
-#include <netdb.h>
 #include <sifrpc.h>
 extern "C" {
 #include <netman.h>
@@ -18,6 +18,7 @@ extern "C" {
 
 #include "iop/adapter_probe.h"
 #include "memory_card.h"
+#include "platform.h"
 
 extern "C" {
 extern unsigned char ps2dev9_irx[], netman_irx[], smap_irx[], adapter_probe_irx[];
@@ -100,9 +101,9 @@ namespace ps2 {
 		for (;;) {
 			// the cable may come out at any time
 			const bool ready = n.WaitForAddress();
-			if (n.requested != n.finished && (ready || n.canceled))
+			if (n.requested != n.finished && (ready || !n.hasJob))
 				n.DoJob();
-			Pause(50);
+			Pause(20);
 		}
 	}
 
@@ -149,69 +150,73 @@ namespace ps2 {
 			managerReady = true;
 		}
 
-		unsigned char numbers[3][4] = {{169, 254, 0, 1}, {255, 255, 0, 0}, {0, 0, 0, 0}};
-		bool fixed = false;
 		if (!automatic) {
 			// uLaunchELF keeps its settings on either card
 			char text[128];
-			for (int port = 0; port < 2 && !fixed; port++) {
+			for (int port = 0; port < 2 && !hasFixed; port++) {
 				const int size =
 				  ReadCardFile(port, "SYS-CONF/IPCONFIG.DAT", text, sizeof(text));
 				unsigned char found[3][4];
 				if (size > 0 && ParseIpConfig(text, size, found)) {
-					std::memcpy(numbers, found, sizeof(numbers));
-					fixed = true;
+					for (int i = 0; i < 3; i++)
+						fixed[i] = Address(found[i]);
+					hasFixed = true;
 				}
 			}
 		}
-		ip4_addr ip = Address(numbers[0]), mask = Address(numbers[1]),
-		         gateway = Address(numbers[2]);
+		// the ones that are there when nobody gives out any
+		ip4_addr ip = Address({169, 254, 0, 1}), mask = Address({255, 255, 0, 0}),
+		         gateway = Address({0, 0, 0, 0});
 		ps2ipInit(&ip, &mask, &gateway);
 
 		t_ip_info info;
-		if (ps2ip_getconfig(const_cast<char *>("sm0"), &info) < 0) {
+		if (ps2ip_getconfig(const_cast<char *>("sm0"), &info) <= 0) {
 			std::snprintf(details, sizeof(details), "no interface");
 			return false;
 		}
-		if (fixed) {
-			// uLaunchELF has no setting for this. A router or a PC that shares its
-			// connection usually answers itself.
-			ip_addr_t server = gateway;
-			dns_setserver(0, &server);
-		} else {
-			info.dhcp_enabled = 1;
-			ps2ip_setconfig(&info);
-		}
-		std::snprintf(details, sizeof(details), "%s",
-		              fixed ? "uLaunchELF's settings" : "automatic settings");
+		UseFixed(hasFixed);
 		return true;
+	}
+
+	void Ps2Network::UseFixed(bool use) {
+		t_ip_info info;
+		if (ps2ip_getconfig(const_cast<char *>("sm0"), &info) <= 0)
+			return;
+		info.dhcp_enabled = !use;
+		if (use) {
+			info.ipaddr.s_addr = ip4_addr_get_u32(&fixed[0]);
+			info.netmask.s_addr = ip4_addr_get_u32(&fixed[1]);
+			info.gw.s_addr = ip4_addr_get_u32(&fixed[2]);
+		}
+		ps2ip_setconfig(&info);
+		std::snprintf(details, sizeof(details), "%s",
+		              use ? "uLaunchELF's settings" : "automatic settings");
 	}
 
 	bool Ps2Network::WaitForAddress() {
 		if (!IsLinkUp()) {
 			// it takes a few seconds after the start
-			static int tries = 0;
-			if (state == State::Ready || state == State::NoAddress || ++tries > 120)
+			static const double start = GetSeconds();
+			if (state == State::Ready || state == State::NoAddress || GetSeconds() - start > 6.)
 				state = State::NoCable;
 			return false;
 		}
 		t_ip_info info;
-		if (ps2ip_getconfig(const_cast<char *>("sm0"), &info) < 0)
+		if (ps2ip_getconfig(const_cast<char *>("sm0"), &info) <= 0)
 			return false;
-		if (info.dhcp_enabled && info.dhcp_status != DHCP_STATE_BOUND) {
+		// it keeps the address while it asks if it can have it for longer
+		if (info.dhcp_enabled && info.dhcp_status != DHCP_STATE_BOUND &&
+		    info.dhcp_status != DHCP_STATE_RENEWING && info.dhcp_status != DHCP_STATE_REBINDING) {
 			state = State::NoAddress;
+			if (triedAutomatic != 0. && hasFixed && GetSeconds() - triedAutomatic > 20.) {
+				// nobody gives one out, so uLaunchELF's settings were right after all
+				hasFixed = false;
+				UseFixed(true);
+			}
 			return false;
 		}
 		if (state != State::Ready) {
-			// public name servers for what the network has not named, or as a second try
-			static const unsigned char open[2][4] = {{1, 1, 1, 1}, {8, 8, 8, 8}};
-			for (int i = 0; i < 2; i++) {
-				if (!ip_addr_isany(dns_getserver(i)))
-					continue;
-				ip_addr_t server = Address(open[i]);
-				dns_setserver(i, &server);
-			}
-
+			FindNameServers(info);
 			const u8 *const a = reinterpret_cast<const u8 *>(&info.ipaddr);
 			char *const end = std::strstr(details, ", ");
 			const int at = end ? end - details : std::strlen(details);
@@ -222,26 +227,74 @@ namespace ps2 {
 		return true;
 	}
 
+	void Ps2Network::FindNameServers(const t_ip_info &info) {
+		numNameServers = 0;
+		const auto add = [&](Ip4 address) {
+			const Ip4 *const end = nameServers + numNameServers;
+			if (address && std::find(static_cast<const Ip4 *>(nameServers), end, address) == end)
+				nameServers[numNameServers++] = address;
+		};
+		for (int i = 0; i < 2; i++)
+			add(ip4_addr_get_u32(ip_2_ip4(dns_getserver(i))));
+		// Not every network names one, but a router or a PC that shares its connection
+		// usually answers itself. So does PCSX2, and what is made from it, whatever its
+		// settings are: with the name server of the PC or the phone that it runs on.
+		add(info.gw.s_addr);
+		numOwn = numNameServers;
+		for (const char *open : {"1.1.1.1", "8.8.8.8"}) {
+			Ip4 address = 0;
+			ParseIp4(open, address);
+			add(address);
+		}
+	}
+
 	void Ps2Network::DoJob() {
-		const int job = requested;
+		current = requested;
 		int size = -1;
-		if (!canceled) {
-			const hostent *const entry = gethostbyname(host);
-			if (entry && entry->h_addr_list[0]) {
-				unsigned int address;
-				std::memcpy(&address, entry->h_addr_list[0], 4);
-				if (path[0]) {
-					size = HttpGet(address, 80, host, path, result, MaxResult, canceled);
-				} else {
-					const u8 *const a = reinterpret_cast<const u8 *>(&address);
-					size =
-					  std::snprintf(result, MaxResult, "%d.%d.%d.%d", a[0], a[1], a[2], a[3]);
-				}
-			}
+		if (hasJob) {
+			char jobHost[sizeof(host)], jobPath[sizeof(path)];
+			std::memcpy(jobHost, host, sizeof(host));
+			std::memcpy(jobPath, path, sizeof(path));
+			problem[0] = 0;
+			size = DoJob(jobHost, jobPath);
+			// it is still to be done, with the other settings
+			if (state != State::Ready)
+				return;
 		}
 		resultSize = size;
 		asm volatile("" ::: "memory");
-		finished = job;
+		finished = current;
+	}
+
+	int Ps2Network::DoJob(const char *host, const char *path) {
+		Ip4 address = 0;
+		if (!ParseIp4(host, address)) {
+			KnownName *const known = std::find_if(
+			  names, names + NumNames, [&](const KnownName &n) { return !std::strcmp(host, n.name); });
+			if (ResolveName(*this, host, nameServers, numNameServers, numOwn, address)) {
+				KnownName *to = known;
+				if (to == names + NumNames) {
+					to = &names[nextName];
+					nextName = (nextName + 1) % NumNames;
+				}
+				std::snprintf(to->name, sizeof(to->name), "%s", host);
+				to->address = address;
+			} else if (known != names + NumNames && !IsCanceled()) {
+				address = known->address;
+			} else {
+				if (silent && hasFixed && triedAutomatic == 0. && !IsCanceled()) {
+					// They may be for another network. An emulator, for example, has its own.
+					triedAutomatic = GetSeconds();
+					UseFixed(false);
+					state = State::NoAddress;
+				}
+				return -1;
+			}
+		}
+		if (path[0])
+			return HttpGet(*this, address, 80, host, path, result, MaxResult);
+		const u8 *const a = reinterpret_cast<const u8 *>(&address);
+		return std::snprintf(result, MaxResult, "%d.%d.%d.%d", a[0], a[1], a[2], a[3]);
 	}
 
 	std::string Ps2Network::GetDetails() const {
@@ -249,22 +302,22 @@ namespace ps2 {
 	}
 
 	void Ps2Network::Queue(const std::string &h, const std::string &p) {
-		// the last one may still be busy giving up
 		Cancel();
-		while (requested != finished && state != State::NoAdapter && state != State::Off)
-			Pause(5);
 		std::snprintf(host, sizeof(host), "%s", h.c_str());
 		std::snprintf(path, sizeof(path), "%s", p.c_str());
-		canceled = 0;
 		asm volatile("" ::: "memory");
-		requested = finished + 1;
+		hasJob = true;
+		requested = requested + 1;
 	}
 	void Ps2Network::Get(const std::string &h, const std::string &p) { Queue(h, p); }
 	void Ps2Network::Resolve(const std::string &name) { Queue(name, ""); }
-	void Ps2Network::Cancel() { canceled = 1; }
+	void Ps2Network::Cancel() {
+		hasJob = false;
+		requested = requested + 1;
+	}
 
 	Network::Job Ps2Network::GetJob() const {
-		if (canceled)
+		if (!hasJob)
 			return Job::None;
 		if (state == State::NoAdapter)
 			return Job::Failed;

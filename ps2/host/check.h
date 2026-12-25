@@ -41,6 +41,7 @@ protected:
 
 void CheckApp(const std::vector<unsigned char> &vxl, const ps2::Assets &assets, ps2::HostGfx &gfx,
               const std::string &out);
+void CheckNetwork();
 /** These need a private test server. */
 void CheckAppOnline(const std::vector<unsigned char> &vxl, const ps2::Assets &assets,
                     ps2::HostGfx &gfx, const std::string &out);
