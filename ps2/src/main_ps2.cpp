@@ -30,20 +30,6 @@ extern unsigned char map_vxl[];
 extern unsigned int size_map_vxl;
 extern unsigned char asset_pack[];
 extern unsigned int size_asset_pack;
-
-// The EE toolchain has no libatomic. Only one thread runs game code.
-unsigned int __atomic_fetch_add_4(volatile void *p, unsigned int v, int) {
-	volatile unsigned int *q = static_cast<volatile unsigned int *>(p);
-	unsigned int old = *q;
-	*q = old + v;
-	return old;
-}
-unsigned int __atomic_fetch_sub_4(volatile void *p, unsigned int v, int) {
-	volatile unsigned int *q = static_cast<volatile unsigned int *>(p);
-	unsigned int old = *q;
-	*q = old - v;
-	return old;
-}
 }
 
 double ps2::GetSeconds() { return static_cast<double>(GetTimerSystemTime()) / kBUSCLK; }

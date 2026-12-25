@@ -22,7 +22,7 @@ CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
         Client/NetClient Client/GameProperties Client/IGameMode Client/CTFGameMode \
         Client/TCGameMode Core/CP437 Core/DeflateStream
 ENET := callbacks compress host list packet peer protocol
-PORT := assets atmosphere block_mesh camera controls effects game hud map_loader map_screen map_wrapper menu hittest_stub lens_flare model \
+PORT := assets atmosphere block_mesh camera controls effects game hud map_loader map_screen map_wrapper menu hittest_stub lens_flare model network \
         platform_stubs surface_map tint view_weapon world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
@@ -37,16 +37,17 @@ else
 
 EE_BIN  := $(BUILD)/openspades.elf
 EE_OBJS := $(patsubst %,$(BUILD)/core/%.o,$(CORE)) \
-           $(patsubst %,$(BUILD)/port/%.o,$(PORT) audio_ps2 gfx_ps2 main_ps2) \
+           $(patsubst %,$(BUILD)/port/%.o,$(PORT) atomics_ps2 audio_ps2 gfx_ps2 main_ps2 memory_card_ps2 network_ps2) \
            $(BUILD)/map_data.o $(BUILD)/asset_data.o $(BUILD)/audsrv_irx.o \
            $(BUILD)/freesd_irx.o $(BUILD)/vu_program.o \
+           $(patsubst %,$(BUILD)/%_irx.o,ps2dev9 netman smap) $(BUILD)/enet/enet_socket.o \
            $(patsubst %,$(BUILD)/enet/%.o,$(ENET))
 EE_INCS     := $(INCS) -I$(GSKIT)/include -I$(PS2SDK)/ports/include
 EE_CXXFLAGS := $(DEFS) $(CXXSTD) -MMD -MP -fexceptions -frtti -ffunction-sections -fdata-sections
 EE_OPTFLAGS := -O3
 EE_DVP ?= dvp-as
 EE_LDFLAGS  := -L$(GSKIT)/lib -L$(PS2SDK)/ports/lib -Wl,--gc-sections
-EE_LIBS     := -lz -lgskit -ldmakit -laudsrv -lpad -lpatches -ldebug
+EE_LIBS     := -lz -lgskit -ldmakit -laudsrv -lpad -lmc -lnetman -lps2ip -lpatches -ldebug
 
 all: $(EE_BIN)
 	$(EE_STRIP) --strip-all $(EE_BIN)
@@ -75,6 +76,10 @@ $(BUILD)/vu_program.o: $(BUILD)/gen/vu_program.h
 $(BUILD)/enet/%.o: $(SRC)/ENet/%.c
 	@mkdir -p $(dir $@)
 	$(EE_CC) $(EE_CFLAGS) $(DEFS) -MMD -MP -w $(EE_INCS) -c $< -o $@
+
+$(BUILD)/enet/enet_socket.o: src/enet_socket.c
+	@mkdir -p $(dir $@)
+	$(EE_CC) $(EE_CFLAGS) $(DEFS) -MMD -MP $(EE_INCS) -c $< -o $@
 
 # everything is built into the ELF, so nothing else has to be read from USB
 $(BUILD)/map_data.c: $(MAP)
