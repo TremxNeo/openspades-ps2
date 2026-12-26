@@ -697,7 +697,7 @@ namespace {
 		const int inFront = count(front, true);
 		const float bright = surface.LightAt(place).x;
 		std::printf("     %d triangles, light %.2f, before %.2f\n", inFront, bright, before);
-		Check(inFront > 150 && inFront <= 640 && bright > before + 1.f,
+		Check(inFront > 150 && inFront <= 1024 && bright > before + 1.f,
 		      "an explosion lights up the ground, the wall and people");
 		flashes.Clear();
 		flashes.Add(MakeVector3(30.5f, 30.5f, 38.5f), 10.f, 2.f, .4f);

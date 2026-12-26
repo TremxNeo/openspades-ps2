@@ -60,6 +60,8 @@ time. Offline play never needs it.
   "Team and gun", and "Leave the server".
 - **Select** shows the scores and the chat. Square writes to everybody there and
   Triangle to your team. Select again swaps the keyboard for ready-made lines.
+  **D-pad up** on that screen opens the chat log with the last 300 lines: up and down
+  scroll, L1 and R1 turn a page.
 - The name is "PS2Player" until you change it on the page "Online".
 - After joining a team, the game says "Joined from a PS2" in the chat once.
   "When joining" on the same page turns that off.
@@ -78,6 +80,14 @@ Of the protocol extensions that newer servers offer, this version has:
 - **Pie Menu**: a server can replace the quick messages with its own.
 - **Damage Markers**: the server says how much a hit has hurt. The number goes up from
   where you have hit. For servers without it, the game shows what the gun should do.
+
+- **Teamplay**: on servers that allow them, a compass at the top, your teammates' outlines
+  through walls with their names, enemies that the server has marked, and pings: marks on a
+  place or a player that your team sees for a while. Without a server's permission none of
+  that is there. "Compass and team" on the page "Online" hides it.
+- **Daytime and Weather**: a server can make it night. It is then dark except where a lamp,
+  a shot or an explosion lights the map, and D-pad right is your flashlight. The first
+  version of this extension has no weather yet, only the time, so neither has the game.
 
 The active desktop version, [ZeroSpades](https://github.com/siecvi/zerospades), is the
 reference for which extensions there are and how they look.
@@ -116,7 +126,8 @@ the game writes the PS2's button there instead.
 
 **Quick messages**: hold R3, point at one with the right stick, and let go of R3. L1 and R1
 turn to the next ring. They go to your team, unless you look at somebody: then it is
-something for that teammate alone, or a taunt that everybody can read. To say nothing, let
+something for that teammate alone, or a taunt that everybody can read. On servers with
+Teamplay some of them put a mark on the place that you look at, too. To say nothing, let
 the stick go back to the middle first. On a touch screen, tap R3 instead: the menu stays
 open, Cross says it, and Circle closes it.
 
@@ -176,6 +187,9 @@ The page "Graphics":
 - **Clouds**: blocky ones that drift and hide the sun.
 - **Glow**, **lens flare** and **motion blur**, which the graphics chip draws. Only
   motion blur is off at first.
+
+Offline, **Time of day** on the page "Game" switches between day and night. Online, only the
+server decides.
 
 "Controls" in the menu that Start opens ends with how long the game and the graphics
 take, and how much of the map is drawn. That helps to find out why a map is slow.
@@ -238,6 +252,7 @@ From [ZeroSpades](https://github.com/siecvi/zerospades), which is under the same
 - How weapons swing, kick and are reloaded (`view_weapon.cpp`), after PTrooper's
   animations, and most movements of other players (`bodies.cpp`), also how they turn.
 - How bodies fall (`corpse.cpp`, after its `Corpse`).
+- Teamplay (`Sources/Client/Teamplay.*`, `team_marks.cpp`) and what night looks like.
 - The items and the health bar (`hud.cpp`) with their pictures
   (`Resources/Gfx/Hotbar/`), and the numbers for hits (`damage_numbers.cpp`).
 
@@ -274,6 +289,12 @@ Written for the PS2, in `ps2/src/`:
   that one passes by. What it does is in `Controls::Look`: the stick turns the view more
   slowly.
 - `key_names.cpp`: finds a PC's keys in the texts of servers.
+- `team_marks.cpp`: the compass, the outlines of teammates and marked enemies, and pings.
+- Night (`Gfx::Darken` in `gfx_ps2.cpp`): the scene is drawn in its full colours first, with
+  how far one's own flashlight reaches in the alpha channel. Then the graphics chip copies it
+  to spare video memory, starts over in black, and adds the picture back only where some
+  lamp, shot or explosion lights it. The same corners of `flashlights.cpp` and
+  `flashes.cpp` that light the map by day say where.
 - `pace.cpp`: an emulator that cannot keep up runs in slow motion, together with the
   console's clock. Online, the game compares that clock with the server's. Then it
   moves on by the time that has really passed, and the FPS counter shows how many

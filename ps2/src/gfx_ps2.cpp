@@ -96,6 +96,13 @@ namespace ps2 {
 			};
 			return fixed(u) | (fixed(v) << 16);
 		}
+		/**
+		 * What reads a pixel of the frame to write it to the same place is this much further right
+		 * and down than the texels. The GS then looks a quarter into the texel, and an emulator
+		 * that goes by the middle of a pixel three quarters. Without it, that one looks at the
+		 * edge and may take the next texel.
+		 */
+		constexpr float SameTexel = 0.25f;
 		inline u32 FloatBits(float v) {
 			u32 bits;
 			std::memcpy(&bits, &v, 4);
@@ -886,8 +893,9 @@ namespace ps2 {
 
 	u64 Ps2Gfx::FrameTexel(float x, float y, int firstLine) const {
 		constexpr float TextureSize = 1024.f;
-		return FloatBits(x / TextureSize) |
-		       (static_cast<u64>(FloatBits((y * scaleY - firstLine) / TextureSize)) << 32);
+		return FloatBits((x - SameTexel) / TextureSize) |
+		       (static_cast<u64>(FloatBits((y * scaleY - firstLine - SameTexel) / TextureSize))
+		        << 32);
 	}
 
 	void Ps2Gfx::Shine(const SolidVertex *vertices, int count) {
@@ -929,7 +937,7 @@ namespace ps2 {
 				const float px = static_cast<float>(x + end * StripWidth),
 				            py = static_cast<float>(end ? lastY : firstY);
 				*cursor++ = Texel(px, py);
-				*cursor++ = Position(px, py, 0);
+				*cursor++ = Position(px + SameTexel, py + SameTexel);
 			}
 
 		// Lights lie on top of each other, so they cannot read the picture as a texture. The GS
@@ -1034,7 +1042,7 @@ namespace ps2 {
 		constexpr u64 NoAlpha = 0xff000000ULL << 32;
 		for (int first = 0; first < frame.height; first += lines) {
 			const int last = std::min(first + lines, frame.height);
-			// a line more, because emulators do not always look at the middle of a pixel
+			// a line more, in case an emulator looks a bit further down
 			const int moved = std::min(first + copy.height, frame.height);
 			const u64 move[][2] = {
 			  {0, GS_TEXFLUSH},
@@ -1055,7 +1063,7 @@ namespace ps2 {
 				for (int end = 0; end < 2; end++) {
 					const float px = static_cast<float>(x + end * StripWidth);
 					*cursor++ = Texel(px, static_cast<float>(end ? moved : first));
-					*cursor++ = Position(px, static_cast<float>(end ? moved - first : 0));
+					*cursor++ = Position(px + SameTexel, (end ? moved - first : 0) + SameTexel);
 				}
 			const u64 light[][2] = {
 			  {0, GS_TEXFLUSH},

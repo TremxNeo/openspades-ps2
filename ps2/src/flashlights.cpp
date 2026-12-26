@@ -222,7 +222,7 @@ namespace ps2 {
 
 		const ViewClipper clipper(cam, 0.1f);
 		const float scaleX = ViewW * 0.5f / cam.tanX, scaleY = ViewH * 0.5f / cam.tanY;
-		auto add = [&](int a, int b, int c) {
+		auto add = [&](int a, int b, int c, bool fold) {
 			Corner polygon[MaxClipped] = {corners[a], corners[b], corners[c]};
 			if (polygon[0].u + polygon[1].u + polygon[2].u <= 0.f)
 				return;
@@ -240,15 +240,22 @@ namespace ps2 {
 				                std::min(WorldDepth / closer, 1.f), color};
 			}
 			// Between a wall and the ground in front of it, triangles hang in the air. Leave out
-			// what one sees from behind or from the side, or it would be bright lines.
+			// what one sees from behind or from the side, or it would be bright lines. At night, there
+			// would be black ones instead. So those from the side stay, but only half as bright if they
+			// belong to a fold, because then there is more light behind them.
 			float area = 0.f, length = 0.f;
 			for (int i = 0; i < n; i++) {
 				const SolidVertex &p = projected[i], &q = projected[(i + 1) % n];
 				area += q.x * p.y - p.x * q.y;
 				length = std::max(length, fabsf(q.x - p.x) + fabsf(q.y - p.y));
 			}
-			if (area < length * 6.f)
-				return;
+			if (area < length * 6.f) {
+				if (!atmosphere.IsNight() || area <= 0.f)
+					return;
+				// a quarter of the light, as the picture shows its square root
+				for (int i = 0; i < n && fold; i++)
+					projected[i].color = 0x80000000U | (projected[i].color >> 2 & 0x3f3f3fU);
+			}
 			for (int i = 2; i < n; i++) {
 				triangles.push_back(projected[0]);
 				triangles.push_back(projected[i - 1]);
@@ -267,7 +274,7 @@ namespace ps2 {
 		};
 		for (int i = 0; i < NumRays; i++) {
 			const int next = (i + 1) % NumRays;
-			add(0, 1 + i, 1 + next);
+			add(0, 1 + i, 1 + next, false);
 			for (int ring = 1; ring < NumRings; ring++) {
 				const int inside = 1 + (ring - 1) * NumRays, outside = inside + NumRays;
 				const int a = inside + i, b = outside + i, c = outside + next, d = inside + next;
@@ -276,12 +283,14 @@ namespace ps2 {
 				const bool ahead = std::min(std::min(corners[a].ahead, corners[b].ahead),
 				                            std::min(corners[c].ahead, corners[d].ahead)) > 0.1f;
 				const float usual = ahead ? std::min(area(a, b, d), area(d, b, c)) : 0.f;
-				if (usual < 0.f && std::min(area(a, b, c), area(a, c, d)) > usual) {
-					add(a, b, c);
-					add(a, c, d);
+				const float other = usual < 0.f ? std::min(area(a, b, c), area(a, c, d)) : usual;
+				const bool fold = other < 0.f;
+				if (other > usual) {
+					add(a, b, c, fold);
+					add(a, c, d, fold);
 				} else {
-					add(a, b, d);
-					add(d, b, c);
+					add(a, b, d, fold);
+					add(d, b, c, fold);
 				}
 			}
 		}
