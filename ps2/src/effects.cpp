@@ -625,7 +625,7 @@ namespace ps2 {
 	void Effects::DrawFalling(ModelRenderer &renderer, const Camera &cam) {
 		lastEye = MakeVector3(cam.x, cam.y, cam.z);
 		for (const auto &c : falling) {
-			renderer.SetLight(surface.LightAt(c->matrix.GetOrigin()));
+			renderer.LightLike(surface, c->matrix.GetOrigin());
 			renderer.Add(*c->model, c->matrix);
 		}
 	}
@@ -637,9 +637,21 @@ namespace ps2 {
 		solids.brickCount = bricks.GetCount();
 	}
 
-	void Effects::DrawTrails(ModelRenderer &renderer) {
+	void Effects::AddSparks(Solids &solids) const {
+		static std::vector<Dot> sparks;
+		sparks.clear();
+		for (int i = 0; i < numFragments; i++)
+			if (fragments[i].glow != 0.f)
+				sparks.push_back(fragments[i]);
+		solids.dots = sparks.data();
+		solids.dotCount = static_cast<int>(sparks.size());
+	}
+
+	void Effects::DrawTrails(ModelRenderer &renderer, bool look) {
 		for (Trail &t : trails) {
 			t.shown = true;
+			if (look && !surface.IsVisible(lastEye, t.from + t.direction * std::min(t.position, t.length)))
+				continue;
 			const float end = std::min(t.position + t.speed / 30.f, t.length);
 			renderer.AddLine(t.from + t.direction * std::min(t.position, t.length),
 			                 t.from + t.direction * end, 1.5f, RGBA(255, 180, 80, 0x60));
@@ -668,7 +680,9 @@ namespace ps2 {
 			const float alpha = s.opacity * std::min(1.f, (s.lifeTime - s.age) / s.fadeTime) *
 			                    (s.age < s.appearTime ? s.age / s.appearTime : 1.f);
 			const Vector3 light =
-			  s.glow ? MakeVector3(1.f, 1.f, 1.f) : surface.LightAt(s.position);
+			  s.glow ? MakeVector3(1.f, 1.f, 1.f)
+			  : surface.IsNight() ? surface.LampsAt(s.position, true)
+			                      : surface.LightAt(s.position);
 			uint32_t color =
 			  RGBA(static_cast<uint32_t>(std::min(s.r * light.x, 1.f) * 255.f),
 			       static_cast<uint32_t>(std::min(s.g * light.y, 1.f) * 255.f),

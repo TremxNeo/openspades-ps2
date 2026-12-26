@@ -28,10 +28,13 @@ namespace ps2 {
 		~OnlineGame() override;
 
 		std::string GetEndReason() const override { return endReason; }
+		const spades::client::Teamplay &GetTeamplay() const { return marks.state; }
+		bool IsNight() const override { return isNight; }
 
 	protected:
 		// Game
 		void StepWorld(float dt) override;
+		bool HasToWait() const override { return net->IsAwaitingSky() && worldAge < LongestWait; }
 		void UpdateWithoutWorld(float dt, const MenuInput::Buttons &) override;
 		void DrawWithoutWorld(Gfx &) override;
 		bool UpdateScreens(float dt, const MenuInput::Buttons &) override;
@@ -78,7 +81,7 @@ namespace ps2 {
 		void TeamplayConfigured(uint8_t features, float northX, float northY) override;
 		void PingReceived(spades::client::Teamplay::Ping) override;
 		void MarkReceived(spades::client::Teamplay::Mark) override;
-		void NightChanged(bool night) override {}
+		void NightChanged(bool night) override { isNight = night; }
 		void PlayerCapturedIntel(spades::client::Player &) override;
 		void PlayerPickedIntel(spades::client::Player &) override;
 		void PlayerDropIntel(spades::client::Player &) override;
@@ -129,6 +132,9 @@ namespace ps2 {
 		float leftOver = 0.f;
 		/** Seconds since there is a world. Everything at once would be loud. */
 		float worldAge = 0.f;
+		/** The world does not wait longer for a server that promised to say if it is night. */
+		static constexpr float LongestWait = 3.f;
+		bool isNight = false;
 		float sinceSentPosition = 0.f;
 		spades::Vector3 sentFront;
 		int lastHealth = 0, lastKills = 0;

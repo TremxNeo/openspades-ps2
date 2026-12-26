@@ -7,6 +7,7 @@
 
 #include "atmosphere.h"
 #include "flashes.h"
+#include "flashlights.h"
 
 using spades::client::GameMap;
 
@@ -47,10 +48,24 @@ namespace ps2 {
 	SurfaceMap::~SurfaceMap() { map.RemoveListener(this); }
 
 	spades::Vector3 SurfaceMap::LightAt(spades::Vector3 position) const {
+		if (IsNight())
+			return spades::MakeVector3(1.f, 1.f, 1.f);
 		const spades::IntVector3 p = position.Floor();
 		const spades::Vector3 light =
 		  IsSunny(p.x, p.y, p.z) ? spades::MakeVector3(1.f, 1.f, 1.f) : shade;
 		return flashes ? light + flashes->LightAt(position) : light;
+	}
+
+	spades::Vector3 SurfaceMap::LampsAt(spades::Vector3 position, bool own) const {
+		spades::Vector3 light = spades::MakeVector3(0.f, 0.f, 0.f);
+		if (flashes)
+			light += flashes->LightAt(position);
+		if (flashlights)
+			light += flashlights->LightAt(map, position);
+		if (flashlights && own)
+			light += flashlights->OwnLightAt(position);
+		const auto shown = [](float v) { return sqrtf(std::max(0.f, std::min(v, 1.f))); };
+		return spades::MakeVector3(shown(light.x), shown(light.y), shown(light.z));
 	}
 
 	bool SurfaceMap::IsVisible(spades::Vector3 eye, spades::Vector3 point) const {
@@ -114,17 +129,17 @@ namespace ps2 {
 			highestZ = top;
 	}
 
-	void SurfaceMap::SetSunlight(bool on) {
-		if (sunlight == on)
+	void SurfaceMap::SetLight(Light l) {
+		if (kind == l)
 			return;
-		sunlight = on;
+		kind = l;
 		std::function<void(int, int)> muted;
 		listener.swap(muted);
 		std::memset(sunEnd, 64, sizeof(sunEnd));
 		changed.clear();
 		isChanged.reset();
 
-		if (on) {
+		if (kind == Light::Sun) {
 			// A ray can only end where the block before it on its way is not solid.
 			for (int x = 0; x < 512; x++) {
 				uint8_t *const rays = sunEnd + (x << 9);
@@ -145,14 +160,14 @@ namespace ps2 {
 		}
 		for (int x = 0; x < 512; x++)
 			for (int y = 0; y < 512; y++)
-				if (on)
-					Light(x, y);
+				if (kind != Light::Plain)
+					Shade(x, y);
 				else
 					ReadColumn(x, y);
 		listener.swap(muted);
 	}
 
-	void SurfaceMap::Light(int x, int y) {
+	void SurfaceMap::Shade(int x, int y) {
 		const uint32_t ix[7] = {IndexX(x - 4), IndexX(x - 2), IndexX(x - 1), IndexX(x),
 		                        IndexX(x + 1), IndexX(x + 2), IndexX(x + 4)};
 		const uint32_t iy[7] = {IndexY(y - 4), IndexY(y - 2), IndexY(y - 1), IndexY(y),
@@ -207,7 +222,7 @@ namespace ps2 {
 		for (int i = std::min<int>(before, ray); i <= std::max<int>(before, ray) && i < 64; i++) {
 			const int y = (start + i) & 511;
 			if (Top(At(x, y)) == i)
-				Light(x, y);
+				Shade(x, y);
 			else if (listener)
 				listener(x, y);
 		}
@@ -224,10 +239,11 @@ namespace ps2 {
 			listener(x, (y + 1) & 511);
 			listener(x, (y - 1) & 511);
 		}
-		if (!sunlight)
+		if (kind == Light::Plain)
 			return;
-		TraceSun(x, (y - z) & 511, z);
-		Light(x, y);
+		if (kind == Light::Sun)
+			TraceSun(x, (y - z) & 511, z);
+		Shade(x, y);
 		const uint32_t column = (static_cast<uint32_t>(x) << 9) + y;
 		if (Top(At(x, y)) != before && !isChanged[column]) {
 			isChanged[column] = true;
@@ -246,7 +262,7 @@ namespace ps2 {
 				for (int dx = -1; dx <= 1; dx++)
 					for (int dy = -1; dy <= 1; dy++)
 						if (dx || dy)
-							Light((x + dx * distance) & 511, (y + dy * distance) & 511);
+							Shade((x + dx * distance) & 511, (y + dy * distance) & 511);
 		}
 	}
 } // namespace ps2

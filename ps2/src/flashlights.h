@@ -34,7 +34,11 @@ namespace ps2 {
 		enum { MostBeams = 12 };
 
 		/** Switches all of them off. */
-		void Clear() { lights.clear(); }
+		void Clear() {
+			lights.clear();
+			places.clear();
+			own.strength = 0.f;
+		}
 		void Switch(int player, bool on);
 		void SetBeam(int player, const Beam &beam) { beams[player] = beam; }
 		const Beam &GetBeam(int player) const;
@@ -56,6 +60,27 @@ namespace ps2 {
 		/** The lamps themselves, for the same players as the last time. */
 		void DrawLamps(Gfx &gfx, const Camera &cam, spades::client::World &world,
 		               const Atmosphere &atmosphere);
+
+		/**
+		 * For the night: the light of these at a place, where the sun would be 1, for each colour.
+		 * They are where they were in the last `AddTriangles`.
+		 */
+		spades::Vector3 LightAt(const spades::client::GameMap &map, spades::Vector3 position) const;
+		/**
+		 * Where one's own is, which is not one of these, and how strong it is: 0 if it is off, and
+		 * 1 usually.
+		 */
+		void SetOwn(const Beam &beam, spades::Vector3 lamp, spades::Vector3 front, float strength) {
+			own = {beam, lamp, front, strength};
+		}
+		/** The same as `LightAt` for that. Nobody asks about what is behind a wall. */
+		spades::Vector3 OwnLightAt(spades::Vector3 position) const {
+			return own.strength > 0.f ? LightAt(own.beam, own.lamp, own.front, position) * own.strength
+			                          : spades::MakeVector3(0.f, 0.f, 0.f);
+		}
+		/** The same for one of them, and whether or not there is something in its way. */
+		static spades::Vector3 LightAt(const Beam &beam, spades::Vector3 lamp, spades::Vector3 front,
+		                               spades::Vector3 position);
 
 	private:
 		/** The middle of the beam, and rings around it. */
@@ -79,12 +104,17 @@ namespace ps2 {
 		};
 		std::vector<Light> lights;
 		std::map<int, Beam> beams;
+		struct {
+			Beam beam;
+			spades::Vector3 lamp, front;
+			float strength;
+		} own = {};
 		/** The light that was the last to be measured. */
 		int lastMeasured = -1;
 		float sinceDrawn = 0.f;
 		/** A light that is on, and its lamp. The nearest come first. */
 		struct Place {
-			int light;
+			int light, player;
 			float distance;
 			spades::Vector3 lamp, front;
 		};

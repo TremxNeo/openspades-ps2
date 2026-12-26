@@ -19,10 +19,11 @@ namespace ps2 {
 		void SetSheet(std::vector<uint32_t> pixels, int width, int height);
 
 		void Scene(const BlockScene &scene, const Solids &solids) override;
-		void Spotlight(float x, float y, float radiusX, float radiusY, float strength,
-		               spades::Vector3 color) override;
+		void Spotlight(const Spot &spot) override;
 		void Shine(const SolidVertex *vertices, int count) override;
 		bool CanHideLight() const override { return hidesLight; }
+		void Darken(const BlockScene &scene, const Spot *spot, const SolidVertex *vertices, int count,
+		            const Solids &bright) override;
 		void Held(const Solids &solids) override;
 		void Outline(const Solids &solids) override;
 		void Rect(float x, float y, float w, float h, uint32_t color) override;
@@ -75,5 +76,12 @@ namespace ps2 {
 		void Dots(const BlockScene &scene, const Solids &solids, float shiftX, float shiftY);
 		void Bricks(const BlockScene &scene, const Solids &solids, float shiftX, float shiftY);
 		void Models(const Camera &cam, const Solids &solids, float shiftX, float shiftY);
+		/** Models have an alpha of their own, as at night. */
+		bool ownAlpha = false;
+		/** What `Darken` adds goes on top of the picture, but only once for each pixel. */
+		bool adding = false;
+		std::vector<bool> added;
+		void Add(int x, int y, float z, uint32_t c);
+		static float GetSpot(const Spot &spot, int x, int y, bool night);
 	};
 } // namespace ps2

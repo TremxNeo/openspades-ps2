@@ -80,8 +80,17 @@ namespace ps2 {
 		p = out;
 	}
 
+	void HostGfx::Add(int x, int y, float z, uint32_t c) {
+		const int at = y * Width + x;
+		if (added[at] || (hidesLight && z < depth[at]))
+			return;
+		added[at] = true;
+		Blend(x, y, c, true);
+	}
+
 	void HostGfx::Scene(const BlockScene &scene, const Solids &solids) {
 		lastCam = scene.cam;
+		const bool night = scene.atmosphere->IsNight();
 		// where in a pixel each sample is, as in `Ps2Gfx::Scene`
 		std::vector<uint32_t> sum;
 		for (int sample = 0; sample < samples; sample++) {
@@ -90,14 +99,22 @@ namespace ps2 {
 			std::fill(depth.begin(), depth.end(), 0.f);
 			std::fill(color.begin(), color.end(),
 			          RGBA(scene.atmosphere->fogColor.x, scene.atmosphere->fogColor.y,
-			               scene.atmosphere->fogColor.z, 0));
+			               scene.atmosphere->fogColor.z, night ? 0x80 : 0));
 			for (int i = 0; i < scene.count; i++)
 				Batch(scene, scene.batches[i], shiftX, shiftY);
 			Solid(scene.nearFaces, scene.nearCount, shiftX, shiftY, true);
+			ownAlpha = night;
+			if (night) {
+				Models(scene.cam, solids, shiftX, shiftY);
+				Solid(solids.vertices, solids.vertexCount, shiftX, shiftY, true);
+			}
+			ownAlpha = false;
 			Water(scene, shiftX, shiftY);
 			Blades(scene, shiftX, shiftY);
-			Models(scene.cam, solids, shiftX, shiftY);
-			Solid(solids.vertices, solids.vertexCount, shiftX, shiftY, false);
+			if (!night) {
+				Models(scene.cam, solids, shiftX, shiftY);
+				Solid(solids.vertices, solids.vertexCount, shiftX, shiftY, false);
+			}
 			Bricks(scene, solids, shiftX, shiftY);
 			Dots(scene, solids, shiftX, shiftY);
 			if (sample == 0)
@@ -230,22 +247,77 @@ namespace ps2 {
 		}
 	}
 
-	void HostGfx::Spotlight(float x, float y, float radiusX, float radiusY, float strength,
-	                        spades::Vector3 light) {
-		const float parts[3] = {light.x, light.y, light.z};
+	float HostGfx::GetSpot(const Spot &spot, int i, int j, bool night) {
+		const float dx = (i + 0.5f - spot.x) / spot.radiusX, dy = (j + 0.5f - spot.y) / spot.radiusY;
+		const float r = std::sqrt(dx * dx + dy * dy);
+		for (int k = 1; k < NumSpotlightRings; k++) {
+			const SpotlightRing &a = SpotlightRings[k - 1], &b = SpotlightRings[k];
+			if (r < a.radius || r >= b.radius)
+				continue;
+			const float inside = a.brightness * spot.strength, outside = b.brightness * spot.strength;
+			const float part = (r - a.radius) / (b.radius - a.radius);
+			return night ? std::sqrt(inside) + (std::sqrt(outside) - std::sqrt(inside)) * part
+			             : inside + (outside - inside) * part;
+		}
+		return 0.f;
+	}
+
+	void HostGfx::Darken(const BlockScene &scene, const Spot *spot, const SolidVertex *vertices,
+	                     int count, const Solids &bright) {
+		const std::vector<uint32_t> day = color;
+		std::fill(color.begin(), color.end(), 0U);
+		const auto add = [](uint32_t &to, uint32_t what, const float (&light)[3]) {
+			uint32_t out = 0;
+			for (int k = 0; k < 3; k++) {
+				const float part = static_cast<float>(what >> (k * 8) & 255U);
+				const float sum = (to >> (k * 8) & 255U) + std::min(part * light[k], 255.f);
+				out |= static_cast<uint32_t>(std::min(sum, 255.f)) << (k * 8);
+			}
+			to = out;
+		};
+		if (spot) {
+			const uint32_t tint =
+			  LightAtNight(RGBA(static_cast<uint32_t>(spot->color.x * 128.f),
+			                    static_cast<uint32_t>(spot->color.y * 128.f),
+			                    static_cast<uint32_t>(spot->color.z * 128.f)));
+			for (int j = 0; j < Height; j++)
+				for (int i = 0; i < Width; i++) {
+					const uint32_t p = day[j * Width + i];
+					const float gain = std::min((p >> 24) / 128.f * GetSpot(*spot, i, j, true), 1.99f);
+					const float light[3] = {(tint & 255U) / 128.f * gain, (tint >> 8 & 255U) / 128.f * gain,
+					                        (tint >> 16 & 255U) / 128.f * gain};
+					add(color[j * Width + i], p, light);
+				}
+		}
+		for (int i = 0; i + 2 < count; i += 3) {
+			const SolidVertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
+			const uint32_t lights[3] = {LightAtNight(a.color), LightAtNight(b.color), LightAtNight(c.color)};
+			Rasterize(a.x, a.y, b.x, b.y, c.x, c.y, [&](int x, int y, float wa, float wb, float wc) {
+				const int at = y * Width + x;
+				if (hidesLight && a.depth * wa + b.depth * wb + c.depth * wc <= depth[at])
+					return;
+				float light[3];
+				for (int k = 0; k < 3; k++) {
+					const auto part = [k](uint32_t v) { return static_cast<float>((v >> (k * 8)) & 255U); };
+					light[k] = (part(lights[0]) * wa + part(lights[1]) * wb + part(lights[2]) * wc) / 128.f;
+				}
+				add(color[at], day[at], light);
+			});
+		}
+		adding = true;
+		added.assign(color.size(), false);
+		Models(scene.cam, bright, 0.f, 0.f);
+		Solid(bright.vertices, bright.vertexCount, 0.f, 0.f, false);
+		Dots(scene, bright, 0.f, 0.f);
+		adding = false;
+	}
+
+	void HostGfx::Spotlight(const Spot &spot) {
+		const float parts[3] = {spot.color.x, spot.color.y, spot.color.z};
 		for (int j = 0; j < Height; j++)
 			for (int i = 0; i < Width; i++) {
-				const float dx = (i + 0.5f - x) / radiusX, dy = (j + 0.5f - y) / radiusY;
-				const float r = std::sqrt(dx * dx + dy * dy);
-				float bright = 0.f;
-				for (int k = 1; k < NumSpotlightRings; k++) {
-					const SpotlightRing &a = SpotlightRings[k - 1], &b = SpotlightRings[k];
-					if (r >= a.radius && r < b.radius)
-						bright = a.brightness + (b.brightness - a.brightness) * (r - a.radius) /
-						                         (b.radius - a.radius);
-				}
 				uint32_t &p = color[j * Width + i];
-				const float gain = std::min((p >> 24) / 128.f * bright * strength, 1.99f);
+				const float gain = std::min((p >> 24) / 128.f * GetSpot(spot, i, j, false), 1.99f);
 				uint32_t out = p & 0xff000000U;
 				for (int k = 0; k < 3; k++) {
 					const float v = (p >> (k * 8)) & 255;
@@ -325,7 +397,7 @@ namespace ps2 {
 				}
 				const SolidVertex two[6] = {corners[0], corners[1], corners[2],
 				                            corners[1], corners[2], corners[3]};
-				Solid(two, 6, shiftX, shiftY, false);
+				Solid(two, 6, shiftX, shiftY, ownAlpha);
 			}
 		}
 	}
@@ -374,7 +446,10 @@ namespace ps2 {
 				                   static_cast<uint32_t>(shown)};
 			};
 			const SolidVertex corners[3] = {corner(w[1], w[0]), corner(w[2], w[0]), corner(w[4], w[3])};
+			const std::vector<float> before = scene.atmosphere->IsNight() ? depth : std::vector<float>();
 			Solid(corners, 3, shiftX, shiftY, false, true);
+			if (!before.empty())
+				depth = before;
 		}
 	}
 
@@ -394,6 +469,10 @@ namespace ps2 {
 			const uint32_t shown = static_cast<uint32_t>(w[0]);
 			for (int y = std::max(0, (int)std::ceil(at(w[2], 16) - 0.5f)); y < Height && y + 0.5f < at(w[3], 16); y++)
 				for (int x = std::max(0, (int)std::ceil(at(w[2], 0) - 0.5f)); x < Width && x + 0.5f < at(w[3], 0); x++) {
+					if (adding) {
+						Add(x, y, z, shown);
+						continue;
+					}
 					float &d = depth[y * Width + x];
 					if (z < d)
 						continue;
@@ -447,6 +526,10 @@ namespace ps2 {
 			Rasterize(a.x + shiftX, a.y + shiftY, b.x + shiftX, b.y + shiftY, c.x + shiftX,
 			          c.y + shiftY, [&](int x, int y, float wa, float wb, float wc) {
 				          const float z = wa * a.depth + wb * b.depth + wc * c.depth;
+				          if (adding) {
+					          Add(x, y, z, c.color);
+					          return;
+				          }
 				          float &d = depth[y * Width + x];
 				          if (z < d)
 					          return;

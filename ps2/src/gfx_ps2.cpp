@@ -618,8 +618,12 @@ namespace ps2 {
 	void Ps2Gfx::Blades(const BlockScene &scene) {
 		const GrassView view(scene.cam, *scene.atmosphere, ViewW, static_cast<float>(gs->Height),
 		                     2047.5f, ZMax * WorldDepth);
-		const u64 smooth[][2] = {{Prim(PrimTriangle, false, false, false) | PrimGouraud, GS_PRIM}};
-		SetRegisters(smooth, 1);
+		// At night, light falls on the blocks behind it, and so on the grass. It has no depth then.
+		const bool night = scene.atmosphere->IsNight();
+		const u64 smooth[][2] = {
+		  {Prim(PrimTriangle, false, false, false) | PrimGouraud, GS_PRIM},
+		  {DepthNearerFirst | (night ? GS_SETREG_TEST(1, 0, 0, 1, 0, 0, 0, 0) : 0), GS_TEST_1}};
+		SetRegisters(smooth, 2);
 		u64 *const tag = cursor;
 		cursor += 2;
 		const int shown = view.Draw(*scene.grass, cursor, (limit - cursor) / 2 / GrassView::Words);
@@ -628,9 +632,11 @@ namespace ps2 {
 		cursor += shown * GrassView::Words;
 		// the last 16 bytes have to be whole
 		cursor += (cursor - tag) & 1;
+		const u64 usual[][2] = {{DepthNearerFirst, GS_TEST_1}};
+		SetRegisters(usual, 1);
 	}
 
-	const void *Ps2Gfx::AddSolids(const Solids &solids, const BlockScene *scene) {
+	const void *Ps2Gfx::AddSolids(const Solids &solids, const BlockScene *scene, bool mixed) {
 		CloseDma();
 		const void *const list = cursor;
 		if (scene && (scene->water || scene->grass)) {
@@ -645,7 +651,7 @@ namespace ps2 {
 			Models(solids);
 		OpenDma();
 		if (solids.vertexCount > 0) {
-			const u64 blended[][2] = {{Prim(PrimTriangle, false, true, false), GS_PRIM}};
+			const u64 blended[][2] = {{Prim(PrimTriangle, false, mixed, false), GS_PRIM}};
 			SetRegisters(blended, 1);
 			List(solids.vertices, solids.vertexCount);
 		}
@@ -732,8 +738,19 @@ namespace ps2 {
 			CloseDma();
 			Tag(DmaReturn, 0, nullptr, VifNop, VifNop);
 		}
+		// At night, models have an alpha of their own, for the flashlight.
+		const bool night = scene.atmosphere->IsNight();
+		Solids others = solids;
+		const void *modelList = nullptr;
+		if (night) {
+			const Solids models = {solids.places, solids.batches, solids.batchCount, solids.vertices,
+			                       solids.vertexCount, nullptr, 0, nullptr, 0};
+			OpenDma();
+			modelList = AddSolids(models, nullptr, false);
+			others.batchCount = others.vertexCount = 0;
+		}
 		OpenDma();
-		const void *const solidList = AddSolids(solids, &scene);
+		const void *const solidList = AddSolids(others, &scene);
 		std::swap(cursor, jump);
 		Tag(DmaNext, 0, jump, VifNop, VifNop);
 		cursor = jump;
@@ -760,7 +777,8 @@ namespace ps2 {
 				  {GS_SETREG_ZBUF(depthStart, GS_PSMZ_16S & 15, 0), GS_ZBUF_1},
 				  {DepthAlways, GS_TEST_1},
 				  {Prim(PrimSprite, false, false, false), GS_PRIM},
-				  {RGBA(fog.x, fog.y, fog.z, 0), GS_RGBAQ},
+				  // the sky is black at night, and then the edges in front of it get their light
+				  {RGBA(fog.x, fog.y, fog.z, night ? 0x80 : 0), GS_RGBAQ},
 				  {At(0.f, 0.f), GS_XYZ2},
 				  {At(ViewW + 1.f, ViewH + 1.f), GS_XYZ2},
 				  {GS_SETREG_XYOFFSET(2048 * 16 - offset[0], 2048 * 16 - offset[1]), GS_XYOFFSET_1},
@@ -769,6 +787,8 @@ namespace ps2 {
 				SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
 				CloseDma();
 				Tag(DmaCall, 0, blocks[i], VifNop, VifNop);
+				if (modelList)
+					Tag(DmaCall, 0, modelList, VifNop, VifNop);
 				OpenDma();
 				// Models do not change the alpha, so the flashlight treats them like what
 				// is behind them.
@@ -864,10 +884,10 @@ namespace ps2 {
 		state = State::Other;
 	}
 
-	u64 Ps2Gfx::FrameTexel(float x, float y) const {
+	u64 Ps2Gfx::FrameTexel(float x, float y, int firstLine) const {
 		constexpr float TextureSize = 1024.f;
 		return FloatBits(x / TextureSize) |
-		       (static_cast<u64>(FloatBits(y * scaleY / TextureSize)) << 32);
+		       (static_cast<u64>(FloatBits((y * scaleY - firstLine) / TextureSize)) << 32);
 	}
 
 	void Ps2Gfx::Shine(const SolidVertex *vertices, int count) {
@@ -938,23 +958,28 @@ namespace ps2 {
 		ReturnToFrame();
 	}
 
-	void Ps2Gfx::Spotlight(float x, float y, float radiusX, float radiusY, float strength,
-	                       spades::Vector3 color) {
-		constexpr int Segments = 32, Strips = NumSpotlightRings - 1;
-		if (!HasRoom(64 + Strips * (Segments + 1) * 6 + Strips * 2))
-			return;
+	void Ps2Gfx::Spotlight(const Spot &spot) {
 		// The picture is its own texture: each pixel adds itself, multiplied by its
 		// alpha and the light. No pixel is drawn twice, so all read the old picture.
 		ReadFrame(DepthAlways, BlendAdd, PrimTriangleStrip);
+		AddSpot(spot, false, 0);
+		ReturnToFrame();
+	}
 
+	void Ps2Gfx::AddSpot(const Spot &spot, bool night, int firstLine) {
+		constexpr int Segments = 32, Strips = NumSpotlightRings - 1;
+		if (!HasRoom(64 + Strips * (Segments + 1) * 6 + Strips * 4))
+			return;
 		float sine[Segments + 1], cosine[Segments + 1];
 		for (int i = 0; i <= Segments; i++) {
 			const float angle = i % Segments * (6.2831853f / Segments);
 			sine[i] = sinf(angle);
 			cosine[i] = cosf(angle);
 		}
-		const u32 rgb = RGBA(static_cast<u32>(color.x * 128.f), static_cast<u32>(color.y * 128.f),
-		                     static_cast<u32>(color.z * 128.f), 0);
+		u32 rgb = RGBA(static_cast<u32>(spot.color.x * 128.f), static_cast<u32>(spot.color.y * 128.f),
+		               static_cast<u32>(spot.color.z * 128.f), 0);
+		if (night)
+			rgb = LightAtNight(rgb) & 0xffffffU;
 		for (int strip = 0; strip < Strips; strip++) {
 			// the tag resets nothing, but writing PRIM again starts a new strip
 			const u64 restart[][2] = {
@@ -965,16 +990,137 @@ namespace ps2 {
 			for (int i = 0; i <= Segments; i++)
 				for (int j = 0; j < 2; j++) {
 					const SpotlightRing &ring = SpotlightRings[strip + j];
-					const float px = x + cosine[i] * ring.radius * radiusX,
-					            py = y + sine[i] * ring.radius * radiusY;
+					const float px = spot.x + cosine[i] * ring.radius * spot.radiusX,
+					            py = spot.y + sine[i] * ring.radius * spot.radiusY;
+					const float bright = ring.brightness * spot.strength;
 					const u32 alpha =
-					  static_cast<u32>(std::min(ring.brightness * strength * 128.f, 255.f));
-					*cursor++ = FrameTexel(px, py);
+					  static_cast<u32>(std::min((night ? sqrtf(bright) : bright) * 128.f, 255.f));
+					*cursor++ = FrameTexel(px, py, firstLine);
 					*cursor++ = rgb | (alpha << 24) | (static_cast<u64>(FloatBits(1.f)) << 32);
 					*cursor++ = At(px, py);
 				}
 		}
+	}
+
+	void Ps2Gfx::Darken(const BlockScene &scene, const Spot *spot, const SolidVertex *vertices,
+	                    int count, const Solids &bright) {
+		constexpr int StripWidth = 64;
+		if (!HasRoom(4096 + bright.dotCount * 4))
+			return;
+		CloseDma();
+		u64 *jump = cursor;
+		cursor += 2;
+		OpenDma();
+		BlockScene plain = scene;
+		plain.water = nullptr;
+		plain.grass = nullptr;
+		const void *const list = AddSolids(bright, &plain);
+		std::swap(cursor, jump);
+		Tag(DmaNext, 0, jump, VifNop, VifNop);
+		cursor = jump;
+		OpenDma();
+
+		// The picture moves away, and what gets light comes back from there. In 720p, there is
+		// only room for some lines at a time, because nobody needs the depth any more.
+		const Buffer frame = GetFrame(drawBuffer);
+		const bool whole = CanHideLight();
+		constexpr int RoomForLines = 96;
+		const int lines = whole ? frame.height : RoomForLines - 1;
+		Buffer copy = frame;
+		copy.page = spareBase / 32;
+		if (!whole)
+			copy.height = RoomForLines;
+		const u64 screen = GS_SETREG_FRAME(frame.page, frame.stride, GS_PSM_CT32, 0);
+		constexpr u64 NoAlpha = 0xff000000ULL << 32;
+		for (int first = 0; first < frame.height; first += lines) {
+			const int last = std::min(first + lines, frame.height);
+			// a line more, because emulators do not always look at the middle of a pixel
+			const int moved = std::min(first + copy.height, frame.height);
+			const u64 move[][2] = {
+			  {0, GS_TEXFLUSH},
+			  {GS_SETREG_FRAME(copy.page, copy.stride, GS_PSM_CT32, 0), GS_FRAME_1},
+			  {GS_SETREG_SCISSOR(0, copy.width - 1, 0, copy.height - 1), GS_SCISSOR_1},
+			  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
+			  {DepthAlways, GS_TEST_1},
+			  {GS_SETREG_TEX0(frame.page * 32, frame.stride, GS_PSM_CT32, 10, 10, 1, 1, 0, 0, 0, 0, 0),
+			   GS_TEX0_1},
+			  {Nearest, GS_TEX1_1},
+			  {Prim(PrimSprite, true, false, true), GS_PRIM},
+			  {0x80808080U, GS_RGBAQ},
+			};
+			SetRegisters(move, sizeof(move) / sizeof(move[0]));
+			*cursor++ = GifTag(frame.width / StripWidth, FormatRegisterList, 4);
+			*cursor++ = RegUv | (RegXyz2 << 4) | (RegUv << 8) | (RegXyz2 << 12);
+			for (int x = 0; x < frame.width; x += StripWidth)
+				for (int end = 0; end < 2; end++) {
+					const float px = static_cast<float>(x + end * StripWidth);
+					*cursor++ = Texel(px, static_cast<float>(end ? moved : first));
+					*cursor++ = Position(px, static_cast<float>(end ? moved - first : 0));
+				}
+			const u64 light[][2] = {
+			  {0, GS_TEXFLUSH},
+			  {screen, GS_FRAME_1},
+			  {GS_SETREG_SCISSOR(0, frame.width - 1, first, last - 1), GS_SCISSOR_1},
+			  {Prim(PrimSprite, false, false, false), GS_PRIM},
+			  {0, GS_RGBAQ},
+			  {At(0.f, 0.f), GS_XYZ2},
+			  {At(ViewW + 1.f, ViewH + 1.f), GS_XYZ2},
+			  {screen | NoAlpha, GS_FRAME_1},
+			  {GS_SETREG_TEX0(copy.page * 32, copy.stride, GS_PSM_CT32, 10, 10, 1, 0, 0, 0, 0, 0, 0),
+			   GS_TEX0_1},
+			  {BlendAdd, GS_ALPHA_1},
+			};
+			SetRegisters(light, sizeof(light) / sizeof(light[0]));
+			if (spot)
+				AddSpot(*spot, true, first);
+
+			const u64 lit[][2] = {
+			  // without the alpha of the picture
+			  {GS_SETREG_TEX0(copy.page * 32, copy.stride, GS_PSM_CT32, 10, 10, 0, 0, 0, 0, 0, 0, 0),
+			   GS_TEX0_1},
+			  {whole ? DepthNearer : DepthAlways, GS_TEST_1},
+			  {Prim(PrimTriangle, true, true, false) | PrimGouraud, GS_PRIM},
+			};
+			SetRegisters(lit, sizeof(lit) / sizeof(lit[0]));
+			u64 *const tag = cursor;
+			cursor += 2;
+			constexpr int MostVertices = 32766;
+			const float top = first / scaleY, bottom = last / scaleY;
+			int shown = 0;
+			for (const SolidVertex *v = vertices, *end = vertices + count;
+			     v < end && shown < MostVertices && HasRoom(1024); v += 3) {
+				if (std::max(std::max(v[0].y, v[1].y), v[2].y) < top ||
+				    std::min(std::min(v[0].y, v[1].y), v[2].y) > bottom)
+					continue;
+				for (int i = 0; i < 3; i++) {
+					*cursor++ = FrameTexel(v[i].x, v[i].y, first);
+					*cursor++ = LightAtNight(v[i].color) | (static_cast<u64>(FloatBits(1.f)) << 32);
+					*cursor++ = At(v[i].x, v[i].y, static_cast<u32>(v[i].depth * ZMax));
+				}
+				shown += 3;
+			}
+			tag[0] = GifTag(shown, FormatRegisterList, 3);
+			tag[1] = RegSt | (RegRgbaq << 4) | (RegXyz2 << 8);
+			if (shown & 1)
+				*cursor++ = 0; // whole quadwords only
+		}
+
+		// The highest bit of the alpha says where something is already, because DMA has some faces
+		// twice.
+		const u64 add[][2] = {
+		  {screen, GS_FRAME_1},
+		  {GS_SETREG_SCISSOR(0, frame.width - 1, 0, frame.height - 1), GS_SCISSOR_1},
+		  {GS_SETREG_TEST(0, 0, 0, 0, 1, 0, 0, 0) | (whole ? DepthNearer : DepthAlways), GS_TEST_1},
+		  {1, GS_FBA_1},
+		};
+		SetRegisters(add, sizeof(add) / sizeof(add[0]));
+		CloseDma();
+		Tag(DmaCall, 0, list, VifNop, VifNop);
+		OpenDma();
+		const u64 usual[][2] = {{0, GS_FBA_1}};
+		SetRegisters(usual, 1);
 		ReturnToFrame();
+		state = State::Other;
 	}
 
 	void Ps2Gfx::Held(const Solids &solids) {

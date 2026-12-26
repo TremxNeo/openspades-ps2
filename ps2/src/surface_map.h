@@ -12,6 +12,7 @@
 
 namespace ps2 {
 	class Flashes;
+	class Flashlights;
 
 	/**
 	 * One word per map column: how high it is and the colour of its top block.
@@ -88,7 +89,11 @@ namespace ps2 {
 		void SetListener(std::function<void(int, int)> fn) { listener = std::move(fn); }
 
 		/** Goes over the whole map, which takes about a second. Tells no listener. */
-		void SetSunlight(bool on);
+		void SetSunlight(bool on) { SetLight(on ? Light::Sun : Light::Plain); }
+		/** At night, only corners are darker, for the flashlight. */
+		enum class Light : uint8_t { Plain, Sun, Night };
+		void SetLight(Light l);
+		bool IsNight() const { return kind == Light::Night; }
 		/** Whether the sun reaches a place. It does everywhere without `SetSunlight`. */
 		inline bool IsSunny(int x, int y, int z) const { return GetSunEnd(x, y - z) >= z; }
 		/**
@@ -100,10 +105,22 @@ namespace ps2 {
 		}
 		/** What is left of the light on the ground without sun. */
 		spades::Vector3 GetShade() const { return shade; }
-		/** Light at any place, for each colour. Next to an explosion, it can be more than 1. */
+		/**
+		 * Light at any place, for each colour. Next to an explosion, it can be more than 1. At
+		 * night, it is always 1, because that comes later: see `Gfx::Darken`.
+		 */
 		spades::Vector3 LightAt(spades::Vector3 position) const;
+		/**
+		 * For the night: what flashes and flashlights make of the light at a place. That is for
+		 * colours as they are shown, and at most 1.
+		 * @param own is whether one's own counts, which `Gfx::Darken` knows about.
+		 */
+		spades::Vector3 LampsAt(spades::Vector3 position, bool own = false) const;
 		/** They shine on what is there, but not on the colours in here. */
-		void SetFlashes(const Flashes *f) { flashes = f; }
+		void SetLamps(const Flashes *f, const Flashlights *l) {
+			flashes = f;
+			flashlights = l;
+		}
 		/** True if no block is between the two points. */
 		bool IsVisible(spades::Vector3 eye, spades::Vector3 point) const;
 		/** Finishes the corner shading around changed blocks, some of it each time. */
@@ -116,8 +133,9 @@ namespace ps2 {
 
 		spades::client::GameMap &map;
 		int highestZ;
-		bool sunlight = false;
+		Light kind = Light::Plain;
 		const Flashes *flashes = nullptr;
+		const Flashlights *flashlights = nullptr;
 		std::function<void(int, int)> listener;
 
 		/**
@@ -141,6 +159,6 @@ namespace ps2 {
 
 		void ReadColumn(int x, int y);
 		void TraceSun(int x, int start, int z);
-		void Light(int x, int y);
+		void Shade(int x, int y);
 	};
 } // namespace ps2

@@ -413,6 +413,32 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 	tap(a, ButtonRight);
 	Check(wait(1.f, [&] { return !a.game->HasFlashlight() && count(b) == 0; }), "and off");
 
+	Check(a.game->IsNight() && b.game->IsNight(), "the server has said that it is night");
+
+	// the menu that is there without one from the server: up is a mark on what one looks at
+	const Vector3 ground = b.P().GetPosition() + b.P().GetFront2D() * 4.f + MakeVector3(0.f, 0.f, 3.f);
+	wait(1.f, [&] {
+		b.Face(ground);
+		return false;
+	});
+	b.pad = PadState();
+	b.game->Render(gfx); // it goes by what is on the screen
+	b.pad.buttons = ButtonR3;
+	wait(0.2f, [] { return false; });
+	b.pad.ry = -1.f;
+	wait(0.2f, [] { return false; });
+	gfx.Clear();
+	b.game->Render(gfx);
+	gfx.Save(out + "/online_own_pie.ppm");
+	b.pad.ry = 0.f;
+	wait(0.02f, [] { return false; });
+	b.pad = PadState();
+	const auto &marked = static_cast<OnlineGame &>(*b.game).GetTeamplay().GetPings();
+	Check(wait(1.f, [&] { return !marked.empty(); }) && marked[0].playerId == b.P().GetId() &&
+	        marked[0].reason == "Enemy Here!" &&
+	        (marked[0].position - b.P().GetEye()).GetLength() < 30.f,
+	      "the quick menu puts a mark on a place, which everybody sees");
+
 	b.P().SetPosition(a.P().GetPosition() + MakeVector3(0.f, 6.f, 0.f));
 	const auto save = [&](const char *name) {
 		gfx.Clear();
@@ -424,6 +450,19 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 	      "the server turns the player, but not to nowhere");
 	wait(0.3f, [] { return false; });
 	save("online_numbers");
+	{
+		using spades::client::Teamplay;
+		const Teamplay &team = static_cast<OnlineGame &>(*a.game).GetTeamplay();
+		const int self = a.P().GetId(), other = b.P().GetId();
+		const auto &pings = team.GetPings();
+		const Teamplay::Mark *const leader = team.FindMark(other);
+		Check(team.CanShowTeam() && team.CanSendPing() && team.CanShowCompass() && pings.size() == 2 &&
+		        pings[0].playerId == other && pings[0].reason == "Here" && pings[0].surfaces == 3 &&
+		        pings[1].playerId == 255 && pings[1].reason == "Gr\u00fc\u00dfe" && pings[1].left.endless &&
+		        team.GetMarks().size() == 2 && team.FindMark(self) && leader &&
+		        leader->reason == "The leader" && leader->color.x == 255,
+		      "pings and marks arrive, but not the wrong ones");
+	}
 	// work/test-tools/exttest.py writes down what arrives
 	a.pad.buttons = ButtonR3;
 	wait(0.2f, [] { return false; });
@@ -437,6 +476,7 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 	      "the server says which colours they have");
 	Check(a.IsIn() && a.P().IsAlive(), "nothing that a careless server sends ends the game");
 	wait(1.f, [] { return false; });
+	Check(!a.game->IsNight(), "and that it is day again");
 	save("online_warning");
 	a.pad.buttons = ButtonR3;
 	wait(0.2f, [] { return false; });

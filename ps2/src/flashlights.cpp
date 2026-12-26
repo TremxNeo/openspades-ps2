@@ -216,7 +216,7 @@ namespace ps2 {
 			const IntVector3 side = light.sides[i];
 			// nobody sees the light on a wall from behind
 			const bool visible = side.x * way.x + side.y * way.y + side.z * way.z > 0.f;
-			const float seen = atmosphere.GetFog(sqrtf(way.x * way.x + way.y * way.y)).g;
+			const float seen = atmosphere.GetSeenLight(sqrtf(way.x * way.x + way.y * way.y));
 			corners[i] = {v.x, v.y, v.z, visible ? light.bright[i] * strength * seen : 0.f, 0.f};
 		}
 
@@ -359,7 +359,7 @@ namespace ps2 {
 			const IntVector3 block = lamp.Floor();
 			if (map.IsSolidWrapped(block.x, block.y, block.z))
 				continue; // the face is in a wall
-			places.push_back({static_cast<int>(i), (lamp - eye).GetLength(), lamp, front});
+			places.push_back({static_cast<int>(i), light.player, (lamp - eye).GetLength(), lamp, front});
 		}
 		const int count = static_cast<int>(places.size());
 		const int nearest = std::min<int>(count, MostBeams);
@@ -406,6 +406,39 @@ namespace ps2 {
 			AddTriangles(triangles, light, GetBeam(light.player), cam, atmosphere,
 			             Strength * (powf(1.f + together * most, 1.f / together) - 1.f) / most);
 		}
+	}
+
+	Vector3 Flashlights::LightAt(const Beam &beam, Vector3 lamp, Vector3 front, Vector3 position) {
+		const Vector3 nothing = MakeVector3(0.f, 0.f, 0.f);
+		const Vector3 way = position - lamp;
+		const float ahead = Vector3::Dot(way, front), powered = way.GetPoweredLength();
+		if (ahead <= 0.f || powered >= static_cast<float>(beam.reach) * beam.reach)
+			return nothing;
+		const float edge = std::min(tanf(ConeAngle(beam) * 0.5f), 4.f);
+		const float beside =
+		  sqrtf(std::max(powered - ahead * ahead, 0.f)) / std::max(ahead * edge, .01f);
+		if (beside >= RingRadius[2])
+			return nothing;
+		float bright = RingBrightness[0];
+		for (int ring = 1; ring < NumRings; ring++)
+			if (beside > RingRadius[ring - 1])
+				bright = RingBrightness[ring - 1] + (RingBrightness[ring] - RingBrightness[ring - 1]) *
+				                                      (beside - RingRadius[ring - 1]) /
+				                                      (RingRadius[ring] - RingRadius[ring - 1]);
+		const float left = 1.f - sqrtf(powered) / beam.reach;
+		return MakeVector3(beam.color[0], beam.color[1], beam.color[2]) *
+		       (Strength * bright * left * left / 255.f);
+	}
+
+	Vector3 Flashlights::LightAt(const GameMap &map, Vector3 position) const {
+		Vector3 sum = MakeVector3(0.f, 0.f, 0.f);
+		for (const Place &place : places) {
+			const Vector3 light = LightAt(GetBeam(place.player), place.lamp, place.front, position);
+			// not through walls
+			if (light.x + light.y + light.z > .01f && !FindWall(map, place.lamp, position - place.lamp).hit)
+				sum += light;
+		}
+		return sum;
 	}
 
 	void Flashlights::DrawLamps(Gfx &gfx, const Camera &cam, World &world,

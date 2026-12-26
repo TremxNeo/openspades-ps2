@@ -47,11 +47,16 @@ namespace ps2 {
 		/** What to follow the desktop version in. */
 		struct Style {
 			bool sunlight = true, fog = true, water = true;
+			/**
+			 * No light but that of lamps and flashes. All colours are those with full light on
+			 * them, and `Gfx::Darken` does the rest.
+			 */
+			bool night = false;
 			/** How many blocks one's flashlight reaches. */
 			uint8_t lightReach = 60;
 			bool operator==(const Style &s) const {
 				return sunlight == s.sunlight && fog == s.fog && water == s.water &&
-				       lightReach == s.lightReach;
+				       night == s.night && lightReach == s.lightReach;
 			}
 		};
 
@@ -78,6 +83,9 @@ namespace ps2 {
 		/** `height` is how far the eye is above the water. */
 		void SetWater(Style style, float fogDistance, float height);
 		bool HasWaves() const { return waterStyle.water; }
+		bool IsNight() const { return night; }
+		/** What the fog leaves of light at some distance. At night, the colour is without it. */
+		float GetSeenLight(float t) const { return night ? 1.f : GetFog(t).g; }
 
 		/**
 		 * The colour of a face in some light, up close. The alpha is how much brighter
@@ -123,6 +131,7 @@ namespace ps2 {
 
 	private:
 		Lights light;
+		bool night = false;
 		/** What `water` is for. */
 		Style waterStyle;
 		float waterDistance = 0.f, waterHeight = 0.f;

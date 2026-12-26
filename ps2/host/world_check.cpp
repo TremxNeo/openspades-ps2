@@ -681,7 +681,7 @@ namespace {
 					map->Set(x, y, z, true, 0xff808080, true);
 		SurfaceMap surface(*map, IntVector3(120, 150, 170));
 		Flashes flashes;
-		surface.SetFlashes(&flashes);
+		surface.SetLamps(&flashes, nullptr);
 		std::unique_ptr<Atmosphere> air(new Atmosphere());
 		air->Set(Atmosphere::Style(), IntVector3(120, 150, 170), Distance);
 		const Camera front = Camera::Look(MakeVector3(20.f, 30.f, 36.f), MakeVector3(1.f, 0.f, 0.f), .7f, 4.f / 3.f),

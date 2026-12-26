@@ -5,6 +5,7 @@
 // checked on a PC. Coordinates are pixels of the 640x448 picture.
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 
 #include "atmosphere.h"
@@ -194,8 +195,13 @@ namespace ps2 {
 	struct alignas(16) ModelBatch {
 		/** What to multiply colours with, the custom colour, and what to add to both. */
 		float light[3], unused, custom[3], unused2, fog[3];
-		/** Less than 0x80 mixes it with what is behind. */
+		/**
+		 * Less than 0x80 mixes it with what is behind. At night, this is `NightAlpha` and how much
+		 * light it gets from the flashlight, as the alpha of a block has it.
+		 */
 		float alpha;
+		/** The GS only looks at what is below that. */
+		static constexpr float NightAlpha = 256.f;
 		/**
 		 * Aligned to 16 bytes, and has to stay as it is until the next frame is complete,
 		 * except if `brief`.
@@ -267,13 +273,16 @@ namespace ps2 {
 		 */
 		virtual void Scene(const BlockScene &scene, const Solids &solids) = 0;
 
+		/** A round light. It reaches `radiusX` and `radiusY` far, but most is in the middle third. */
+		struct Spot {
+			float x, y, radiusX, radiusY, strength;
+			spades::Vector3 color;
+		};
 		/**
 		 * Makes a round part of the world brighter: by the alpha of its pixels, and
-		 * less towards the edge. Has to come right after `Scene`. The light reaches
-		 * `radiusX` and `radiusY` far, but most of it is in the middle third.
+		 * less towards the edge. Has to come right after `Scene`.
 		 */
-		virtual void Spotlight(float x, float y, float radiusX, float radiusY, float strength,
-		                       spades::Vector3 color = SpotlightColor()) = 0;
+		virtual void Spotlight(const Spot &spot) = 0;
 		/** Its usual colour, as in ClientPlayer::AddToSceneFirstPersonView. */
 		static spades::Vector3 SpotlightColor() { return spades::MakeVector3(1.f, .6f, .4f); }
 
@@ -285,6 +294,27 @@ namespace ps2 {
 		 */
 		virtual void Shine(const SolidVertex *vertices, int count) = 0;
 		virtual bool CanHideLight() const = 0;
+
+		/**
+		 * For the night, right after `Scene`, instead of `Spotlight` and `Shine`: everything
+		 * becomes black, but for what is in the light of `spot`, if there is one, and of the
+		 * triangles. In all the light of the day, that would look as it does now. The two are as
+		 * strong as for `Spotlight` and `Shine`. `bright` needs no light, and is added on top,
+		 * where nothing is in front of it. It has no bricks.
+		 */
+		virtual void Darken(const BlockScene &scene, const Spot *spot, const SolidVertex *vertices,
+		                    int count, const Solids &bright) = 0;
+		/**
+		 * How bright that makes something for each colour, in a light like `SolidVertex` has it.
+		 * The colours of the game are close to the square root of the light. By day, that makes
+		 * little difference on top of the sun's.
+		 */
+		static uint32_t LightAtNight(uint32_t light) {
+			uint32_t shown = 0x80000000U;
+			for (int i = 0; i < 24; i += 8)
+				shown |= static_cast<uint32_t>(sqrtf(static_cast<float>((light >> i & 255U) * 128U))) << i;
+			return shown;
+		}
 
 		/**
 		 * In front of everything so far, for the camera of `Scene`. The depth decides

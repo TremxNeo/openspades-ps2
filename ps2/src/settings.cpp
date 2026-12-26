@@ -44,7 +44,7 @@ namespace ps2 {
 		  {"damage_numbers", &Settings::damageNumbers},
 		  {"team_markers", &Settings::teamMarkers},
 		  {"echo", &Settings::echo},                {"clouds", &Settings::clouds},
-		  {"grass", &Settings::grass},
+		  {"grass", &Settings::grass},              {"offline_night", &Settings::offlineNight},
 		};
 		constexpr Text Texts[] = {
 		  {"name", &Settings::name, Settings::MaxName},

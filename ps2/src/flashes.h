@@ -39,7 +39,7 @@ namespace ps2 {
 		                  bool canHideLight);
 
 	private:
-		enum { MaxFlashes = 4, MaxFaces = 320 };
+		enum { MaxFlashes = 4, MaxFaces = 512 };
 		/** One side of a block, and how much of the light its corners get. */
 		struct Face {
 			int16_t x, y;

@@ -102,6 +102,8 @@ namespace spades {
 			int protocolVersion;
 			/** Extensions supported by both client and server (map of extension id → version) */
 			std::unordered_map<uint8_t, uint8_t> extensions;
+			/** The server has said if it is day or night. */
+			bool knowsSky = false;
 			/** Extensions implemented in this client (map of extension id → version) */
 			std::unordered_map<uint8_t, uint8_t> implementedExtensions{
 			  {ExtensionType128Player, 1},
@@ -232,6 +234,10 @@ namespace spades {
 			void SendBlockLine(IntVector3 v1, IntVector3 v2);
 			void SendReload();
 #ifdef OPENSPADES_PS2
+			/** Whether the server is about to say if it is day or night. */
+			bool IsAwaitingSky() const {
+				return HasExtension(ExtensionTypeDaytimeWeather) && !knowsSky;
+			}
 			/** Asks for it, if `ServerSwitchesFlashlights`. */
 			void SendFlashlight(bool on);
 			/** To be called only if `Teamplay::CanSendPing`. */

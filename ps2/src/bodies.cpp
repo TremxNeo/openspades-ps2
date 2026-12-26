@@ -234,7 +234,7 @@ namespace ps2 {
 		auto draw = [&](const Model &model, Vector3 position, float scale, IntVector3 color) {
 			if (!IsInView(cam, position, 4.f, distance))
 				return;
-			renderer.SetLight(surface.LightAt(position - MakeVector3(0.f, 0.f, 0.5f)));
+			renderer.LightLike(surface, position - MakeVector3(0.f, 0.f, 0.5f));
 			renderer.Add(model, Matrix4::Translate(position) * Matrix4::Scale(scale),
 			             ToColor(color));
 		};
@@ -275,7 +275,7 @@ namespace ps2 {
 		struct Shown {
 			const Model *model;
 			Matrix4 matrix;
-			Vector3 color, light;
+			Vector3 color, light, lamps;
 			bool visible;
 		};
 		struct Cast {
@@ -292,7 +292,7 @@ namespace ps2 {
 			casts.push_back({top, sqrtf(dx * dx + dy * dy), firstPart, shown.size()});
 		};
 		const auto isShadowInView = [&](Vector3 top) {
-			return IsInView(cam, top + MakeVector3(0, 2, 2), 4.5f,
+			return !atmosphere.IsNight() && IsInView(cam, top + MakeVector3(0, 2, 2), 4.5f,
 			                std::min(distance, +Shadow::MaxDistance));
 		};
 		for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
@@ -306,11 +306,11 @@ namespace ps2 {
 			const bool hasShadow = isShadowInView(eye);
 			if (!visible && !hasShadow)
 				continue;
-			const Vector3 light = surface.LightAt(eye);
+			const Vector3 light = surface.LightAt(eye), lamps = renderer.GetLamps(surface, eye);
 			const std::size_t firstPart = shown.size();
 			ForEachPart(world, *p, IsFar(cam, eye) ? models->far : models->near,
 			            [&](const Model &model, const Matrix4 &matrix, const Vector3 &color) {
-				            shown.push_back({&model, matrix, color, light, visible});
+				            shown.push_back({&model, matrix, color, light, lamps, visible});
 			            });
 			if (hasShadow)
 				addShadow(eye, firstPart);
@@ -324,12 +324,14 @@ namespace ps2 {
 				const Parts &parts = models->near;
 				for (const Matrix4 &leg : pose.legs)
 					shown.push_back({crouch ? &parts.legCrouch : &parts.leg, behind * leg * Voxels(), color,
-					                 light, true});
+					                 light, lamps, true});
 				shown.push_back({crouch ? &parts.torsoCrouch : &parts.torso,
-				                 behind * pose.torso * Voxels(), color, light, true});
+				                 behind * pose.torso * Voxels(), color, light, lamps, true});
 			}
 			if (!isHidden && i < states.size() && states[i].flash > 0.f) {
 				renderer.SetLight(MakeVector3(1.f, 1.f, 1.f));
+				if (atmosphere.IsNight())
+					renderer.SetLamps(MakeVector3(1.f, 1.f, 1.f));
 				renderer.AddDot(GetMuzzle(*p), 0.3f, RGBA(255, 210, 120));
 			}
 		}
@@ -338,11 +340,13 @@ namespace ps2 {
 			const bool visible = IsInView(cam, center, 2.f, distance), hasShadow = isShadowInView(top);
 			if (!visible && !hasShadow)
 				continue;
-			const Vector3 light = surface.LightAt(center - MakeVector3(0, 0, .5f));
+			const Vector3 light = surface.LightAt(center - MakeVector3(0, 0, .5f)),
+			              lamps = renderer.GetLamps(surface, center - MakeVector3(0, 0, .5f));
 			const Parts &parts = IsFar(cam, center) ? models->far : models->near;
 			const std::size_t firstPart = shown.size();
 			const auto add = [&](const Model &model, const Matrix4 &matrix) {
-				shown.push_back({&model, matrix * Matrix4::Scale(.1f), corpse->GetColor(), light, visible});
+				shown.push_back({&model, matrix * Matrix4::Scale(.1f), corpse->GetColor(), light, lamps,
+				                 visible});
 			};
 			const Corpse::Pose pose = corpse->GetPose();
 			add(parts.torso, pose.torso);
@@ -358,6 +362,7 @@ namespace ps2 {
 			if (!s.visible)
 				continue;
 			renderer.SetLight(s.light);
+			renderer.SetLamps(s.lamps);
 			renderer.Add(*s.model, s.matrix, s.color);
 		}
 		for (const Cast &cast : casts) {

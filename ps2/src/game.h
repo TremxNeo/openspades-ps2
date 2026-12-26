@@ -61,6 +61,8 @@ namespace ps2 {
 		/** Whether the last picture was one through the sights of a gun. */
 		bool IsZoomed() const { return zoomed; }
 		bool HasFlashlight() const { return flashlight; }
+		/** Whether only lamps and flashes light the map. */
+		virtual bool IsNight() const { return false; }
 		/** For pictures and videos: nothing but the world and what one has opened. */
 		bool IsHudHidden() const { return hudState.hidden; }
 		/** Those of other players, and the local player's, if the server switches it. */
@@ -177,6 +179,8 @@ namespace ps2 {
 		virtual void ReloadStarted() {}
 		/** How many blocks far one can see. */
 		virtual int GetDistance() const { return Settings::Distances[settings.distance]; }
+		/** There is something to wait for before the first picture of the world. */
+		virtual bool HasToWait() const { return false; }
 		/** The local player wants the flashlight on or off. */
 		virtual void FlashlightPressed() { SwitchFlashlight(!flashlight, true); }
 
@@ -283,6 +287,13 @@ namespace ps2 {
 		float flashlightTime = 0.f;
 		/** It follows the view a little late. */
 		spades::Vector3 flashlightFront;
+		/** Whether the player knows what to do now that it is dark. */
+		bool knowsNight = false;
+		SurfaceMap::Light GetSunlight() const {
+			return IsNight()            ? SurfaceMap::Light::Night
+			       : settings.sunlight ? SurfaceMap::Light::Sun
+			                           : SurfaceMap::Light::Plain;
+		}
 		/** Runs from 1 to 0 after a shot. */
 		float fireVibration = 0.f;
 		float muzzleFlash = 0.f;
@@ -295,7 +306,8 @@ namespace ps2 {
 		void SelectNextTool(int step);
 		/** D-pad down: a tap for the next colour, or hold it and use the right stick. */
 		void ChooseColor(float dt, const PadState &pad, uint32_t pressed);
-		void DrawFlashlight(Gfx &gfx, const Camera &cam);
+		/** Where one's own flashlight shines. Returns false if nobody would see it. */
+		bool GetSpot(const Camera &cam, Gfx::Spot &spot);
 		/** SELECT + SQUARE hides the display. SELECT alone counts when it is let go. */
 		void HandleSelect(const PadState &pad, uint32_t &pressed);
 		void HandleInput(float dt, const PadState &pad, uint32_t pressed);

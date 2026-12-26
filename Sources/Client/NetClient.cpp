@@ -1944,6 +1944,7 @@ namespace spades {
 			if (!HasExtension(ExtensionTypeDaytimeWeather) || reader.GetData().size() < 8 ||
 			    reader.ReadByte() != 0)
 				return;
+			knowsSky = true;
 			client->NightChanged(reader.ReadShort() == 0);
 		}
 

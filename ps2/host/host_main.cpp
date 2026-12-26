@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -147,8 +148,8 @@ namespace {
 
 int main(int argc, char **argv) {
 	if (argc < 4 || argc > 6) {
-		std::fprintf(stderr, "usage: host <map.vxl> <assets.bin> <out-dir> [address of a private "
-		                     "test server]\n");
+		std::fprintf(stderr, "usage: host <map.vxl> <assets.bin> <out-dir> [night, or the address of a "
+		                     "private test server]\n");
 		return 2;
 	}
 	const std::vector<unsigned char> vxl = ReadFile(argv[1]), pack = ReadFile(argv[2]);
@@ -167,6 +168,10 @@ int main(int argc, char **argv) {
 	}
 	if (argc == 6)
 		return CheckExtensions(argv[4], assets, s.gfx, s.out) ? 1 : 0;
+	if (argc == 5 && !std::strcmp(argv[4], "night")) {
+		CheckNight(vxl, s.gfx, assets, s.out);
+		return failures ? 1 : 0;
+	}
 	if (argc == 5) {
 		CheckAppOnline(vxl, assets, s.gfx, s.out);
 		CheckOnline(argv[4], assets, s.gfx, s.out);
@@ -178,6 +183,7 @@ int main(int argc, char **argv) {
 	CheckKeyNames();
 	CheckPieMenu();
 	CheckServerParts(s.gfx, assets, s.out);
+	CheckNight(vxl, s.gfx, assets, s.out);
 	CheckWorld(vxl, s.gfx, s.out);
 	CheckApp(vxl, assets, s.gfx, s.out);
 

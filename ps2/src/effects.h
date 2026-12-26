@@ -80,7 +80,10 @@ namespace ps2 {
 		void DrawFalling(ModelRenderer &renderer, const Camera &cam);
 		/** The fragments and bricks, which `Gfx::Scene` draws. */
 		void AddPieces(Solids &solids) const;
-		void DrawTrails(ModelRenderer &renderer);
+		/** At night, the GS may not know what is in front of them: then this has to look. */
+		void DrawTrails(ModelRenderer &renderer, bool look = false);
+		/** Only the fragments that glow, for `Gfx::Darken`. */
+		void AddSparks(Solids &solids) const;
 		void DrawSmoke(Gfx &gfx, const Camera &cam, const Atmosphere &atmosphere);
 
 	private:

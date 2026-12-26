@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include <Client/GameMap.h>
 
@@ -94,7 +95,7 @@ namespace ps2 {
 				  static_cast<uint8_t>(Reach(powered, flash.radius) * facing * 255.f);
 				most = std::max<int>(most, face.bright[i]);
 			}
-			if (most < 6)
+			if (most < 2)
 				return;
 			// not through walls, and the middle of the face is not in the block itself
 			Vector3 middle = MakeVector3((c.first[0] + c.last[0]) * .5f, (c.first[1] + c.last[1]) * .5f,
@@ -104,10 +105,15 @@ namespace ps2 {
 				flash.faces.push_back(face);
 		};
 		// the closest columns first, in case there are too many
-		for (int ring = 0; ring <= radius; ring++)
+		const auto isFar = [&](int dx, int dy) {
+			// from the closest corner
+			const int x = std::max(std::abs(dx) - 1, 0), y = std::max(std::abs(dy) - 1, 0);
+			return x * x + y * y > radius * radius;
+		};
+		for (int ring = 0; ring <= radius + 1; ring++)
 			for (int dy = -ring; dy <= ring; dy++)
 				for (int dx = -ring; dx <= ring; dx += (dy == -ring || dy == ring || !ring) ? 1 : ring * 2) {
-					if (dx * dx + dy * dy > radius * radius)
+					if (isFar(dx, dy))
 						continue;
 					const int x = cx + dx, y = cy + dy;
 					if (x < 0 || y < 0 || x >= 512 || y >= 512)
@@ -170,7 +176,7 @@ namespace ps2 {
 			const Vector3 way = eye - flash.origin;
 			const float left = flash.timeLeft / flash.time;
 			const float strength = flash.strength * left * left * (128.f / 255.f) *
-			                       atmosphere.GetFog(sqrtf(way.x * way.x + way.y * way.y)).g;
+			                       atmosphere.GetSeenLight(sqrtf(way.x * way.x + way.y * way.y));
 			for (const Face &f : flash.faces) {
 				if (!f.visible || faces >= MaxFaces)
 					continue;

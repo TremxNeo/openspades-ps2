@@ -14,6 +14,8 @@
 #include "gfx.h"
 
 namespace ps2 {
+	class SurfaceMap;
+
 	/**
 	 * A KV6 model as flat rectangles: neighbouring voxel faces with the same colour
 	 * and direction are drawn as one.
@@ -101,7 +103,8 @@ namespace ps2 {
 	/** Collects models, and triangles, for `Gfx`. */
 	class ModelRenderer {
 	public:
-		ModelRenderer(const Camera &cam, const Atmosphere &atmosphere);
+		/** @param canHideLight is what `Gfx` says. */
+		ModelRenderer(const Camera &cam, const Atmosphere &atmosphere, bool canHideLight = true);
 
 		/** For what is held right in front of the eye, instead of `WorldDepth`. */
 		static constexpr float HeldDepth = 0.05f;
@@ -113,6 +116,18 @@ namespace ps2 {
 			view.light[1] = l.y;
 			view.light[2] = l.z;
 		}
+
+		/**
+		 * For the night: what lamps and flashes make of the light on what is added next, at most
+		 * 1. `SetLight` is up to `Gfx::Darken` then, which only knows one's own flashlight.
+		 */
+		void SetLamps(spades::Vector3 light);
+		/** Leaves only what `SetLamps` was for, as bright as that makes it, for `Gfx::Darken`. */
+		void KeepLit();
+		/** `SurfaceMap::LampsAt`, or nothing if one cannot see this place and `Gfx` does not know. */
+		spades::Vector3 GetLamps(const SurfaceMap &surface, spades::Vector3 place) const;
+		/** Both of them, for something in this place. */
+		void LightLike(const SurfaceMap &surface, spades::Vector3 place);
 
 		/**
 		 * `matrix` places the model in the world. It may turn it and change its size, but not
@@ -156,6 +171,7 @@ namespace ps2 {
 			places.Clear();
 			numBrief = 0;
 			flatBatches = flatTriangles = 0;
+			lamps.clear();
 		}
 
 	private:
@@ -169,6 +185,7 @@ namespace ps2 {
 		float depthScale = WorldDepth;
 		const Camera cam;
 		const Atmosphere &atmosphere;
+		const bool canHideLight;
 		/** What the axes of the world are in camera space, and the eye: for VU0, as all of this. */
 		struct alignas(16) View {
 			float axes[3][4], eye[4];
@@ -191,6 +208,14 @@ namespace ps2 {
 		enum { MaxBrief = 512 };
 		static Model::Four brief[MaxBrief];
 		static int numBrief;
+		/** The light of `SetLamps`, and how much was there before that. */
+		struct Lamp {
+			spades::Vector3 light;
+			int batches, triangles;
+		};
+		static std::vector<Lamp> lamps;
+		/** What `KeepLit` does to the depth, so that it is not behind itself. */
+		static constexpr float Closer = 1.01f;
 		/** How many of them `Flatten` is done with. */
 		int flatBatches = 0, flatTriangles = 0;
 	};

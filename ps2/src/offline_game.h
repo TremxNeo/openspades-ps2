@@ -12,6 +12,8 @@ namespace ps2 {
 		OfflineGame(const unsigned char *vxl, std::size_t size, Settings &settings,
 		            const Assets &assets, Audio &audio);
 
+		bool IsNight() const override { return settings.offlineNight; }
+
 	protected:
 		void StepWorld(float dt) override;
 		void HandleMenu(Menu::Action) override;

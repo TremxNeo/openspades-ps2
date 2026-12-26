@@ -90,8 +90,8 @@ namespace ps2 {
 	void Game::PrepareWorld() {
 		const Handle<GameMap> &map = world->GetMap();
 		surface.reset(new SurfaceMap(*map, world->GetFogColor()));
-		surface->SetSunlight(settings.sunlight);
-		surface->SetFlashes(&flashes);
+		surface->SetLight(GetSunlight());
+		surface->SetLamps(&flashes, &flashlights);
 		worldView.reset(new WorldView(*map, *surface));
 		numMade = 0;
 		effects.reset(new Effects(*map, *surface));
@@ -480,6 +480,9 @@ namespace ps2 {
 
 		Player &player = GetPlayer();
 		viewWeapon->Update(dt, player);
+		if (!knowsNight && IsNight() && !flashlight)
+			ShowNotice(Tr("It is night. D-pad right: flashlight"), Hud::AlertType::Notice);
+		knowsNight = IsNight();
 		if (settings.lensFlare)
 			lensFlare.Update(dt, player.GetEye(), *surface,
 			                 settings.clouds && clouds.HidesSun(player.GetEye()));
@@ -850,7 +853,7 @@ namespace ps2 {
 			const Vector3 position = g->GetPosition();
 			if (position.z > 63.f || cam.ToView(position).z < 0.f)
 				continue;
-			renderer.SetLight(surface->LightAt(position));
+			renderer.LightLike(*surface, position);
 			renderer.Add(grenadeModel, Matrix4::Translate(position) *
 			                              g->GetOrientation().ToRotationMatrix() *
 			                              Matrix4::Scale(0.03f));
@@ -870,36 +873,41 @@ namespace ps2 {
 		gfx.ImageQuad(xy, BallRect.x, BallRect.y, BallRect.w, BallRect.h,
 		              RGBA(128, 96, 48, 0x80), true);
 	}
-	void Game::DrawFlashlight(Gfx &gfx, const Camera &cam) {
+	bool Game::GetSpot(const Camera &cam, Gfx::Spot &spot) {
 		const Vector3 v = cam.ToView(MakeVector3(cam.x, cam.y, cam.z) + flashlightFront);
 		if (v.z < 0.2f)
-			return;
-		float x, y;
-		cam.ViewToScreen(v, x, y);
+			return false;
+		cam.ViewToScreen(v, spot.x, spot.y);
 		// usually, it shines 45 degrees to each side
-		const Flashlights::Beam &beam = flashlights.GetBeam(GetPlayer().GetId()), usual;
+		const Flashlights::Beam &beam = flashlights.GetBeam(GetPlayer().GetId());
+		const Flashlights::Beam usual;
 		const float edge = std::min(tanf(beam.cone * (3.14159265f / 512.f)), 4.f);
-		Vector3 color = Gfx::SpotlightColor();
-		color.x *= static_cast<float>(beam.color[0]) / usual.color[0];
-		color.y *= static_cast<float>(beam.color[1]) / usual.color[1];
-		color.z *= static_cast<float>(beam.color[2]) / usual.color[2];
-		gfx.Spotlight(x, y, ViewW * 0.5f / cam.tanX * edge, ViewH * 0.5f / cam.tanY * edge,
-		              1.f - expf(flashlightTime * -5.f), color);
+		spot.radiusX = ViewW * 0.5f / cam.tanX * edge;
+		spot.radiusY = ViewH * 0.5f / cam.tanY * edge;
+		// By day, it is not as strong as on the desktop, where the sun makes up for that.
+		spot.strength = (IsNight() ? 1.5f : 1.f) * (1.f - expf(flashlightTime * -5.f));
+		spot.color = Gfx::SpotlightColor();
+		spot.color.x *= static_cast<float>(beam.color[0]) / usual.color[0];
+		spot.color.y *= static_cast<float>(beam.color[1]) / usual.color[1];
+		spot.color.z *= static_cast<float>(beam.color[2]) / usual.color[2];
+		return true;
 	}
+
 	void Game::PrepareAtmosphere(const Camera &cam) {
-		const IntVector3 fogColor = world->GetFogColor();
+		const IntVector3 fogColor = IsNight() ? IntVector3::Make(0, 0, 0) : world->GetFogColor();
 		// There is less in a view through the sights, and one looks at what is far away.
 		const int distance = std::max(GetDistance(), zoomed ? LeastZoomed : 0);
 		Atmosphere::Style wanted;
 		wanted.sunlight = settings.sunlight;
 		wanted.fog = settings.naturalFog;
 		wanted.water = settings.waves;
+		wanted.night = IsNight();
 		if (IsAlive())
 			wanted.lightReach = flashlights.GetBeam(GetPlayer().GetId()).reach;
 		// a server can change the colour all the time
 		const bool newFog = !(fogColor == shownFog) && fogWait <= 0.f;
 		if (!(wanted == style) || distance != shownDistance || newFog) {
-			surface->SetSunlight(wanted.sunlight);
+			surface->SetLight(GetSunlight());
 			atmosphere.Set(wanted, fogColor, distance);
 			worldView->SetAtmosphere(atmosphere);
 			style = wanted;
@@ -911,7 +919,7 @@ namespace ps2 {
 	}
 
 	void Game::Render(Gfx &gfx) {
-		if (!IsReady() || hidden) {
+		if (!IsReady() || hidden || HasToWait()) {
 			DrawWithoutWorld(gfx);
 			return;
 		}
@@ -929,35 +937,65 @@ namespace ps2 {
 		worldView->SetGrass(settings.grass, effects->GetPlenty(), world->GetTime());
 		worldView->Prepare(cam, shownDistance, style.water ? world->GetTime() : -1.f);
 
-		ModelRenderer renderer(cam, atmosphere);
-		if (settings.clouds)
+		const bool night = style.night;
+		Gfx::Spot spot;
+		const bool hasSpot = flashlight && local && !flashlights.IsDark(local->GetId()) &&
+		                     GetSpot(cam, spot);
+		if (local)
+			flashlights.SetOwn(flashlights.GetBeam(local->GetId()), MakeVector3(cam.x, cam.y, cam.z),
+			                   flashlightFront, hasSpot ? spot.strength : 0.f);
+
+		ModelRenderer renderer(cam, atmosphere, gfx.CanHideLight());
+		if (settings.clouds && !night)
 			clouds.Draw(renderer, cam, atmosphere.fogColor);
 		bodies.Draw(renderer, cam, *world, corpses, *surface, atmosphere, local ? local->GetId() : -1,
 		            shownDistance);
 		effects->DrawFalling(renderer, cam);
-		effects->DrawTrails(renderer);
 		AddGrenades(renderer, cam);
-		if (local)
-			AddBlockCursor(renderer);
+		// what shines on its own: at night, it comes on top of the rest
+		const auto addBright = [&] {
+			effects->DrawTrails(renderer, night && !gfx.CanHideLight());
+			if (local)
+				AddBlockCursor(renderer);
+		};
+		if (!night)
+			addBright();
 		Solids solids = renderer.Get();
 		effects->AddPieces(solids);
 		gfx.Scene(worldView->GetScene(), solids);
-		renderer.Clear();
-		if (flashlight && local && !flashlights.IsDark(local->GetId()))
-			DrawFlashlight(gfx, cam);
+		if (night)
+			renderer.KeepLit();
+		else
+			renderer.Clear();
+		if (hasSpot && !night)
+			gfx.Spotlight(spot);
 		static std::vector<SolidVertex> lit;
 		lit.clear();
 		flashes.AddTriangles(lit, *world->GetMap(), *surface, cam, atmosphere, gfx.CanHideLight());
 		flashlights.AddTriangles(lit, cam, *world, atmosphere, local ? local->GetId() : -1,
 		                         gfx.CanHideLight());
-		if (!lit.empty())
+		if (night) {
+			addBright();
+			Solids bright = renderer.Get();
+			effects->AddSparks(bright);
+			gfx.Darken(worldView->GetScene(), hasSpot ? &spot : nullptr, lit.data(),
+			           static_cast<int>(lit.size()), bright);
+			renderer.Clear();
+		} else if (!lit.empty()) {
 			gfx.Shine(lit.data(), static_cast<int>(lit.size()));
+		}
 		flashlights.DrawLamps(gfx, cam, *world, atmosphere);
 		effects->DrawSmoke(gfx, cam, atmosphere);
 		DrawInWorld(gfx, cam, atmosphere);
 
 		if (local) {
-			renderer.SetLight(heldLight + flashes.LightAt(viewWeapon->GetMuzzlePosition()) * .5f);
+			const Vector3 muzzle = viewWeapon->GetMuzzlePosition();
+			if (night)
+				// what is close to the lamp gets little of its beam
+				renderer.SetLight(surface->LampsAt(muzzle) +
+				                  MakeVector3(.5f, .42f, .35f) * (hasSpot ? spot.strength : 0.f));
+			else
+				renderer.SetLight(heldLight + flashes.LightAt(muzzle) * .5f);
 			renderer.SetDepth(ModelRenderer::HeldDepth);
 			viewWeapon->Draw(renderer, *local);
 			DrawMuzzleFlash(gfx, cam);
@@ -967,7 +1005,7 @@ namespace ps2 {
 
 		if (settings.glow)
 			gfx.Glow(0.25f);
-		if (settings.lensFlare)
+		if (settings.lensFlare && !night)
 			lensFlare.Draw(gfx, cam);
 		if (settings.motionBlur)
 			gfx.Trail(0.4f);

@@ -14,6 +14,7 @@ namespace ps2 {
 			Close,
 			Gun,
 			Respawn,
+			Daytime,
 			TeamAndGun,
 			Buttons,
 			LeaveOffline,
@@ -56,7 +57,7 @@ namespace ps2 {
 			Item items[20];
 		};
 
-		constexpr Page OfflinePage = {"GAME", {Close, Gun, Respawn, Buttons, Gap, LeaveOffline}};
+		constexpr Page OfflinePage = {"GAME", {Close, Gun, Respawn, Daytime, Buttons, Gap, LeaveOffline}};
 		constexpr Page OnlinePage = {"GAME", {Close, TeamAndGun, Buttons, Gap, LeaveServer}};
 		constexpr Page ControlsPage = {
 		  "CONTROLS", {LookSpeed, AimSpeed, Assist, LookUpDown, Crouch, Gap,
@@ -90,6 +91,7 @@ namespace ps2 {
 				case Close: return "Back to the game";
 				case Gun: return "Gun";
 				case Respawn: return "Respawn";
+				case Daytime: return "Time of day";
 				case TeamAndGun: return "Team and gun";
 				case Buttons: return "Controls";
 				case LeaveOffline: return "Main menu";
@@ -136,6 +138,7 @@ namespace ps2 {
 					const char *const gun = Tr(Settings::GunNames[s.nextGun]);
 					return s.nextGun == s.gun ? gun : Say("{0}, next life", gun);
 				}
+				case Daytime: return Tr(s.offlineNight ? "Night" : "Day");
 				case Tongue: return LanguageNames[s.language];
 				case Assist: return Tr(Settings::AssistNames[s.assist]);
 				case LookUpDown: return Tr(s.invertLook ? "Inverted" : "Normal");
@@ -268,6 +271,7 @@ namespace ps2 {
 			case Flare: flip(settings.lensFlare); break;
 			case Blur: flip(settings.motionBlur); break;
 			case Gun: choose(settings.nextGun, Settings::NumGuns); break;
+			case Daytime: flip(settings.offlineNight); break;
 			case JoinMessage: flip(settings.joinMessage); break;
 			case Network: flip(settings.cardNetwork); break;
 			case Team: flip(settings.teamMarkers); break;

@@ -736,6 +736,18 @@ W
 NW
   es NO
   pt NO
+Time of day
+  es Hora del día
+  pt Hora do dia
+Day
+  es Día
+  pt Dia
+Night
+  es Noche
+  pt Noite
+It is night. D-pad right: flashlight
+  es Es de noche. Cruceta derecha: linterna
+  pt É noite. Direcional direita: lanterna
 Up: chat log
   es Arriba: mensajes
   pt Cima: mensagens

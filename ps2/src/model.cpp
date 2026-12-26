@@ -10,6 +10,7 @@
 #include <Core/MemoryStream.h>
 
 #include "clip.h"
+#include "surface_map.h"
 #include "vu0.h"
 
 using spades::Handle;
@@ -29,6 +30,7 @@ namespace ps2 {
 	std::vector<ModelFace> ModelRenderer::scratch[2];
 	Model::Four ModelRenderer::brief[MaxBrief];
 	int ModelRenderer::numBrief = 0;
+	std::vector<ModelRenderer::Lamp> ModelRenderer::lamps;
 
 	namespace {
 		Handle<VoxelModel> LoadModel(Assets::Blob kv6) {
@@ -263,9 +265,9 @@ namespace ps2 {
 		return box;
 	}
 
-	ModelRenderer::ModelRenderer(const Camera &cam, const Atmosphere &atmosphere)
+	ModelRenderer::ModelRenderer(const Camera &cam, const Atmosphere &atmosphere, bool canHideLight)
 	    : scaleX(ViewW * 0.5f / cam.tanX), scaleY(ViewH * 0.5f / cam.tanY), cam(cam),
-	      atmosphere(atmosphere), view() {
+	      atmosphere(atmosphere), canHideLight(canHideLight), view() {
 		for (int i = 0; i < 3; i++) {
 			const Vector3 axis = cam.Turn(MakeVector3(i == 0, i == 1, i == 2));
 			view.axes[i][0] = axis.x;
@@ -305,6 +307,75 @@ namespace ps2 {
 			view.custom[i] = from[i] * 255.f;
 			view.perCustom[i] = 1.f / std::max(view.custom[i], 1.f);
 		}
+	}
+
+	void ModelRenderer::SetLamps(Vector3 light) {
+		// most of what there is has none
+		if (light.x + light.y + light.z < .02f) {
+			light = MakeVector3(0.f, 0.f, 0.f);
+			if (lamps.empty())
+				return;
+		}
+		if (!lamps.empty() && lamps.back().light.x == light.x && lamps.back().light.y == light.y &&
+		    lamps.back().light.z == light.z)
+			return;
+		lamps.push_back({light, batches.GetCount(), static_cast<int>(triangles.size())});
+	}
+
+	void ModelRenderer::KeepLit() {
+		int numBatches = 0, numTriangles = 0;
+		for (std::size_t i = 0; i < lamps.size(); i++) {
+			const Lamp &lamp = lamps[i];
+			const float light[3] = {lamp.light.x, lamp.light.y, lamp.light.z};
+			if (light[0] + light[1] + light[2] <= 0.f)
+				continue;
+			const bool last = i + 1 == lamps.size();
+			const int endBatch = last ? batches.GetCount() : lamps[i + 1].batches;
+			for (int j = lamp.batches; j < endBatch; j++) {
+				ModelBatch &batch = batches.Get()[numBatches++];
+				batch = batches.Get()[j];
+				for (int k = 0; k < 3; k++) {
+					batch.light[k] *= light[k];
+					batch.custom[k] *= light[k];
+					batch.fog[k] = 0.f;
+				}
+				// as much of it as the GS can add
+				batch.alpha = 127.f;
+			}
+			const int endTriangle = last ? static_cast<int>(triangles.size()) : lamps[i + 1].triangles;
+			for (int j = lamp.triangles; j < endTriangle; j++) {
+				SolidVertex &v = triangles[numTriangles++];
+				v = triangles[j];
+				uint32_t color = 0x80000000U;
+				for (int k = 0; k < 3; k++)
+					color |= static_cast<uint32_t>(static_cast<float>(v.color >> (k * 8) & 255U) * light[k])
+					         << (k * 8);
+				v.color = color;
+				v.depth = std::min(v.depth * Closer, 1.f);
+			}
+		}
+		// Those are the same places again, and the depth is not exact.
+		for (int i = 0; i < places.GetCount(); i++) {
+			ModelPlace &place = places.Get()[i];
+			if (place.origin.z > 4.f)
+				place.depth *= Closer;
+		}
+		batches.Clear();
+		batches.Add(numBatches);
+		triangles.resize(numTriangles);
+		lamps.clear();
+	}
+
+	Vector3 ModelRenderer::GetLamps(const SurfaceMap &surface, Vector3 place) const {
+		if (!surface.IsNight() ||
+		    (!canHideLight && !surface.IsVisible(MakeVector3(cam.x, cam.y, cam.z), place)))
+			return MakeVector3(0.f, 0.f, 0.f);
+		return surface.LampsAt(place);
+	}
+
+	void ModelRenderer::LightLike(const SurfaceMap &surface, Vector3 place) {
+		SetLight(surface.LightAt(place));
+		SetLamps(GetLamps(surface, place));
 	}
 
 	void ModelRenderer::Flatten(spades::IntVector3 color) {
@@ -572,6 +643,13 @@ namespace ps2 {
 				batch->brief = false;
 				batch++;
 			}
+		}
+		if (atmosphere.IsNight()) {
+			const Vector3 at = matrix.GetOrigin();
+			const float dx = at.x - cam.x, dy = at.y - cam.y;
+			const float glow = atmosphere.GetFog(sqrtf(dx * dx + dy * dy)).glow;
+			for (ModelBatch *b = first; b != batch; b++)
+				b->alpha = ModelBatch::NightAlpha + glow * 128.f;
 		}
 		if (simple) {
 			batches.Add(static_cast<int>(batch - first));

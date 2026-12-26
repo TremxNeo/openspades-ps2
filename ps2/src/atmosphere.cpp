@@ -38,6 +38,13 @@ namespace ps2 {
 			const float v = Clamp(1.f - distance / std::max(reach, 1));
 			return v * v;
 		}
+		/**
+		 * The same if there is no other light. The colours of the game are close to the square
+		 * root of the light. Adding it to the sun's makes little of that, but alone it counts.
+		 */
+		float FlashlightAtNight(float distance, int reach) {
+			return Clamp(1.f - distance / std::max(reach, 1));
+		}
 		/** `Gfx::Shine` takes what has no glow at all for the sky. */
 		constexpr float LeastGlow = 0.02f;
 	} // namespace
@@ -63,9 +70,16 @@ namespace ps2 {
 		fogColor = color;
 		stepsPerBlock = Steps / fogDistance;
 
+		night = style.night;
+
 		const Lighting lighting(fogColor);
 		Vector3 lights[NumLevels];
-		if (style.sunlight) {
+		if (style.night) {
+			// One could not see any edges if all sides were the same.
+			const float plain[NumLevels] = {1.f, 1.f, .92f, .8f, .7f, .8f, .75f};
+			for (int i = 0; i < NumLevels; i++)
+				lights[i] = MakeVector3(plain[i], plain[i], plain[i]);
+		} else if (style.sunlight) {
 			lights[Top] = lights[ShadedTop] = MakeVector3(1.f, 1.f, 1.f);
 			// a little less than in the desktop version, or edges would disappear
 			lights[SunnySide] = lighting.Get(Lighting::SunOnSide, Lighting::SkyOnSide) * 0.93f;
@@ -84,7 +98,7 @@ namespace ps2 {
 		const float shown[NumLevels] = {0.7f, 1.5f, 0.6f, 1.3f, 1.5f, 1.3f, 0.6f};
 		for (int i = 0; i < NumLevels; i++) {
 			const float parts[4] = {lights[i].x * 256.f, lights[i].y * 256.f, lights[i].z * 256.f,
-			                        shown[i] * 128.f};
+			                        style.night ? 128.f : shown[i] * 128.f};
 			for (int j = 0; j < 4; j++)
 				light.part[i][j] = static_cast<uint16_t>(parts[j] + 0.5f);
 		}
@@ -94,6 +108,12 @@ namespace ps2 {
 			const float slant = 4.f / sqrtf(16.f + distance * distance);
 			const Vector3 seen =
 			  MakeVector3(1.f, 1.f, 1.f) - FogDensity((step + 0.5f) / Steps, style.fog);
+			if (night) {
+				const float glow = FlashlightAtNight(distance, style.lightReach);
+				sides[step] = {seen.x, seen.y, seen.z, glow};
+				ground[step] = {seen.x, seen.y, seen.z, glow * sqrtf(slant)};
+				continue;
+			}
 			const float glow = Flashlight(distance, style.lightReach) * seen.y;
 			sides[step] = {seen.x, seen.y, seen.z, std::max(glow, LeastGlow)};
 			ground[step] = {seen.x, seen.y, seen.z, std::max(glow * slant, LeastGlow)};
@@ -119,6 +139,11 @@ namespace ps2 {
 				  1.f - height / sqrtf(height * height + distance * distance);
 				const float squared = slant * slant;
 				seen *= 1.f - (0.02f + 0.98f * squared * squared * slant) * 0.9f;
+			}
+			if (style.night) {
+				water[step] = {seen.x, seen.y, seen.z,
+				               FlashlightAtNight(t * fogDistance, style.lightReach) * .65f};
+				continue;
 			}
 			const float glow = Flashlight(t * fogDistance, style.lightReach) * 0.4f * seen.y;
 			water[step] = {seen.x, seen.y, seen.z, std::max(glow, LeastGlow)};
