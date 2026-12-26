@@ -415,30 +415,6 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 
 	Check(a.game->IsNight() && b.game->IsNight(), "the server has said that it is night");
 
-	// the menu that is there without one from the server: up is a mark on what one looks at
-	const Vector3 ground = b.P().GetPosition() + b.P().GetFront2D() * 4.f + MakeVector3(0.f, 0.f, 3.f);
-	wait(1.f, [&] {
-		b.Face(ground);
-		return false;
-	});
-	b.pad = PadState();
-	b.game->Render(gfx); // it goes by what is on the screen
-	b.pad.buttons = ButtonR3;
-	wait(0.2f, [] { return false; });
-	b.pad.ry = -1.f;
-	wait(0.2f, [] { return false; });
-	gfx.Clear();
-	b.game->Render(gfx);
-	gfx.Save(out + "/online_own_pie.ppm");
-	b.pad.ry = 0.f;
-	wait(0.02f, [] { return false; });
-	b.pad = PadState();
-	const auto &marked = static_cast<OnlineGame &>(*b.game).GetTeamplay().GetPings();
-	Check(wait(1.f, [&] { return !marked.empty(); }) && marked[0].playerId == b.P().GetId() &&
-	        marked[0].reason == "Enemy Here!" &&
-	        (marked[0].position - b.P().GetEye()).GetLength() < 30.f,
-	      "the quick menu puts a mark on a place, which everybody sees");
-
 	b.P().SetPosition(a.P().GetPosition() + MakeVector3(0.f, 6.f, 0.f));
 	const auto save = [&](const char *name) {
 		gfx.Clear();
@@ -488,6 +464,30 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 	std::printf("     %s\n", a.game->GetEndReason().c_str());
 	Check(a.game->GetEndReason().find("Too many kittens") != std::string::npos,
 	      "the server can say why it throws somebody out");
+	// the menu that is there without one from the server: up is a mark on what one looks at
+	const Vector3 ground = b.P().GetPosition() + b.P().GetFront2D() * 4.f + MakeVector3(0.f, 0.f, 3.f);
+	wait(1.f, [&] {
+		b.Face(ground);
+		return false;
+	});
+	b.pad = PadState();
+	b.game->Render(gfx); // it goes by what is on the screen
+	b.pad.buttons = ButtonR3;
+	wait(0.2f, [] { return false; });
+	b.pad.ry = -1.f;
+	wait(0.2f, [] { return false; });
+	gfx.Clear();
+	b.game->Render(gfx);
+	gfx.Save(out + "/online_own_pie.ppm");
+	b.pad.ry = 0.f;
+	wait(0.02f, [] { return false; });
+	b.pad = PadState();
+	const int own = b.P().GetId();
+	const auto &marked = static_cast<OnlineGame &>(*b.game).GetTeamplay().GetPings();
+	Check(wait(1.f, [&] { return !marked.empty() && marked.back().reason == "Enemy Here!"; }) &&
+	        marked.back().playerId == own &&
+	        (marked.back().position - b.P().GetEye()).GetLength() < 30.f,
+	      "the quick menu puts a mark on a place, which everybody sees");
 	b.game.reset();
 	return failures;
 }
