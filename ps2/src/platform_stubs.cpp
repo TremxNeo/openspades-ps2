@@ -19,6 +19,9 @@
 #include <enet/enet.h>
 
 #include "platform.h"
+#ifdef OPENSPADES_WEBRTC
+#include "../webrtc/room.h"
+#endif
 
 /** Servers show this to players who ask what somebody plays with. */
 std::string VersionInfo::GetVersionInfo() { return "PlayStation 2 port"; }
@@ -110,6 +113,10 @@ namespace spades {
 	// --- server addresses, without <regex>, which is a quarter of a megabyte ----------
 	ServerAddress::ServerAddress(std::string address, ProtocolVersion version)
 	    : mAddress(address), mVersion(version) {
+#ifdef OPENSPADES_WEBRTC
+		if (ps2::IsRoom(address))
+			return;
+#endif
 		// "host:port:0.76" also says which version it is for
 		const std::size_t colon = address.rfind(':');
 		if (colon == std::string::npos)
@@ -134,6 +141,10 @@ namespace spades {
 	}
 
 	ENetAddress ServerAddress::GetENetAddress() const {
+#ifdef OPENSPADES_WEBRTC
+		if (ps2::IsRoom(mAddress))
+			return ps2::ChooseRoom(mAddress);
+#endif
 		std::string address = StripProtocol(mAddress);
 		ENetAddress out;
 		out.port = 32887;

@@ -1,6 +1,9 @@
 # Assets
 *_Assets_*
 
+# what ps2/webrtc/get.sh gets
+ps2/webrtc/deps
+
 # paks
 *.pak
 DevPaks*.zip

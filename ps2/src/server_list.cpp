@@ -8,6 +8,9 @@
 #include <json/json.h>
 
 #include "language.h"
+#ifdef OPENSPADES_WEBRTC
+#include "../webrtc/room.h"
+#endif
 
 namespace ps2 {
 	using namespace colors;
@@ -212,6 +215,15 @@ namespace ps2 {
 		chosen.name = chosen.address = address;
 		chosen.version = version;
 		state = State::WaitingToFind;
+#ifdef OPENSPADES_WEBRTC
+		const std::string room = ReadRoomCode(address);
+		if (!room.empty()) {
+			chosen.address = room;
+			// without the password
+			chosen.name = address.substr(0, address.find(' '));
+			state = State::WaitingToJoin;
+		}
+#endif
 	}
 
 	void ServerList::KeepInView() {

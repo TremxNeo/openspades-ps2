@@ -4,6 +4,9 @@
 #   make host     builds build/host, the same game on a PC for testing
 #   make clean
 #
+# WEBRTC=1 with either of the first two also joins a friend's game by its code. It needs
+# webrtc/get.sh first, and a `make clean` when it changes.
+#
 # Both need PS2SDK (for its sound encoder), Python 3 with numpy and Pillow, and
 # ffmpeg. Run `./downloadpak.sh` in Resources/ first: the models, sounds and fonts
 # come from the package that it downloads.
@@ -30,7 +33,11 @@ PORT := aim_assist app assets atmosphere audio block_mesh bodies bricks camera c
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
 CXXSTD := -std=gnu++17 -fsingle-precision-constant
-INCS   := -Isrc/stubs -I$(SRC) -Isrc -I$(BUILD)/gen -I$(SRC)/ENet/include -I$(SRC)/json/include
+ifdef WEBRTC
+include webrtc/webrtc.mk
+DEFS += -DOPENSPADES_WEBRTC
+endif
+INCS   := -I. -Isrc/stubs -I$(SRC) -Isrc -I$(BUILD)/gen -I$(SRC)/ENet/include -I$(SRC)/json/include
 GEN    := $(BUILD)/gen/assets.bin
 
 ifeq ($(filter host,$(MAKECMDGOALS)),)
@@ -46,6 +53,8 @@ EE_OBJS := $(patsubst %,$(BUILD)/core/%.o,$(CORE)) \
            $(patsubst %,$(BUILD)/%_irx.o,ps2dev9 netman smap adapter_probe) \
            $(BUILD)/enet/enet_socket.o \
            $(patsubst %,$(BUILD)/enet/%.o,$(ENET))
+EE_OBJS     += $(patsubst %,$(BUILD)/webrtc/%,$(WEBRTC_OBJS)) \
+               $(if $(WEBRTC),$(BUILD)/webrtc/own/system_ps2.o)
 EE_INCS     := $(INCS) -I$(GSKIT)/include -I$(PS2SDK)/ports/include
 EE_CXXFLAGS := $(DEFS) $(CXXSTD) -include src/fast_math.h -MMD -MP -fexceptions -frtti -ffunction-sections -fdata-sections
 # The compiler looks at the whole program at once (-flto). Among 28 players that saves
@@ -117,6 +126,8 @@ $(BUILD)/enet/enet_socket.o: src/enet_socket.c
 	@mkdir -p $(dir $@)
 	$(EE_CC) $(EE_CFLAGS) $(DEFS) -MMD -MP $(EE_INCS) -c $< -o $@
 
+$(eval $(call WEBRTC_RULES,$(BUILD)/webrtc,$(EE_CC),$(EE_CXX),$$(EE_CFLAGS) -ffunction-sections -fdata-sections -Iwebrtc/ps2 -I$(PS2SDK)/ee/include -I$(PS2SDK)/common/include))
+
 # everything is built into the ELF, so nothing else has to be read from USB
 $(BUILD)/map_data.c: $(MAP)
 	@mkdir -p $(dir $@)
@@ -173,13 +184,15 @@ HOST_CXX ?= g++
 HOST_CC ?= gcc
 HOST_OBJS := $(patsubst %,$(BUILD)/host-obj/core/%.o,$(CORE)) \
              $(patsubst %,$(BUILD)/host-obj/port/%.o,$(PORT)) \
-             $(patsubst %,$(BUILD)/host-obj/enet/%.o,$(ENET) unix)
+             $(patsubst %,$(BUILD)/host-obj/enet/%.o,$(ENET) unix) \
+             $(patsubst %,$(BUILD)/host-obj/webrtc/%,$(WEBRTC_OBJS)) \
+             $(if $(WEBRTC),$(BUILD)/host-obj/webrtc/own/system_host.o)
 HOST_ENET := -DHAS_SOCKLEN_T -DHAS_FCNTL -DHAS_POLL -DHAS_INET_PTON -DHAS_INET_NTOP -DHAS_MSGHDR_FLAGS
 HOST_FLAGS := $(DEFS) $(CXXSTD) -MMD -MP -O2 -g $(INCS)
 
 host: $(BUILD)/host
 
-$(BUILD)/host: $(HOST_OBJS) $(wildcard host/*.cpp)
+$(BUILD)/host: $(HOST_OBJS) $(filter-out $(if $(WEBRTC),,host/webrtc_check.cpp),$(wildcard host/*.cpp))
 	$(HOST_CXX) $(HOST_FLAGS) $^ -lz -o $@
 
 $(BUILD)/host-obj/core/%.o: $(SRC)/%.cpp
@@ -193,6 +206,8 @@ $(BUILD)/host-obj/enet/%.o: $(SRC)/ENet/%.c
 $(BUILD)/host-obj/port/%.o: src/%.cpp $(GEN)
 	@mkdir -p $(dir $@)
 	$(HOST_CXX) $(HOST_FLAGS) -c $< -o $@
+
+$(eval $(call WEBRTC_RULES,$(BUILD)/host-obj/webrtc,$(HOST_CC),$(HOST_CXX),-O2 -g))
 
 clean:
 	rm -rf $(BUILD)

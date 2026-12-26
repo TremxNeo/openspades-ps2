@@ -59,6 +59,9 @@ time. Offline play never needs it.
 - **Square** there is for typing an address, such as `aos://1234567890:32887`,
   `10.0.0.2` or a name with a port. It works without a list. L1 chooses the
   version.
+- **A friend's game**: in a build with `WEBRTC=1`, Square takes a code, too, such as
+  `HK4M-7TRW`, with the password after a blank if there is one. See "Play with a friend"
+  below.
 - Choose a team and a gun, then press Cross. Start has the same screen under
   "Team and gun", and "Leave the server".
 - **Select** shows the scores and the chat. Square writes to everybody there and
@@ -96,6 +99,32 @@ Of the protocol extensions that newer servers offer, this version has:
 
 The active desktop version, [ZeroSpades](https://github.com/siecvi/zerospades), is the
 reference for which extensions there are and how they look.
+
+### Play with a friend
+
+A game that somebody hosts at home cannot normally be reached from outside. Somebody has to
+open a port in the router, and many internet providers do not even allow that. A build with
+`WEBRTC=1` (see "Build") can join such a game by its code instead, without an address and
+without any port being opened. Hosts are games and servers that use
+[ngnet](https://github.com/ngspades/ngnet), and speak the protocol of 0.75 or 0.76 inside.
+
+- The code finds the host through [Atyha](https://github.com/ngspades/atyha): both leave
+  each other sealed messages on four public Nostr relays, `nos.lol`, `relay.primal.net`,
+  `relay.nostr.net` and `relay.snort.social`. One that answers is enough. They are not told
+  the code and cannot read the messages, but they see your address, as everything does that
+  one connects to.
+- Then the two connect directly, with WebRTC: ICE finds a way through both routers, with the
+  help of public STUN servers, and DTLS encrypts everything.
+- If both routers are of the strictest kind ("symmetric"), there is no direct way. The host
+  would need a TURN server then.
+- The console can join, but not host. Its ping is not shown in such a game.
+- The host learns your address, as with every server.
+
+A password decides who gets in, so use one if it matters. "Save settings" keeps the last
+code with its password, like any address that you have typed, as plain text on the memory
+card. The keys are made from numbers that the console collects from when buttons are pressed
+and packets arrive. That is the best that it has, but a newer machine has a much better
+source. Do not send secrets in the chat.
 
 ## Controls
 
@@ -358,6 +387,21 @@ Written for the PS2, in `ps2/src/`:
 - `controls.cpp`, `menu.cpp`, `keyboard.cpp`, `map_screen.cpp`, `settings.cpp`: the
   controller, settings, the keyboard on the screen, and the map.
 
+Written for the PS2, too, in `ps2/webrtc/`, and only in a build with `WEBRTC=1`:
+
+- `rtc.cpp`: ngnet and Atyha are written for
+  [libdatachannel](https://github.com/paullouisageneau/libdatachannel), which with its own
+  libraries is too much for this console. This is the part of its C interface that they
+  use, so both are compiled as they are. One thread does everything.
+- `sctp.cpp`: the messages of WebRTC's data channels (RFC 9260, 8831 and 8832), reliable or not.
+- `secure.cpp`: DTLS for the game and TLS for the relays, with Mbed TLS.
+- `web_socket.cpp`: the connection to a relay (RFC 6455).
+- `ice.c`: lets libjuice, which finds the way to the other side, use that one thread.
+- `room.cpp`: reads the codes. `net_client.h` puts such a game in the place of ENet's
+  functions for `NetClient`, which does not see a difference.
+- `system_ps2.cpp`: time from a time server, random numbers, names, sockets and threads.
+  `ps2/` has the few headers that PS2SDK lacks.
+
 Not ported yet: loading maps from USB.
 
 The bundled map is the grey title screen backdrop; it is tinted by height when
@@ -372,6 +416,10 @@ You need [ps2dev](https://github.com/ps2dev/ps2dev) (`PS2DEV`, `PS2SDK` and
     make -C ps2                          # ps2/build/openspades.elf
     make -C ps2 host                     # the same game on a PC, for the checks
 
+    ps2/webrtc/get.sh                    # only for joining a friend's game by its code:
+    make -C ps2 clean                    # the libraries for it, always the same versions
+    make -C ps2 WEBRTC=1                 # the same for `host`
+
     cd ps2
     mkdir -p build/shots
     build/host ../Resources/Maps/Title.vxl build/gen/assets.bin build/shots
@@ -385,6 +433,9 @@ with `speedhack_detect = false` and `rubberband_distance = 1000`, and use
 address are for servers with a script: `extensions` for `host/exttest.py`, which offers
 every extension and sends some of them wrong, and `markers` for piqueserver's own
 `markers.py`. Start the server again before each run.
+
+In a build with `WEBRTC=1`, `room "<code> <password>"` as the last two arguments joins your
+own private game by its code, first with a wrong password.
 
 PS2SDK's linker script does not mention the tables that C++ needs to handle an
 exception, and `--gc-sections` throws them away. Every error would then end the program

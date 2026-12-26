@@ -54,6 +54,9 @@ Your name, for the next server that you join
 Address of a server
   es Dirección de un servidor
   pt Endereço de um servidor
+Address of a server, or a friend's code (and password)
+  es Dirección de un servidor, o código de un amigo (y contraseña)
+  pt Endereço de um servidor, ou código de um amigo (e senha)
 The network is just starting. Try again in a moment.
   es La red está arrancando. Inténtalo de nuevo en un momento.
   pt A rede está iniciando. Tente de novo daqui a pouco.
@@ -664,6 +667,24 @@ Incompatible client protocol version.
 Server full
   es Servidor lleno
   pt Servidor lotado
+Nobody is playing under that code
+  es Nadie está jugando con ese código
+  pt Ninguém está jogando com esse código
+Wrong password
+  es Contraseña incorrecta
+  pt Senha incorreta
+The server did not answer
+  es El servidor no respondió
+  pt O servidor não respondeu
+The server refused the connection
+  es El servidor rechazó la conexión
+  pt O servidor recusou a conexão
+No relay could be reached: check the connection
+  es No hay conexión con los servidores que buscan al amigo
+  pt Sem conexão com os servidores que procuram o amigo
+This device cannot open a WebRTC connection
+  es No hay memoria para esta conexión
+  pt Não há memória para esta conexão
 Server shutdown
   es El servidor se ha apagado
   pt O servidor foi desligado
