@@ -866,11 +866,11 @@ namespace spades {
 							SPAssert(front.GetLength() < 40.f);
 							if (GetWorld()) {
 								auto p = GetWorld()->GetPlayer(idx);
-								if (p) {
-									if (p != GetWorld()->GetLocalPlayer()) {
-										p->SetPosition(pos);
-										p->SetOrientation(front);
-									}
+								// as in ZeroSpades: the server also sends where the dead are
+								if (p && p != GetWorld()->GetLocalPlayer() && p->IsAlive() &&
+								    !p->IsSpectator()) {
+									p->CorrectPosition(pos);
+									p->SetOrientation(front);
 								}
 							}
 						}

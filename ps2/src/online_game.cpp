@@ -459,6 +459,8 @@ namespace ps2 {
 		const bool wide = settings.IsWide();
 		if (scoresOpen) {
 			DrawScores(gfx, *world, messages, net->GetPing(), wide);
+		} else if (IsHudHidden()) {
+			pieMenu.Draw(gfx, wide);
 		} else if (!mapScreen.IsOpen()) {
 			if (settings.damageNumbers && IsPlaying())
 				damageNumbers.Draw(gfx, shownFrom, wide);

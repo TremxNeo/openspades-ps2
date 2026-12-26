@@ -54,6 +54,7 @@ namespace spades {
 			stock = GetMaxStock();
 			time = 0.f;
 			nextShotTime = 0.f;
+			ejectTime = -1.f;
 		}
 
 		void Weapon::SetShooting(bool b) { shooting = b; }
@@ -97,6 +98,8 @@ namespace spades {
 						world.GetListener()->PlayerFiredWeapon(owner);
 					}
 					nextShotTime += GetDelay();
+					if (IsReloadSlow())
+						ejectTime = time + .6f; // from ZeroSpades
 				} else if (time >= nextShotTime) {
 					dryFire = true;
 				}
@@ -138,6 +141,11 @@ namespace spades {
 							world.GetListener()->PlayerReloadedWeapon(owner);
 					}
 				}
+			}
+			if (ejectTime >= 0.f && time >= ejectTime) {
+				ejectTime = -1.f;
+				if (world.GetListener())
+					world.GetListener()->PlayerEjectedShell(owner);
 			}
 			time += dt;
 

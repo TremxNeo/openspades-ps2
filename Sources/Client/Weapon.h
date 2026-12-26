@@ -38,6 +38,8 @@ namespace spades {
 			bool shootingPreviously;
 			bool reloading;
 			float nextShotTime;
+			/** When the empty shell of the last shot comes out, or a negative number. */
+			float ejectTime = -1.f;
 			float reloadStartTime;
 			float reloadEndTime;
 

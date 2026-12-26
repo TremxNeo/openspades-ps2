@@ -37,7 +37,7 @@ namespace ps2 {
 		Model arm, upperArm, spade, block, grenade;
 		Model rifleBody, rifleMagazine, rifleSight1, rifleSight2;
 		Model smgBody, smgMagazine, smgSight1, smgSight2, smgSight3;
-		Model shotgunBody, shotgunPump, shotgunSight1, shotgunSight2;
+		Model shotgunBody, shotgunPump, shotgunSight1, shotgunSight2, shotgunShell;
 
 		explicit Models(const Assets &a)
 		    : arm(a.GetModel(ModelId::Arm)),
@@ -57,7 +57,8 @@ namespace ps2 {
 		      shotgunBody(a.GetModel(ModelId::ShotgunBody)),
 		      shotgunPump(a.GetModel(ModelId::ShotgunPump)),
 		      shotgunSight1(a.GetModel(ModelId::ShotgunSight1)),
-		      shotgunSight2(a.GetModel(ModelId::ShotgunSight2)) {}
+		      shotgunSight2(a.GetModel(ModelId::ShotgunSight2)),
+		      shotgunShell(a.GetModel(ModelId::ShotgunShell)) {}
 	};
 
 	namespace {
@@ -731,6 +732,7 @@ namespace ps2 {
 		const Matrix4 mat = held * Matrix4::Scale(0.033f);
 		const Matrix4 weapMatrix = pose.eyeMatrix * mat;
 		muzzle = Apply(pose.eyeMatrix * held, 0.f, 0.35f, -0.1f);
+		eject = Apply(pose.eyeMatrix * held, -0.025f, -0.1f, -0.1f);
 		pose.renderer->Add(models->shotgunBody, weapMatrix);
 
 		// draw sights
@@ -750,7 +752,16 @@ namespace ps2 {
 
 		const Vector3 onPump = pump + MakeVector3(1.f, 4.f, 1.f), load = MakeVector3(1.f, -2.f, 1.f);
 		const float away = wait > 0.f ? 0.f : Way(reload, 0.f, 0.4f) - Way(reload, 0.72f, 1.f);
-		pose.leftHand = Apply(mat, Mix(onPump, load, away));
+		const Vector3 hand = Mix(onPump, load, away);
+		pose.leftHand = Apply(mat, hand);
+		if (wait <= 0.f && reload > 0.1f && reload < 0.62f) {
+			// The hand brings a shell and puts it into the gun. ZeroSpades does not show one.
+			const float inside = Way(reload, 0.4f, 0.62f);
+			const Vector3 shell =
+			  hand + MakeVector3(1.8f - 2.5f * inside, 2.5f + 3.f * inside, -1.8f);
+			pose.renderer->Add(models->shotgunShell,
+			                   weapMatrix * Translate(shell) * Matrix4::Scale(0.45f));
+		}
 		pose.rightHand =
 		  Apply(mat, MakeVector3(0.f, -8.f, 2.f) - MakeVector3(0.f, 3.f, 0.5f) * sprint.position);
 	}

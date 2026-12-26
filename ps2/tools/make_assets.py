@@ -41,6 +41,7 @@ MODELS = [
     ("ShotgunPump", "Models/Weapons/Shotgun/Pump.kv6"),
     ("ShotgunSight1", "Models/Weapons/Shotgun/Sight1.kv6"),
     ("ShotgunSight2", "Models/Weapons/Shotgun/Sight2.kv6"),
+    ("ShotgunShell", "Models/Weapons/Shotgun/Casing.kv6"),
     # other players
     ("Head", "Models/Player/Head.kv6"),
     ("Torso", "Models/Player/Torso.kv6"),

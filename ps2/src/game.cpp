@@ -351,8 +351,22 @@ namespace ps2 {
 		freePosition.z = std::max(-20.f, std::min(freePosition.z, 62.f));
 	}
 
+	void Game::HandleSelect(const PadState &pad, uint32_t &pressed) {
+		if (pressed & ButtonSelect)
+			selectHeld = true;
+		if ((pad.buttons & ButtonSelect) && (pressed & ButtonSquare)) {
+			pressed &= ~ButtonSquare;
+			selectHeld = false;
+			hudState.hidden = !hudState.hidden;
+			hudState.hiddenTime = 0.f;
+		} else if (selectHeld && !(pad.buttons & ButtonSelect)) {
+			selectHeld = false;
+			SelectPressed();
+		}
+	}
+
 	void Game::Update(float dt, const PadState &pad) {
-		const uint32_t pressed = pad.buttons & ~previousButtons;
+		uint32_t pressed = pad.buttons & ~previousButtons;
 		previousButtons = pad.buttons;
 		const MenuInput::Buttons buttons = menuInput.Update(dt, pad);
 		hudState.padConnected = pad.connected;
@@ -370,12 +384,12 @@ namespace ps2 {
 			mapScreen.SetOpen(false);
 			menu.SetOpen(false);
 		} else {
-			if (pressed & ButtonSelect) {
-				if (hudState.showHelp)
-					hudState.showHelp = false;
-				else if (!busy)
-					SelectPressed();
-			}
+			if ((pressed & ButtonSelect) && hudState.showHelp)
+				hudState.showHelp = false;
+			else if (!busy)
+				HandleSelect(pad, pressed);
+			else
+				selectHeld = false;
 			const Menu::Action action = menu.Update(dt, buttons, settings);
 			if (action != Menu::Action::None)
 				HandleMenu(action);
@@ -433,6 +447,7 @@ namespace ps2 {
 		clouds.Update(dt);
 		surface->Update();
 		hud->Update(dt, settings.smallMap);
+		hudState.hiddenTime += dt;
 		fogWait = std::max(fogWait - dt, 0.f);
 		fireVibration = std::max(fireVibration - dt * 10.f, 0.f);
 		muzzleFlash = std::max(muzzleFlash - dt, 0.f);
@@ -543,6 +558,17 @@ namespace ps2 {
 		           p.GetOrigin());
 	}
 
+	void Game::EjectCasing(Player &p) {
+		const bool local = IsLocal(p);
+		effects->EjectCasing(local ? viewWeapon->GetEjectPosition() : bodies.GetEjectPosition(p), p,
+		                     local);
+	}
+
+	void Game::PlayerEjectedShell(Player &p) {
+		if (p.IsAlive() && p.IsToolWeapon())
+			EjectCasing(p);
+	}
+
 	void Game::PlayerFiredWeapon(Player &p) {
 		const bool local = IsLocal(p);
 		const Vector3 muzzle = local ? viewWeapon->GetMuzzlePosition() : bodies.GetMuzzle(p);
@@ -550,10 +576,9 @@ namespace ps2 {
 		if ((muzzle - p.GetEye()).GetLength() < 3.f && effects->IsNear(muzzle) &&
 		    (local || SampleRandomFloat() <= effects->GetPlenty()))
 			flashes.Add(muzzle, 5.f, .8f, .08f);
-		// a shotgun keeps the shell until it is loaded again
+		// the pump of a shotgun does this later
 		if (p.GetWeaponType() != SHOTGUN_WEAPON)
-			effects->EjectCasing(local ? viewWeapon->GetEjectPosition() : bodies.GetEjectPosition(p), p,
-			                     local);
+			EjectCasing(p);
 		if (local) {
 			fireVibration = 1.f;
 			muzzleFlash = 0.05f;

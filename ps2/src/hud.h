@@ -63,6 +63,10 @@ namespace ps2 {
 			/** The picture is shown on a 16:9 screen. */
 			bool wide = false;
 			bool showHelp = false, online = false;
+			/** Nobody wants to see any of it, for a picture or a video. */
+			bool hidden = false;
+			/** Seconds since that changed. */
+			float hiddenTime = 0.f;
 			/** There is chat where alerts are otherwise. */
 			bool chatShown = false;
 			/** What is said at the start. */
@@ -133,6 +137,7 @@ namespace ps2 {
 		void DrawDead(Gfx &gfx, const State &state);
 		void DrawHitMarker(Gfx &gfx, const State &state);
 		void DrawAlert(Gfx &gfx, const State &state);
+		void DrawMessages(Gfx &gfx, const State &state);
 		void DrawHelp(Gfx &gfx, const State &state);
 	};
 

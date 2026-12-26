@@ -157,6 +157,15 @@ namespace ps2 {
 		auto alignRight = [&] { gfx.SetSqueeze(squeeze, ViewW); };
 		auto alignCenter = [&] { gfx.SetSqueeze(squeeze, ViewW * 0.5f); };
 
+		if (state.hidden) {
+			alignCenter();
+			// long enough to read it, and gone before the video gets interesting
+			if (state.hiddenTime < 2.5f && !state.showHelp)
+				DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.7f,
+				                 "Select + Square shows the display again", White);
+			DrawMessages(gfx, state);
+			return;
+		}
 		if (player && player->IsAlive())
 			DrawAlive(gfx, *player, state);
 		else if (player)
@@ -182,6 +191,10 @@ namespace ps2 {
 		if (!state.watched.empty())
 			DrawTextCentered(gfx, ViewW * 0.5f, MarginY, state.watched.c_str(), White);
 		DrawAlert(gfx, state);
+		DrawMessages(gfx, state);
+	}
+
+	void Hud::DrawMessages(Gfx &gfx, const State &state) {
 		if (!state.padConnected)
 			DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.3f, "Plug a controller into port 1",
 			                 Tint(1.f, 1.f, .3f));
@@ -608,8 +621,8 @@ namespace ps2 {
 		DrawTextCentered(gfx, ViewW * .5f, ControlsEnd, text, colors::Grey);
 		std::snprintf(text, sizeof(text), "Map: %d faces, %d parts made per second", state.numFaces,
 		              state.numMade);
-		DrawTextCentered(gfx, ViewW * .5f, ControlsEnd + 16.f, text, colors::Grey);
+		DrawTextCentered(gfx, ViewW * .5f, ControlsEnd + 15.f, text, colors::Grey);
 		std::snprintf(text, sizeof(text), "Memory: %d KB left", state.freeMemory);
-		DrawTextCentered(gfx, ViewW * .5f, ControlsEnd + 32.f, text, colors::Grey);
+		DrawTextCentered(gfx, ViewW * .5f, ControlsEnd + 30.f, text, colors::Grey);
 	}
 } // namespace ps2

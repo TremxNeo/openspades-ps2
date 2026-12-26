@@ -336,20 +336,25 @@ namespace ps2 {
 		if ((origin - lastEye).GetPoweredLength() > CasingDistance * CasingDistance ||
 		    bricks.GetCount() > Bricks::Max * 2 / 3 || SampleRandomFloat() > plenty)
 			return;
-		const bool isSmg = p.GetWeaponType() == SMG_WEAPON;
+		const bool isSmg = p.GetWeaponType() == SMG_WEAPON,
+		           isShotgun = p.GetWeaponType() == SHOTGUN_WEAPON;
 		const Vector3 front = p.GetFront(), right = p.GetRight(), up = p.GetUp();
 		Vector3 way = front * .5f + right + up * .2f;
 		if (isSmg)
 			way += front * (-.6f - SampleRandomFloat() * .2f) + right * (SampleRandomFloat() * .2f - .1f) +
 			       up * (SampleRandomFloat() * .2f - .1f);
+		if (isShotgun)
+			way *= .5f;
 		// the size of `Casing.kv6`
 		// Right in front of the eye it would fill the picture for a moment.
 		const Vector3 flown = isLocal ? way * .25f : MakeVector3(0, 0, 0);
 		Brick &b = bricks.Add(origin + flown, way * 10.f + p.GetVelocity() * 32.f,
-		                      MakeVector3(.03f, isSmg ? .06f : .09f, .03f), RGBA(230, 185, 60), 3.f);
+		                      isShotgun ? MakeVector3(.05f, .09f, .05f)
+		                                : MakeVector3(.03f, isSmg ? .06f : .09f, .03f),
+		                      isShotgun ? RGBA(150, 20, 12) : RGBA(230, 185, 60), 3.f);
 		b.axisX[0] = right.x, b.axisX[1] = right.y, b.axisX[2] = right.z;
 		b.axisY[0] = front.x, b.axisY[1] = front.y, b.axisY[2] = front.z;
-		b.noise = isSmg ? 1.f : 2.f;
+		b.noise = isShotgun ? 0.f : isSmg ? 1.f : 2.f;
 	}
 
 	void Effects::Blood(Vector3 origin) {

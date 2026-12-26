@@ -92,6 +92,8 @@ namespace spades {
 			int health;
 			int grenades;
 			int blockStocks;
+			/** How far from its position a player is still shown, since the last correction. */
+			Vector3 correction{0.f, 0.f, 0.f};
 			IntVector3 blockColor;
 
 			// for making footsteps
@@ -186,6 +188,11 @@ namespace spades {
 			bool IsAwaitingReloadCompletion() { return reloadingServerSide; }
 
 			void SetPosition(const Vector3 &);
+			/**
+			 * Where the server says that another player is now. Small corrections take a
+			 * moment, so that nobody jumps, neither the body nor where a shot hits it.
+			 */
+			void CorrectPosition(const Vector3 &);
 			void SetOrientation(const Vector3 &);
 			void SetVelocity(const Vector3 &);
 			void Turn(float longitude, float latitude);

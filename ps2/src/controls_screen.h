@@ -10,5 +10,5 @@ namespace ps2 {
 	 * `ControlsEnd` on to the caller.
 	 */
 	void DrawControls(Gfx &gfx, bool wide, bool online);
-	constexpr float ControlsEnd = 366.f;
+	constexpr float ControlsEnd = 378.f;
 } // namespace ps2

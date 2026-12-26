@@ -249,7 +249,9 @@ int main(int argc, char **argv) {
 	}
 	Check(s.P().GetWeapon().GetAmmo() == ammo - 3, "the shotgun fires three shells");
 	s.Tap(ButtonSquare);
-	s.Idle(3.5f);
+	s.Idle(0.1f);
+	s.Save("shotgun_shell");
+	s.Idle(3.4f);
 	Check(s.P().GetWeapon().GetAmmo() == ammo && !s.P().IsAwaitingReloadCompletion(),
 	      "the shotgun reloads shell by shell");
 	s.Hold(ButtonL2, 0.6f);
@@ -674,6 +676,29 @@ int main(int argc, char **argv) {
 	s.Idle(1.f);
 	s.Tap(ButtonSelect);
 	s.Save("help");
+	s.Tap(ButtonSelect);
+	{
+		const int gun = s.WaitForTool(Player::ToolWeapon);
+		s.Hold(ButtonR2, 0.1f);
+		s.Idle(1.f);
+		s.Hold(ButtonSelect, 0.2f);
+		s.Hold(ButtonSelect | ButtonSquare, 0.1f);
+		s.Hold(ButtonSelect, 0.1f);
+		s.Idle(0.1f);
+		s.Save("hidden_hint");
+		const bool reloading = s.P().GetWeapon().IsReloading();
+		s.Idle(3.f);
+		s.Save("hidden");
+		Check(gun && s.game->IsHudHidden() && !reloading,
+		      "SELECT + SQUARE hides the display, and does not reload");
+		s.Tap(ButtonStart);
+		s.Save("hidden_menu");
+		s.Tap(ButtonStart);
+		s.Hold(ButtonSelect | ButtonSquare, 0.1f);
+		s.Idle(0.1f);
+		s.Save("shown_again");
+		Check(!s.game->IsHudHidden(), "and shows it again");
+	}
 
 	// --- shake everything -------------------------------------------------------------
 	std::srand(1);

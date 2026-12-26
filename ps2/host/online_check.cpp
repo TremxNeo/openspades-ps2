@@ -164,12 +164,35 @@ int CheckOnline(const char *address, const Assets &assets, HostGfx &gfx, const s
 	aim(b, [&] { return seen(b, a).GetEye(); }, 4.f);
 	idle(0.5f);
 	save(a, "online_facing");
-	b.pad.lx = 1.f;
-	idle(0.4f);
-	save(a, "online_walking");
-	b.pad.lx = -1.f;
-	idle(0.4f);
-	b.pad.lx = 0.f;
+	{
+		// how much of a jump there is from one picture to the next, beside the walking
+		Vector3 last[2][2];
+		float jump[2] = {0.f, 0.f};
+		int frames = 0;
+		auto watch = [&](float seconds) {
+			wait(seconds, [&] {
+				const Vector3 now[2] = {seen(a, b).GetPosition(), seen(a, b).GetEye()};
+				for (int i = 0; i < 2; i++) {
+					if (frames > 1)
+						jump[i] = std::max(jump[i], (now[i] - last[i][0] * 2.f + last[i][1]).GetLength());
+					last[i][1] = last[i][0];
+					last[i][0] = now[i];
+				}
+				frames++;
+				return false;
+			});
+		};
+		b.pad.lx = 1.f;
+		watch(0.4f);
+		save(a, "online_walking");
+		b.pad.lx = -1.f;
+		watch(0.4f);
+		b.pad.lx = 0.f;
+		watch(0.4f);
+		std::printf("     the server moves B by up to %.2f blocks at once, shown are %.2f\n", jump[0],
+		            jump[1]);
+		Check(jump[1] < jump[0] * 0.6f + 0.02f, "a player who walks does not jump");
+	}
 	tap(b, ButtonCircle);
 	idle(0.4f);
 	save(a, "online_crouching");

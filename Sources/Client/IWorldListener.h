@@ -51,6 +51,8 @@ namespace spades {
 			virtual void PlayerDryFiredWeapon(Player &) = 0;
 			virtual void PlayerReloadingWeapon(Player &) = 0;
 			virtual void PlayerReloadedWeapon(Player &) = 0;
+			/** The pump of a shotgun throws out what is left of the last shell. */
+			virtual void PlayerEjectedShell(Player &) {}
 			virtual void PlayerChangedTool(Player &) = 0;
 			virtual void PlayerThrewGrenade(Player &, stmp::optional<const Grenade &>) = 0;
 			virtual void PlayerMissedSpade(Player &) = 0;

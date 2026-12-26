@@ -61,6 +61,8 @@ namespace ps2 {
 		/** Whether the last picture was one through the sights of a gun. */
 		bool IsZoomed() const { return zoomed; }
 		bool HasFlashlight() const { return flashlight; }
+		/** For pictures and videos: nothing but the world and what one has opened. */
+		bool IsHudHidden() const { return hudState.hidden; }
 		/** Those of other players, and the local player's, if the server switches it. */
 		const Flashlights &GetFlashlights() const { return flashlights; }
 		/** Has to follow a change of the video mode. */
@@ -160,6 +162,7 @@ namespace ps2 {
 		virtual void HandleMenu(Menu::Action) = 0;
 		/** Of a dead player or a spectator, unless a screen is open. */
 		virtual void HandleWaiting(uint32_t pressed) = 0;
+		/** Unless SELECT was part of a combination. */
 		virtual void SelectPressed() { hudState.showHelp = true; }
 		/** The local player has done this. */
 		virtual void InputChanged() {}
@@ -211,6 +214,7 @@ namespace ps2 {
 		void PlayerDryFiredWeapon(spades::client::Player &) override;
 		void PlayerReloadingWeapon(spades::client::Player &) override;
 		void PlayerReloadedWeapon(spades::client::Player &) override;
+		void PlayerEjectedShell(spades::client::Player &) override;
 		void PlayerChangedTool(spades::client::Player &) override;
 		void PlayerThrewGrenade(spades::client::Player &,
 		                        stmp::optional<const spades::client::Grenade &>) override;
@@ -257,6 +261,8 @@ namespace ps2 {
 
 		MenuInput menuInput;
 		uint32_t previousButtons = ~0U;
+		/** SELECT is held, and nothing else has been pressed with it yet. */
+		bool selectHeld = false;
 		int paletteIndex = 3;
 		/** Until the right stick moves the colour again. */
 		float colorRepeat = 0.f;
@@ -280,6 +286,8 @@ namespace ps2 {
 		/** D-pad down: a tap for the next colour, or hold it and use the right stick. */
 		void ChooseColor(float dt, const PadState &pad, uint32_t pressed);
 		void DrawFlashlight(Gfx &gfx, const Camera &cam);
+		/** SELECT + SQUARE hides the display. SELECT alone counts when it is let go. */
+		void HandleSelect(const PadState &pad, uint32_t &pressed);
 		void HandleInput(float dt, const PadState &pad, uint32_t pressed);
 		void MoveCamera(float dt, const PadState &pad);
 		bool CanUseToolNow();
@@ -288,6 +296,7 @@ namespace ps2 {
 		/** Lets the body of somebody who has just died fall. */
 		void AddCorpse(spades::client::Player &killer, spades::client::Player &victim, KillType);
 		void AddGrenades(ModelRenderer &renderer, const Camera &cam);
+		void EjectCasing(spades::client::Player &p);
 		void DrawMuzzleFlash(Gfx &gfx, const Camera &cam);
 		bool IsUnderRoof(spades::Vector3 position);
 		/** The sound of what a player does, which is louder in one's own hands. */

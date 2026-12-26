@@ -221,5 +221,7 @@ namespace ps2 {
 		                 White);
 		DrawTextCentered(gfx, MiddleX, 326.f + LineHeight,
 		                 "Quick messages on a touch screen: tap R3, right stick, then Cross.", White);
+		DrawTextCentered(gfx, MiddleX, 326.f + 2.f * LineHeight,
+		                 "Select + Square: hide the display, for pictures and videos.", White);
 	}
 } // namespace ps2

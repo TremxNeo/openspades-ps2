@@ -342,6 +342,17 @@ namespace spades {
 
 			position = v;
 			eye = v;
+			correction = MakeVector3(0, 0, 0);
+		}
+
+		void Player::CorrectPosition(const spades::Vector3 &v) {
+			SPADES_MARK_FUNCTION();
+
+			constexpr float Most = 1.5f;
+			correction += position - v;
+			if (correction.GetPoweredLength() > Most * Most)
+				correction = MakeVector3(0, 0, 0);
+			RepositionPlayer(v);
 		}
 
 		void Player::SetVelocity(const spades::Vector3 &v) {
@@ -362,6 +373,8 @@ namespace spades {
 
 		void Player::UpdateSmoothFront(float dt) {
 			SPADES_MARK_FUNCTION();
+
+			correction *= expf(-dt / 0.08f);
 
 			// from ZeroSpades
 			const Vector3 way = orientation - smoothOrientation;
@@ -1315,7 +1328,8 @@ namespace spades {
 		void Player::RepositionPlayer(const spades::Vector3 &pos2) {
 			SPADES_MARK_FUNCTION();
 
-			eye = position = pos2;
+			position = pos2;
+			eye = position + correction;
 			float f = lastClimbTime - world.GetTime();
 			if (f > -.25f)
 				eye.z += (f + .25f) / .25f;
