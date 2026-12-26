@@ -3,7 +3,10 @@
 OpenSpades as a PS2 homebrew ELF: join Ace of Spades 0.75 and 0.76 servers from
 the main menu, or walk around, dig, build and try every weapon offline.
 
-This port is not made or supported by yvt, who wrote OpenSpades.
+This port is not made or supported by the authors of
+[OpenSpades](https://github.com/yvt/openspades), or of
+[ZeroSpades](https://github.com/siecvi/zerospades), which it follows for what is new
+online.
 
 ## Run it
 
@@ -371,12 +374,15 @@ You need [ps2dev](https://github.com/ps2dev/ps2dev) (`PS2DEV`, `PS2SDK` and
     mkdir -p build/shots
     build/host ../Resources/Maps/Title.vxl build/gen/assets.bin build/shots
 
-With the address of a server as the last argument, the checks for online play run
+With the address of a server as the next argument, the checks for online play run
 instead. They join with two players who move, shoot and change the map in ways that
 only a private server should have to put up with. Start
 [piqueserver](https://github.com/piqueserver/piqueserver) on your own PC for that,
 with `speedhack_detect = false` and `rubberband_distance = 1000`, and use
-`aos://127.0.0.1:32887`. Never use somebody else's server.
+`aos://127.0.0.1:32887`. Never use somebody else's server. Two more arguments after the
+address are for servers with a script: `extensions` for `host/exttest.py`, which offers
+every extension and sends some of them wrong, and `markers` for piqueserver's own
+`markers.py`. Start the server again before each run.
 
 PS2SDK's linker script does not mention the tables that C++ needs to handle an
 exception, and `--gc-sections` throws them away. Every error would then end the program
@@ -386,6 +392,8 @@ instead of showing a message, so the Makefile makes a linker script that keeps t
 
 The code is GPL version 3 or later, like OpenSpades (see `LICENSE`). The models,
 sounds and fonts come from OpenSpades' non-GPL package and are not part of this
-repository. Keep its `LICENSE.md` with every copy of the ELF. It allows sharing
-them only as part of a free, non-commercial, open-source game, and never the
-sound files on their own.
+repository. Keep its licence, [ASSETS-LICENSE.md](ASSETS-LICENSE.md), with every copy
+of the ELF. It allows sharing them only as part of a free, non-commercial, open-source
+game, and never the sound files on their own.
+
+[THIRD-PARTY.md](THIRD-PARTY.md) lists the libraries in the ELF.
