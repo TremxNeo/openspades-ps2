@@ -38,7 +38,7 @@ namespace ps2 {
 		void TakeInput(float dt, PadState &, uint32_t &pressed, bool busy) override;
 		void HandleMenu(Menu::Action) override;
 		void HandleWaiting(uint32_t pressed) override;
-		void SelectPressed() override { scoresOpen = true; }
+		void SelectPressed() override;
 		void InputChanged() override;
 		void ToolSelected() override { net->SendTool(); }
 		void ColorSelected() override { net->SendHeldBlockColor(); }
@@ -92,6 +92,7 @@ namespace ps2 {
 		Messages messages;
 		DamageNumbers damageNumbers;
 		TeamScreen teamScreen;
+		ChatLogScreen chatLog;
 		Keyboard keyboard;
 		bool scoresOpen = false;
 

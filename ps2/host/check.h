@@ -49,6 +49,7 @@ void CheckApp(const std::vector<unsigned char> &vxl, const ps2::Assets &assets, 
               const std::string &out);
 void CheckNetwork();
 void CheckPieMenu();
+void CheckServerParts(ps2::HostGfx &gfx, const std::string &out);
 void CheckWorld(const std::vector<unsigned char> &vxl, ps2::HostGfx &gfx, const std::string &out);
 /** These need a private test server. */
 void CheckAppOnline(const std::vector<unsigned char> &vxl, const ps2::Assets &assets,

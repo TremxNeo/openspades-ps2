@@ -177,6 +177,7 @@ int main(int argc, char **argv) {
 	CheckNetwork();
 	CheckKeyNames();
 	CheckPieMenu();
+	CheckServerParts(s.gfx, s.out);
 	CheckWorld(vxl, s.gfx, s.out);
 	CheckApp(vxl, assets, s.gfx, s.out);
 

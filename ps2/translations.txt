@@ -703,6 +703,15 @@ L1 / R1: watch a player   Start: join a team
 Square: talk to all   Triangle: to your team   Circle: close
   es Cuadrado: hablar a todos   Triángulo: al equipo   Círculo: cerrar
   pt Quadrado: falar a todos   Triângulo: ao time   Círculo: fechar
+Up: chat log
+  es Arriba: mensajes
+  pt Cima: mensagens
+Chat log
+  es Mensajes
+  pt Mensagens
+Up / down: scroll   L1 / R1: a page   Square: answer   Circle: back
+  es Arriba / abajo: mover   L1 / R1: página   Cuadrado: hablar   Círculo: volver
+  pt Cima / baixo: mover   L1 / R1: página   Quadrado: falar   Círculo: voltar
 Say something
   es Di algo
   pt Diga algo

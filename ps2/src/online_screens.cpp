@@ -115,6 +115,52 @@ namespace ps2 {
 		         Tr(cancellable ? "Cross: go   Circle: back" : "Cross: go"), Grey);
 	}
 
+	namespace {
+		constexpr float LogLeft = 24.f, LogTop = 20.f, LogW = ViewW - 48.f, LogH = ViewH - 40.f;
+		constexpr float LogHead = 40.f, LogFoot = 34.f;
+		constexpr int LogRows =
+		  static_cast<int>((LogH - LogHead - LogFoot) / Messages::LineHeight);
+	} // namespace
+
+	void ChatLogScreen::Update(const MenuInput::Buttons &buttons, const Messages &messages) {
+		const int newest = messages.GetLogEnd();
+		int at = end < 0 ? newest : end;
+		if (buttons.repeated & ButtonUp)
+			at--;
+		if (buttons.repeated & ButtonDown)
+			at++;
+		// one line of the page before stays, to find the place again
+		if (buttons.pressed & ButtonL1)
+			at -= LogRows - 1;
+		if (buttons.pressed & ButtonR1)
+			at += LogRows - 1;
+		at = std::max(at, messages.GetLogBegin() + LogRows);
+		end = at >= newest ? -1 : at;
+	}
+
+	void ChatLogScreen::Draw(Gfx &gfx, const Messages &messages, bool wide) const {
+		const float right = LogLeft + LogW, bottom = LogTop + LogH, top = LogTop + LogHead;
+		gfx.SetSqueeze(wide ? WideSqueeze : 1.f, ViewW * 0.5f);
+		gfx.Rect(LogLeft, LogTop, LogW, LogH, Panel);
+		DrawText(gfx, LogLeft + 14.f, LogTop + 11.f, Tr("Chat log"), White);
+		gfx.Rect(LogLeft + 10.f, LogTop + 34.f, LogW - 20.f, 1.f, Grey);
+
+		const int newest = messages.GetLogEnd(), oldest = messages.GetLogBegin();
+		const int last = end < 0 ? newest : end;
+		const int first = std::max(last - LogRows, oldest);
+		messages.DrawLog(gfx, LogLeft + 14.f, top, first, last);
+		if (newest - oldest > LogRows) {
+			// where this is among everything
+			constexpr float Track = LogRows * Messages::LineHeight;
+			const float scale = Track / (newest - oldest);
+			gfx.Rect(right - 14.f, top, 4.f, Track, Selected);
+			gfx.Rect(right - 14.f, top + (first - oldest) * scale, 4.f, (last - first) * scale, Grey);
+		}
+		gfx.Rect(LogLeft + 10.f, bottom - 27.f, LogW - 20.f, 1.f, Grey);
+		DrawText(gfx, LogLeft + 14.f, bottom - 22.f,
+		         Tr("Up / down: scroll   L1 / R1: a page   Square: answer   Circle: back"), Grey);
+	}
+
 	void DrawScores(Gfx &gfx, World &world, const Messages &messages, int ping, bool wide) {
 		constexpr float Left = 24.f, Top = 20.f, W = ViewW - 48.f, H = ViewH - 40.f;
 		constexpr float Half = W * 0.5f;
@@ -172,8 +218,10 @@ namespace ps2 {
 
 		if (!spectators.empty())
 			DrawText(gfx, Left + 14.f, listBottom,
-			         FitText(Say("Watching: {0}", spectators), W - 28.f).c_str(), Grey);
+			         FitText(Say("Watching: {0}", spectators), W - 180.f).c_str(), Grey);
 		messages.DrawHistory(gfx, Left + 14.f, bottom - 28.f, ChatLines);
+		if (messages.GetLogEnd() > 0)
+			DrawTextRight(gfx, Left + W - 14.f, listBottom, Tr("Up: chat log"), Grey);
 		gfx.Rect(Left + 10.f, bottom - 27.f, W - 20.f, 1.f, Grey);
 		DrawText(gfx, Left + 14.f, bottom - 22.f,
 		         Tr("Square: talk to all   Triangle: to your team   Circle: close"), Grey);

@@ -7,9 +7,11 @@
 
 namespace ps2 {
 	namespace {
-		constexpr float LineHeight = 17.f, MarginX = 28.f;
+		constexpr float MarginX = 28.f;
 		/** More would hide too much of the world. */
 		constexpr int MaxChatLines = 6;
+		/** Those that one can scroll back to take about 100 bytes each. */
+		constexpr std::size_t MaxLogLines = 300;
 		/** The end of a message fades away during its last second. */
 		float Fade(float timeLeft) { return std::max(0.f, std::min(timeLeft, 1.f)); }
 
@@ -76,6 +78,17 @@ namespace ps2 {
 			finish();
 		while (list.size() > most)
 			list.pop_front();
+	}
+
+	void Messages::AddChat(const std::string &text) {
+		Add(chat, text, ChatWidth, 12.f, 12);
+		std::deque<Line> lines;
+		Add(lines, text, LogWidth, 0.f, MaxLogLines);
+		for (Line &line : lines)
+			log.push_back(std::move(line));
+		logEnd += static_cast<int>(lines.size());
+		while (log.size() > MaxLogLines)
+			log.pop_front();
 	}
 
 	void Messages::AddCenter(const std::string &text) {
@@ -161,5 +174,11 @@ namespace ps2 {
 			DrawLine(gfx, left, y, *line, 1.f);
 			y -= LineHeight;
 		}
+	}
+
+	void Messages::DrawLog(Gfx &gfx, float left, float top, int begin, int end) const {
+		const int first = GetLogBegin();
+		for (int i = std::max(begin, first); i < std::min(end, logEnd); i++)
+			DrawLine(gfx, left, top + (i - begin) * LineHeight, log[i - first], 1.f);
 	}
 } // namespace ps2

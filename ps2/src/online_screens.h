@@ -34,6 +34,25 @@ namespace ps2 {
 		int team = 0;
 	};
 
+	/** All that was said on this server, to scroll through: `ChatLogWindow` in the PC version. */
+	class ChatLogScreen {
+	public:
+		void Open() {
+			open = true;
+			end = -1;
+		}
+		void Close() { open = false; }
+		bool IsOpen() const { return open; }
+
+		void Update(const MenuInput::Buttons &buttons, const Messages &messages);
+		void Draw(Gfx &gfx, const Messages &messages, bool wide) const;
+
+	private:
+		bool open = false;
+		/** The number of the line below the last one that shows, or -1 for the newest. */
+		int end = -1;
+	};
+
 	/** Everybody's score, and what was said: `client::ScoreboardView`. */
 	void DrawScores(Gfx &gfx, spades::client::World &world, const Messages &messages, int ping,
 	                bool wide);

@@ -253,6 +253,12 @@ namespace ps2 {
 		if (scoresOpen) {
 			if (buttons.pressed & (ButtonSquare | ButtonTriangle))
 				OpenChat((buttons.pressed & ButtonSquare) != 0);
+			else if (chatLog.IsOpen() && (buttons.pressed & ButtonCircle))
+				chatLog.Close();
+			else if (chatLog.IsOpen() && !(buttons.pressed & (ButtonSelect | ButtonStart)))
+				chatLog.Update(buttons, messages);
+			else if (buttons.pressed & ButtonUp)
+				chatLog.Open();
 			else if (buttons.pressed & (ButtonSelect | ButtonCircle | ButtonStart | ButtonCross))
 				scoresOpen = false;
 			return true;
@@ -464,7 +470,9 @@ namespace ps2 {
 
 	void OnlineGame::DrawScreens(Gfx &gfx) {
 		const bool wide = settings.IsWide();
-		if (scoresOpen) {
+		if (scoresOpen && chatLog.IsOpen()) {
+			chatLog.Draw(gfx, messages, wide);
+		} else if (scoresOpen) {
 			DrawScores(gfx, *world, messages, net->GetPing(), wide);
 		} else if (IsHudHidden()) {
 			pieMenu.Draw(gfx, wide);
@@ -570,6 +578,11 @@ namespace ps2 {
 		                 Messages::TeamColored(p.GetName(), p.GetTeamId()) + ": " + text);
 		if (!IsLocal(p))
 			audio.PlayMessage(SoundId::Chat);
+	}
+
+	void OnlineGame::SelectPressed() {
+		scoresOpen = true;
+		chatLog.Close();
 	}
 
 	void OnlineGame::ServerSentMessage(const std::string &said) {
