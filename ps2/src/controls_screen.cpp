@@ -6,6 +6,7 @@
 #include <cmath>
 #include <vector>
 
+#include "language.h"
 #include "ui.h"
 
 namespace ps2 {
@@ -173,10 +174,17 @@ namespace ps2 {
 		                                 {279, "Press (R3)", "Quick"},
 		                                 {296, "", "messages (hold it)"}};
 
+		/** What is printed on the controller stays as it is. */
+		const char *Translated(const char *button) {
+			return (button[0] == 'L' || button[0] == 'R') && button[1] >= '0' && button[1] <= '9'
+			         ? button
+			         : Tr(button);
+		}
+
 		void DrawLabel(Gfx &gfx, float x, const Label &label) {
 			using namespace colors;
-			const float width = DrawText(gfx, x, label.y, label.button, Yellow);
-			DrawText(gfx, width > 0.f ? x + width + 7.f : x, label.y, label.use, White);
+			const float width = DrawText(gfx, x, label.y, Translated(label.button), Yellow);
+			DrawText(gfx, width > 0.f ? x + width + 7.f : x, label.y, Tr(label.use), White);
 		}
 
 		/** From (x0, y0) sideways to x1, and then to y1. The ends have a dot. */
@@ -191,8 +199,8 @@ namespace ps2 {
 	void DrawControls(Gfx &gfx, bool wide, bool online) {
 		using namespace colors;
 		gfx.SetSqueeze(wide ? WideSqueeze : 1.f, MiddleX);
-		gfx.Rect(20.f, 34.f, ViewW - 40.f, ViewH - 62.f, RGBA(0, 0, 0, 112));
-		DrawTextCentered(gfx, MiddleX, 39.f, "CONTROLS", White);
+		gfx.Rect(20.f, 34.f, ViewW - 40.f, ViewH - 54.f, RGBA(0, 0, 0, 112));
+		DrawTextCentered(gfx, MiddleX, 39.f, Tr("CONTROLS"), White);
 		DrawController(gfx);
 
 		for (const Label &label : LeftLabels)
@@ -209,19 +217,19 @@ namespace ps2 {
 		Point(gfx, 165.f, 270.f, 288.f, 226.f);
 		Point(gfx, 440.f, 270.f, 352.f, 226.f);
 
-		const char *const select = online ? "Scores, chat" : "This page";
+		const char *const select = Tr(online ? "Scores, chat" : "This page");
 		DrawTextRight(gfx, MiddleX - 8.f, 59.f, "Select", Yellow);
 		DrawTextRight(gfx, MiddleX - 8.f, 59.f + LineHeight, select, White);
 		DrawText(gfx, MiddleX + 8.f, 59.f, "Start", Yellow);
-		DrawText(gfx, MiddleX + 8.f, 59.f + LineHeight, "Menu", White);
+		DrawText(gfx, MiddleX + 8.f, 59.f + LineHeight, Tr("Menu"), White);
 		Point(gfx, MiddleX - 15.f, 95.f, MiddleX - 15.f, 186.f);
 		Point(gfx, MiddleX + 15.f, 95.f, MiddleX + 15.f, 186.f);
 
-		DrawTextCentered(gfx, MiddleX, 326.f, "With a block in your hands, hold R2 and move to build a line.",
-		                 White);
+		DrawTextCentered(gfx, MiddleX, 326.f,
+		                 Tr("With a block in your hands, hold R2 and move to build a line."), White);
 		DrawTextCentered(gfx, MiddleX, 326.f + LineHeight,
-		                 "Quick messages on a touch screen: tap R3, right stick, then Cross.", White);
+		                 Tr("Quick messages on a touch screen: tap R3, right stick, then Cross."), White);
 		DrawTextCentered(gfx, MiddleX, 326.f + 2.f * LineHeight,
-		                 "Select + Square: hide the display, for pictures and videos.", White);
+		                 Tr("Select + Square: hide the display, for pictures and videos."), White);
 	}
 } // namespace ps2

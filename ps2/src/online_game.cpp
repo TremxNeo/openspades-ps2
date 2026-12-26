@@ -17,6 +17,7 @@
 #include <Client/Weapon.h>
 #include <Core/Exception.h>
 
+#include "language.h"
 #include "map_loader.h"
 #include "platform.h"
 
@@ -75,7 +76,12 @@ namespace ps2 {
 	void OnlineGame::End(const std::string &reason) {
 		if (!endReason.empty())
 			return;
-		endReason = reason.empty() ? "The connection has ended." : reason;
+		// what the server says may follow
+		const std::string lost = "Disconnected: ";
+		endReason = reason.empty() ? Tr("The connection has ended.")
+		            : reason.compare(0, lost.size(), lost) == 0
+		              ? Say("Disconnected: {0}", Tr(reason.substr(lost.size())))
+		              : Tr(reason);
 		request = Request::Leave;
 		ReplaceWorld(nullptr);
 	}
@@ -115,17 +121,17 @@ namespace ps2 {
 		DrawTextCentered(gfx, center, 150.f, FitText(PlainText(serverName), 480.f).c_str(), White);
 
 		const bool receiving = net->GetStatus() == spades::client::NetClientStatusReceivingMap;
-		std::string status = PlainText(net->GetStatusString());
+		std::string status = PlainText(Tr(net->GetStatusString()));
 		float done = 0.f;
 		if (!endReason.empty()) {
-			status = "Leaving the server";
+			status = Tr("Leaving the server");
 		} else if (unpacked >= 0.f) {
-			status = "Unpacking the map";
+			status = Tr("Unpacking the map");
 			done = unpacked;
 		} else if (receiving) {
 			done = net->GetMapReceivingProgress();
 		} else if (net->GetStatus() == spades::client::NetClientStatusConnected) {
-			status = "Preparing the map";
+			status = Tr("Preparing the map");
 			done = 1.f;
 		}
 		DrawTextCentered(gfx, center, 184.f, FitText(status, 480.f).c_str(), Grey);
@@ -139,7 +145,7 @@ namespace ps2 {
 			gfx.Rect(center - BarWidth * 0.5f + (BarWidth - 40.f) * at, 214.f, 40.f, 8.f, Grey);
 		}
 		if (endReason.empty())
-			DrawTextCentered(gfx, center, 244.f, "Circle: cancel", Grey);
+			DrawTextCentered(gfx, center, 244.f, Tr("Circle: cancel"), Grey);
 	}
 
 	stmp::optional<World &> OnlineGame::GetWorld() {
@@ -256,7 +262,7 @@ namespace ps2 {
 	}
 
 	void OnlineGame::OpenChat(bool global) {
-		keyboard.Open("Say something", "", MaxChat, {"To everybody", "To your team"},
+		keyboard.Open(Tr("Say something"), "", MaxChat, {Tr("To everybody"), Tr("To your team")},
 		              global ? 0 : 1, Phrases, NumPhrases);
 	}
 
@@ -267,7 +273,7 @@ namespace ps2 {
 		const spades::client::PieMenu &menu =
 		  serverPies ? *serverPies : spades::client::BuiltInPieMenu(false);
 		if (menu.pies.empty()) {
-			ShowNotice("This server does not offer a quick menu.", Hud::AlertType::Notice);
+			ShowNotice(Tr("This server does not offer a quick menu."), Hud::AlertType::Notice);
 			return;
 		}
 
@@ -407,12 +413,12 @@ namespace ps2 {
 		lastKills = world->GetPlayerPersistent(player->GetId()).kills;
 		if (player->IsSpectator()) {
 			Player *const watched = GetWatchedPlayer();
-			hudState.watched = watched ? "Watching " + NameOf(*watched)
-			                           : std::string("L1 / R1: watch a player   Start: join a team");
+			hudState.watched = watched ? Say("Watching {0}", NameOf(*watched))
+			                           : Tr("L1 / R1: watch a player   Start: join a team");
 			return;
 		}
 		Player *const watched = GetWatchedPlayer();
-		hudState.watched = watched && watched != player ? "Watching " + NameOf(*watched) : "";
+		hudState.watched = watched && watched != player ? Say("Watching {0}", NameOf(*watched)) : "";
 		if (player->GetHealth() < lastHealth)
 			audio.PlayLocal(static_cast<SoundId>(static_cast<int>(SoundId::FleshLocal1) +
 			                                     spades::SampleRandomInt(0, 3)));
@@ -530,7 +536,7 @@ namespace ps2 {
 	std::string OnlineGame::NameOf(Player &p) { return PlainText(p.GetName()); }
 
 	std::string OnlineGame::TeamNameOf(int team) {
-		return team >= 2 ? std::string("Spectator") : PlainText(world->GetTeam(team).name);
+		return team >= 2 ? std::string(Tr("Spectator")) : PlainText(world->GetTeam(team).name);
 	}
 
 	void OnlineGame::PlayerCreatedBlock(Player &p) {
@@ -603,52 +609,53 @@ namespace ps2 {
 
 	void OnlineGame::AnnounceIntel(Player &p, const char *what) {
 		const int other = 1 - p.GetTeamId();
-		const std::string verb = std::string(" ") + what + " ";
-		Announce(Messages::TeamColored(p.GetName(), p.GetTeamId()) + verb +
-		           Messages::TeamColored(TeamNameOf(other), other) + "'s intel",
-		         NameOf(p) + verb + TeamNameOf(other) + "'s intel");
+		Announce(Say(what, Messages::TeamColored(p.GetName(), p.GetTeamId()),
+		             Messages::TeamColored(TeamNameOf(other), other)),
+		         Say(what, NameOf(p), TeamNameOf(other)));
 	}
 
 	void OnlineGame::PlayerCapturedIntel(Player &p) {
-		AnnounceIntel(p, "captured");
+		AnnounceIntel(p, "{0} captured {1}'s intel");
 		if (Player *const local = GetLocalPlayer())
 			audio.PlayMessage(p.GetTeamId() == local->GetTeamId() ? SoundId::YourTeamCaptured
 			                                                    : SoundId::EnemyCaptured);
 	}
 
 	void OnlineGame::PlayerPickedIntel(Player &p) {
-		AnnounceIntel(p, "picked up");
+		AnnounceIntel(p, "{0} picked up {1}'s intel");
 		audio.PlayMessage(SoundId::IntelPickedUp);
 	}
 
-	void OnlineGame::PlayerDropIntel(Player &p) { AnnounceIntel(p, "dropped"); }
+	void OnlineGame::PlayerDropIntel(Player &p) {
+		AnnounceIntel(p, "{0} dropped {1}'s intel");
+	}
 
 	void OnlineGame::TeamCapturedTerritory(int team, int territory) {
 		const int old =
 		  static_cast<TCGameMode &>(*world->GetMode()).GetTerritory(territory).ownerTeamId;
 		const std::string name = TeamNameOf(team);
 		if (old < 2)
-			Announce(Messages::TeamColored(name, team) + " captured " +
-			           Messages::TeamColored(TeamNameOf(old), old) + "'s territory",
-			         name + " captured " + TeamNameOf(old) + "'s territory");
+			Announce(Say("{0} captured {1}'s territory", Messages::TeamColored(name, team),
+			             Messages::TeamColored(TeamNameOf(old), old)),
+			         Say("{0} captured {1}'s territory", name, TeamNameOf(old)));
 		else
-			Announce(Messages::TeamColored(name, team) + " captured a neutral territory",
-			         name + " captured a neutral territory");
+			Announce(Say("{0} captured a neutral territory", Messages::TeamColored(name, team)),
+			         Say("{0} captured a neutral territory", name));
 		if (Player *const local = GetLocalPlayer())
 			audio.PlayMessage(team == local->GetTeamId() ? SoundId::YourTeamCaptured
 			                                           : SoundId::EnemyCaptured);
 	}
 
 	void OnlineGame::TeamWon(int team) {
-		Announce(Messages::TeamColored(TeamNameOf(team), team) + " wins!",
-		         TeamNameOf(team) + " wins!");
+		Announce(Say("{0} wins!", Messages::TeamColored(TeamNameOf(team), team)),
+		         Say("{0} wins!", TeamNameOf(team)));
 		if (Player *const local = GetLocalPlayer())
 			audio.PlayMessage(team == local->GetTeamId() ? SoundId::Win : SoundId::Lose);
 	}
 
 	void OnlineGame::PlayerJoinedTeam(Player &p) {
-		messages.AddChat(p.GetName() + " joined " +
-		                 Messages::TeamColored(TeamNameOf(p.GetTeamId()), p.GetTeamId()) + " team");
+		messages.AddChat(Say("{0} joined {1} team", p.GetName(),
+		                     Messages::TeamColored(TeamNameOf(p.GetTeamId()), p.GetTeamId())));
 	}
 
 	void OnlineGame::PlayerLeaving(Player &p) {
@@ -662,8 +669,8 @@ namespace ps2 {
 		// somebody else may get this number
 		if (pieTarget == p.GetId())
 			pieMenu.Close();
-		messages.AddChat("Player " + Messages::TeamColored(p.GetName(), p.GetTeamId()) +
-		                 " has left");
+		messages.AddChat(
+		  Say("Player {0} has left", Messages::TeamColored(p.GetName(), p.GetTeamId())));
 	}
 
 	void OnlineGame::PlayerKilledPlayer(Player &killer, Player &victim, KillType type) {
@@ -686,6 +693,7 @@ namespace ps2 {
 			case KillTypeClassChange: cause = "Weapon change"; break;
 			default: cause = "?"; break;
 		}
+		cause = Tr(cause);
 		const bool alone = &killer == &victim;
 		if (!alone && killer.GetTeamId() == victim.GetTeamId())
 			cause = Messages::Colored(cause, Messages::Red);
@@ -698,8 +706,8 @@ namespace ps2 {
 		messages.AddKill(line);
 
 		if (!alone && IsLocal(killer))
-			messages.AddCenter("You have killed " + NameOf(victim));
+			messages.AddCenter(Say("You have killed {0}", NameOf(victim)));
 		else if (!alone && IsLocal(victim))
-			messages.AddCenter("You were killed by " + NameOf(killer));
+			messages.AddCenter(Say("You were killed by {0}", NameOf(killer)));
 	}
 } // namespace ps2

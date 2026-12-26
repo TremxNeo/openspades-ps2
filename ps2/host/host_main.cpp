@@ -15,6 +15,7 @@
 #include <Client/Weapon.h>
 #include <Core/MemoryStream.h>
 
+#include "../src/language.h"
 #include "../src/offline_game.h"
 #include "check.h"
 #include "gfx_host.h"
@@ -30,6 +31,13 @@ void Check(bool ok, const char *what) {
 	std::fflush(stdout);
 	if (!ok)
 		failures++;
+}
+
+/** Everything that was shown until now has to be in translations.txt. */
+static void CheckTexts() {
+	const std::string missing = GetUntranslated();
+	std::printf("%s", missing.c_str());
+	Check(missing.empty(), "every text is translated");
 }
 
 namespace {
@@ -127,6 +135,7 @@ int main(int argc, char **argv) {
 	if (argc == 5) {
 		CheckAppOnline(vxl, assets, s.gfx, s.out);
 		CheckOnline(argv[4], assets, s.gfx, s.out);
+		CheckTexts();
 		std::printf("%d failure(s)\n", failures);
 		return failures ? 1 : 0;
 	}
@@ -751,6 +760,7 @@ int main(int argc, char **argv) {
 	}
 	Check(nearDrawn, "with little memory, what is close is still drawn");
 
+	CheckTexts();
 	std::printf("%d failure(s)\n", failures);
 	return failures ? 1 : 0;
 }

@@ -11,6 +11,7 @@
 #include <Core/Math.h>
 
 #include "assets.h"
+#include "language.h"
 #include "ui.h"
 
 using spades::client::Pie;
@@ -79,7 +80,7 @@ namespace ps2 {
 		std::string ToShow(const std::string &text) {
 			std::string out;
 			for (char c : PlainText(text))
-				if (c >= ' ' && c <= '~')
+				if (static_cast<unsigned char>(c) >= ' ' && c != 0x7f)
 					out += c;
 				else if (c == '\n' || c == '\r' || c == '\t')
 					out += ' ';
@@ -298,7 +299,7 @@ namespace ps2 {
 			const char *const hint = !tapped      ? "L1 / R1: more"
 			                         : count > 1 ? "Cross: say it   Circle: close   L1 / R1: more"
 			                                     : "Cross: say it   Circle: close";
-			DrawLabel(gfx, y, CenterX, hint, Shade(white, .8f * opacity), Shade(black, .7f * opacity));
+			DrawLabel(gfx, y, CenterX, Tr(hint), Shade(white, .8f * opacity), Shade(black, .7f * opacity));
 		}
 	}
 } // namespace ps2

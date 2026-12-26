@@ -10,6 +10,9 @@
 
 namespace ps2 {
 	namespace {
+		/** What goes to or comes from the card. */
+		char buffer[16384] __attribute__((aligned(64)));
+
 		/** The network's thread and the game's may both want something from the card. */
 		class Lock {
 		public:
@@ -63,7 +66,6 @@ namespace ps2 {
 		const int file = Finish(mcOpen(port, 0, path, sceMcFileAttrReadable));
 		if (file < 0)
 			return -1;
-		static char buffer[4096] __attribute__((aligned(64)));
 		const int wanted = static_cast<int>(capacity < sizeof(buffer) ? capacity : sizeof(buffer));
 		const int size = Finish(mcRead(file, buffer, wanted));
 		Finish(mcClose(file));
@@ -75,7 +77,6 @@ namespace ps2 {
 	bool WriteCardFile(int port, const char *folder, const char *name, const void *data,
 	                   std::size_t size) {
 		const Lock lock;
-		static char buffer[4096] __attribute__((aligned(64)));
 		if (!IsReady() || !IsCardThere(port) || size > sizeof(buffer))
 			return false;
 		std::memcpy(buffer, data, size);

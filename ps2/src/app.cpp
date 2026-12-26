@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "controls_screen.h"
+#include "language.h"
 #include "offline_game.h"
 #include "online_game.h"
 
@@ -22,7 +23,9 @@ namespace ps2 {
 	App::~App() {}
 
 	void App::Start() {
+		SetLanguage(settings.language);
 		loading = "Loading...";
+		servers.Read(hooks.readServers());
 		OpenTitle();
 	}
 
@@ -51,6 +54,7 @@ namespace ps2 {
 
 	void App::Join(const ServerEntry &server) {
 		Load("Connecting...");
+		KeepServers(true);
 		try {
 			const spades::ServerAddress address(server.address,
 			                                    server.version == "0.76"
@@ -66,20 +70,29 @@ namespace ps2 {
 
 	void App::EditName() {
 		typing = Typing::Name;
-		keyboard.Open("Your name, for the next server that you join", settings.name,
+		keyboard.Open(Tr("Your name, for the next server that you join"), settings.name,
 		              Settings::MaxName);
+	}
+
+	void App::KeepServers(bool always) {
+		// see `Save`
+		if (network.GetState() == Network::State::Starting || !servers.IsWorthKeeping(always))
+			return;
+		hooks.keepServers(servers.Write());
+		servers.Kept();
 	}
 
 	void App::Save() {
 		if (network.GetState() == Network::State::Starting)
-			message = "The network is just starting. Try again in a moment.";
+			message = Tr("The network is just starting. Try again in a moment.");
 		else
-			message = hooks.save();
+			message = Tr(hooks.save());
 	}
 
 #pragma mark - Every frame
 
 	void App::Update(float dt, const PadState &pad) {
+		SetLanguage(settings.language);
 		const MenuInput::Buttons buttons = menuInput.Update(dt, pad);
 		padConnected = pad.connected;
 		if (!message.empty()) {
@@ -169,9 +182,12 @@ namespace ps2 {
 					case ServerList::Result::Join: Join(servers.GetChosen()); break;
 					case ServerList::Result::TypeAddress:
 						typing = Typing::Address;
-						keyboard.Open("Address of a server", settings.address, 60, {"0.75", "0.76"});
+						keyboard.Open(Tr("Address of a server"), settings.address, 60, {"0.75", "0.76"});
 						break;
-					case ServerList::Result::Close: screen = Screen::Main; break;
+					case ServerList::Result::Close:
+						KeepServers(false);
+						screen = Screen::Main;
+						break;
 					default: break;
 				}
 				break;
@@ -184,7 +200,8 @@ namespace ps2 {
 					Save();
 				if (cardNetwork != settings.cardNetwork &&
 				    network.GetState() != Network::State::Off)
-					message = "The network is on already. This counts when you start the game again.";
+					message =
+					  Tr("The network is on already. This counts when you start the game again.");
 				if (!menu.IsOpen())
 					screen = Screen::Main;
 				break;
@@ -206,7 +223,7 @@ namespace ps2 {
 			gfx.Rect(0, 0, ViewW + 1, ViewH + 1, RGBA(0, 0, 0));
 			DrawLogo(gfx, assets, center, 142.f, 250.f, settings.IsWide());
 			gfx.SetSqueeze(settings.IsWide() ? WideSqueeze : 1.f, center);
-			DrawTextCentered(gfx, center, 236.f, loading.c_str(), Grey);
+			DrawTextCentered(gfx, center, 236.f, Tr(loading), Grey);
 			return;
 		}
 		if (game) {
@@ -219,13 +236,13 @@ namespace ps2 {
 				case Screen::Settings: menu.Draw(gfx, settings); break;
 				case Screen::Controls:
 					DrawControls(gfx, settings.IsWide(), true);
-					DrawTextCentered(gfx, center, ControlsEnd + 28.f, "Circle: back", Grey);
+					DrawTextCentered(gfx, center, ControlsEnd + 22.f, Tr("Circle: back"), Grey);
 					break;
 				case Screen::Credits: DrawCredits(gfx); break;
 			}
 			gfx.SetSqueeze(settings.IsWide() ? WideSqueeze : 1.f, center);
 			if (!padConnected)
-				DrawTextCentered(gfx, center, 24.f, "Plug a controller into port 1", Yellow);
+				DrawTextCentered(gfx, center, 24.f, Tr("Plug a controller into port 1"), Yellow);
 		}
 		keyboard.Draw(gfx, settings.IsWide());
 		if (!message.empty())
@@ -244,11 +261,11 @@ namespace ps2 {
 		for (int i = 0; i < NumItems; i++) {
 			if (i == item)
 				gfx.Rect(center - W * 0.5f + 8.f, y - 3.f, W - 16.f, RowHeight - 4.f, Selected);
-			DrawTextCentered(gfx, center, y, names[i], i == item ? Yellow : White);
+			DrawTextCentered(gfx, center, y, Tr(names[i]), i == item ? Yellow : White);
 			y += RowHeight;
 		}
-		DrawTextCentered(gfx, center, ViewH - 44.f, "PlayStation 2 port. Not an official release.",
-		                 Grey);
+		DrawTextCentered(gfx, center, ViewH - 44.f,
+		                 Tr("PlayStation 2 port. Not an official release."), Grey);
 	}
 
 	void App::DrawCredits(Gfx &gfx) {
@@ -275,7 +292,7 @@ namespace ps2 {
 		y += 14.f;
 		for (int i = 0; i < Count; i++, y += RowHeight)
 			DrawTextCentered(gfx, center, y, lines[i], i == 0 ? Yellow : White);
-		DrawTextCentered(gfx, center, y + 8.f, "Circle: back", Grey);
+		DrawTextCentered(gfx, center, y + 8.f, Tr("Circle: back"), Grey);
 	}
 
 	void App::DrawMessage(Gfx &gfx) {
@@ -308,6 +325,6 @@ namespace ps2 {
 			DrawTextCentered(gfx, center, y, FitText(line, W - 24.f).c_str(), White);
 			y += RowHeight;
 		}
-		DrawTextCentered(gfx, center, y + 8.f, "Cross: go on", Grey);
+		DrawTextCentered(gfx, center, y + 8.f, Tr("Cross: go on"), Grey);
 	}
 } // namespace ps2

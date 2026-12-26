@@ -57,6 +57,9 @@ namespace ps2 {
 			smallMap = static_cast<SmallMap>((static_cast<int>(smallMap) + step + 3) % 3);
 		}
 
+		/** One of `NumLanguages`. */
+		int language = 0;
+
 		/** What others see online, with up to `MaxName` characters. */
 		enum { MaxName = 15 };
 		std::string name = "PS2Player";

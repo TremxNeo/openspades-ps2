@@ -28,6 +28,9 @@ namespace ps2 {
 			std::function<void()> redraw;
 			/** Keeps the settings. Returns what the player should know about that. */
 			std::function<std::string()> save;
+			/** The servers of the last time, from the memory card, or nothing. And back. */
+			std::function<std::string()> readServers;
+			std::function<void(const std::string &)> keepServers;
 		};
 
 		/** `vxl` is the map for the menu and for playing offline. */
@@ -98,6 +101,8 @@ namespace ps2 {
 		void HandleTyped();
 		void EditName();
 		void Save();
+		/** Puts the list of servers on the memory card if it has changed. */
+		void KeepServers(bool always);
 		/** Frees what is there, and shows `text` until the end of `Loaded`. */
 		void Load(const char *text);
 		void OpenTitle();

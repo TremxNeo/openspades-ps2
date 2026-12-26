@@ -1,0 +1,777 @@
+# What the game says, in English, Spanish and Brazilian Portuguese. UTF-8.
+# `tools/make_translations.py` turns this into a table for `src/language.cpp`.
+# {0} and {1} stand for names and numbers. Texts that servers send are not in here.
+
+# --- the main menu ------------------------------------------------------------------
+Loading...
+  es Cargando...
+  pt Carregando...
+Loading sounds...
+  es Cargando sonidos...
+  pt Carregando sons...
+Hold Triangle at the start for interlaced video.
+  es Mantén Triángulo al arrancar para vídeo entrelazado.
+  pt Segure Triângulo ao iniciar para vídeo entrelaçado.
+Interlaced
+  es Entrelazado
+  pt Entrelaçado
+Loading the map...
+  es Cargando el mapa...
+  pt Carregando o mapa...
+Connecting...
+  es Conectando...
+  pt Conectando...
+Servers
+  es Servidores
+  pt Servidores
+Play offline
+  es Jugar sin conexión
+  pt Jogar offline
+Controls
+  es Controles
+  pt Controles
+Settings
+  es Ajustes
+  pt Configurações
+Credits
+  es Créditos
+  pt Créditos
+PlayStation 2 port. Not an official release.
+  es Versión para PlayStation 2. No es oficial.
+  pt Versão para PlayStation 2. Não é oficial.
+Circle: back
+  es Círculo: volver
+  pt Círculo: voltar
+Cross: go on
+  es X: seguir
+  pt X: continuar
+Plug a controller into port 1
+  es Conecta un mando al puerto 1
+  pt Conecte um controle na porta 1
+Your name, for the next server that you join
+  es Tu nombre, para el próximo servidor
+  pt Seu nome, para o próximo servidor
+Address of a server
+  es Dirección de un servidor
+  pt Endereço de um servidor
+The network is just starting. Try again in a moment.
+  es La red está arrancando. Inténtalo de nuevo en un momento.
+  pt A rede está iniciando. Tente de novo daqui a pouco.
+The network is on already. This counts when you start the game again.
+  es La red ya está en marcha. Esto valdrá cuando vuelvas a abrir el juego.
+  pt A rede já está ligada. Isto vale quando você abrir o jogo de novo.
+Saved to the memory card in slot 1.
+  es Guardado en la memory card de la ranura 1.
+  pt Salvo no memory card do slot 1.
+Saved to the memory card in slot 2.
+  es Guardado en la memory card de la ranura 2.
+  pt Salvo no memory card do slot 2.
+Nothing was saved. Is there a memory card with some space left?
+  es No se guardó nada. ¿Hay una memory card con espacio libre?
+  pt Nada foi salvo. Há um memory card com espaço livre?
+
+# --- the menu of the game ---------------------------------------------------------------
+GAME
+  es JUEGO
+  pt JOGO
+CONTROLS
+  es CONTROLES
+  pt CONTROLES
+GRAPHICS
+  es GRÁFICOS
+  pt GRÁFICOS
+ONLINE
+  es ONLINE
+  pt ONLINE
+Back to the game
+  es Volver al juego
+  pt Voltar ao jogo
+Gun
+  es Arma
+  pt Arma
+Respawn
+  es Reaparecer
+  pt Renascer
+Team and gun
+  es Equipo y arma
+  pt Time e arma
+Main menu
+  es Menú principal
+  pt Menu principal
+Leave the server
+  es Salir del servidor
+  pt Sair do servidor
+Language
+  es Idioma
+  pt Idioma
+Look speed
+  es Velocidad al mirar
+  pt Velocidade ao olhar
+Aiming speed
+  es Velocidad al apuntar
+  pt Velocidade ao mirar
+Aim assist
+  es Ayuda al apuntar
+  pt Ajuda de mira
+Look up / down
+  es Mirar arriba / abajo
+  pt Olhar cima / baixo
+Crouch
+  es Agacharse
+  pt Agachar
+FPS counter
+  es Contador de FPS
+  pt Contador de FPS
+Hit numbers
+  es Números de daño
+  pt Números de dano
+Echo and walls
+  es Eco y paredes
+  pt Eco e paredes
+Video mode
+  es Modo de vídeo
+  pt Modo de vídeo
+Screen shape
+  es Forma de pantalla
+  pt Formato da tela
+Smooth edges
+  es Bordes suaves
+  pt Bordas suaves
+View distance
+  es Distancia de visión
+  pt Distância de visão
+View distance offline
+  es Distancia sin conexión
+  pt Distância offline
+Field of view
+  es Campo de visión
+  pt Campo de visão
+Sun and shade
+  es Sol y sombra
+  pt Sol e sombra
+Fog
+  es Niebla
+  pt Neblina
+Water
+  es Agua
+  pt Água
+Grass
+  es Hierba
+  pt Grama
+Clouds
+  es Nubes
+  pt Nuvens
+Glow
+  es Resplandor
+  pt Brilho
+Lens flare
+  es Destello de lente
+  pt Reflexo da lente
+Motion blur
+  es Desenfoque
+  pt Desfoque
+Your name
+  es Tu nombre
+  pt Seu nome
+When joining
+  es Al entrar
+  pt Ao entrar
+Network
+  es Red
+  pt Rede
+Save settings
+  es Guardar ajustes
+  pt Salvar ajustes
+480i (interlaced)
+  es 480i (entrelazado)
+  pt 480i (entrelaçado)
+On
+  es Sí
+  pt Sim
+Off
+  es No
+  pt Não
+{0}, next life
+  es {0}, próxima vida
+  pt {0}, próxima vida
+Inverted
+  es Invertido
+  pt Invertido
+Normal
+  es Normal
+  pt Normal
+Hold Circle
+  es Mantener Círculo
+  pt Segurar Círculo
+Press Circle
+  es Pulsar Círculo
+  pt Apertar Círculo
+Change sounds
+  es Cambian el sonido
+  pt Mudam o som
+16:9 wide
+  es 16:9 ancha
+  pt 16:9 larga
+Automatic
+  es Automático
+  pt Automático
+{0} blocks
+  es {0} bloques
+  pt {0} blocos
+{0} block
+  es {0} bloque
+  pt {0} bloco
+Shadows
+  es Con sombras
+  pt Com sombras
+Simple
+  es Simple
+  pt Simples
+Natural
+  es Natural
+  pt Natural
+Waves
+  es Olas
+  pt Ondas
+Say "{0}"
+  es Decir "{0}"
+  pt Dizer "{0}"
+Say nothing
+  es No decir nada
+  pt Não dizer nada
+From memory card
+  es De la memory card
+  pt Do memory card
+to the memory card
+  es en la memory card
+  pt no memory card
+Rifle
+  es Rifle
+  pt Rifle
+SMG
+  es SMG
+  pt SMG
+Shotgun
+  es Escopeta
+  pt Escopeta
+Going back in {0} seconds
+  es Se vuelve atrás en {0} segundos
+  pt Voltando em {0} segundos
+Can you see this well?
+  es ¿Se ve bien?
+  pt Dá para ver bem?
+Cross: keep it   Circle: go back
+  es X: dejar así   Círculo: volver
+  pt X: manter   Círculo: voltar
+L1 / R1: page   Cross: change   Circle: back
+  es L1 / R1: página   X: cambiar   Círculo: volver
+  pt L1 / R1: página   X: mudar   Círculo: voltar
+L1 / R1: page   Cross: change   Start: close
+  es L1 / R1: página   X: cambiar   Start: cerrar
+  pt L1 / R1: página   X: mudar   Start: fechar
+
+# --- the list of servers ----------------------------------------------------------------
+The network is off.
+  es La red está apagada.
+  pt A rede está desligada.
+Starting the network...
+  es Arrancando la red...
+  pt Iniciando a rede...
+No network adapter found.
+  es No se encontró un adaptador de red.
+  pt Nenhum adaptador de rede encontrado.
+Nothing is connected to the network port.
+  es No hay nada conectado al puerto de red.
+  pt Não há nada conectado à porta de rede.
+Waiting for an address from the router...
+  es Esperando una dirección del router...
+  pt Esperando um endereço do roteador...
+Connected to the network.
+  es Conectado a la red.
+  pt Conectado à rede.
+Joining when the network is ready...
+  es Entrarás cuando la red esté lista...
+  pt Você entra quando a rede estiver pronta...
+Getting the list of servers...
+  es Pidiendo la lista de servidores...
+  pt Pedindo a lista de servidores...
+Getting the list of {0}...
+  es Recibiendo la lista de {0}...
+  pt Recebendo a lista de {0}...
+Asking {0}...
+  es Preguntando a {0}...
+  pt Perguntando a {0}...
+The list of servers did not arrive.
+  es La lista de servidores no llegó.
+  pt A lista de servidores não chegou.
+No new list arrived. This is the last one.
+  es No llegó una lista nueva. Esta es la última.
+  pt Não chegou uma lista nova. Esta é a última.
+Looking for {0}...
+  es Buscando {0}...
+  pt Procurando {0}...
+{0} was not found.
+  es No se encontró {0}.
+  pt {0} não foi encontrado.
+{0} server
+  es {0} servidor
+  pt {0} servidor
+{0} servers
+  es {0} servidores
+  pt {0} servidores
+{0} player
+  es {0} jugador
+  pt {0} jogador
+{0} players
+  es {0} jugadores
+  pt {0} jogadores
+({0} of {1} sites answered)
+  es (respondieron {0} de {1} sitios)
+  pt ({0} de {1} sites responderam)
+{0}: no servers in its answer
+  es {0}: no envió ningún servidor
+  pt {0}: não enviou nenhum servidor
+Name
+  es Nombre
+  pt Nome
+Players
+  es Jugadores
+  pt Jogadores
+Map
+  es Mapa
+  pt Mapa
+Mode
+  es Modo
+  pt Modo
+Cross: join   Square: address   Triangle: refresh   Select: sort   Circle: back
+  es X: entrar   Cuadrado: IP   Triángulo: actualizar   Select: orden   Círculo: volver
+  pt X: entrar   Quadrado: IP   Triângulo: atualizar   Select: ordem   Círculo: voltar
+The machine itself says that it has no network adapter. Every
+  es La propia máquina dice que no tiene adaptador de red. Toda
+  pt A própria máquina diz que não tem adaptador de rede. Todo
+PlayStation 2 answers something, so this is an emulator, and its
+  es PlayStation 2 responde algo, así que esto es un emulador, y su
+  pt PlayStation 2 responde algo, então isto é um emulador, e o seu
+own PS2 network adapter is off or could not start.
+  es adaptador de red de PS2 está apagado o no pudo arrancar.
+  pt adaptador de rede de PS2 está desligado ou não pôde iniciar.
+ARMSX2: pause button, Features, Network Play, "Online (Sockets)".
+  es ARMSX2: botón de pausa, Features, Network Play, "Online (Sockets)".
+  pt ARMSX2: botão de pausa, Features, Network Play, "Online (Sockets)".
+There is an adapter, but only its hard disk is switched on.
+  es Hay un adaptador, pero solo está encendido su disco duro.
+  pt Há um adaptador, mas só o disco rígido dele está ligado.
+In an emulator, switch on its PS2 network (Ethernet) too.
+  es En un emulador, enciende también su red de PS2 (Ethernet).
+  pt Em um emulador, ligue também a rede de PS2 (Ethernet).
+There is an adapter, but the game could not start it.
+  es Hay un adaptador, pero el juego no pudo arrancarlo.
+  pt Há um adaptador, mas o jogo não conseguiu iniciá-lo.
+Please report the line below.
+  es Por favor, informa de la línea de abajo.
+  pt Por favor, informe a linha abaixo.
+The game needs the network port of a slim PlayStation 2,
+  es El juego necesita el puerto de red de una PlayStation 2 slim,
+  pt O jogo precisa da porta de rede de um PlayStation 2 slim,
+or the network adapter of an older one.
+  es o el adaptador de red de una más antigua.
+  pt ou do adaptador de rede de um mais antigo.
+The game keeps looking for the adapter while you are here.
+  es El juego sigue buscando el adaptador mientras estés aquí.
+  pt O jogo continua procurando o adaptador enquanto você está aqui.
+Playing offline works without it.
+  es Para jugar sin conexión no hace falta.
+  pt Para jogar offline não é preciso.
+Connect the network port to a router, or to a PC that
+  es Conecta el puerto de red a un router, o a un PC que
+  pt Conecte a porta de rede a um roteador, ou a um PC que
+shares its internet connection.
+  es comparta su conexión a internet.
+  pt compartilhe sua conexão com a internet.
+This takes a few seconds. If it does not go on, the router does not
+  es Esto tarda unos segundos. Si no avanza, el router no da
+  pt Isto leva alguns segundos. Se não avançar, o roteador não
+give out addresses (DHCP). uLaunchELF's network settings on
+  es direcciones (DHCP). La configuración de red de uLaunchELF
+  pt distribui endereços (DHCP). As configurações do uLaunchELF
+a memory card work without that.
+  es en una memory card funciona sin eso.
+  pt em um memory card funcionam sem isso.
+Next try in {0} s. Triangle tries again now.
+  es Próximo intento en {0} s. Triángulo lo intenta ya.
+  pt Nova tentativa em {0} s. Triângulo tenta agora.
+Square: type the address of a server, and join it without the list.
+  es Cuadrado: escribe la dirección de un servidor y entra sin la lista.
+  pt Quadrado: digite o endereço de um servidor e entre sem a lista.
+
+# --- the display ------------------------------------------------------------------------
+Select + Square shows the display again
+  es Select + Cuadrado vuelve a mostrar la pantalla
+  pt Select + Quadrado mostra as informações de novo
+Select: controls   Start: menu
+  es Select: controles   Start: menú
+  pt Select: controles   Start: menu
+Select: scores and chat   Start: menu
+  es Select: puntos y chat   Start: menú
+  pt Select: placar e chat   Start: menu
+You died. Back in {0}.
+  es Has muerto. Vuelves en {0}.
+  pt Você morreu. De volta em {0}.
+You will be back soon.
+  es Volverás pronto.
+  pt Você volta em breve.
+Next gun: {0}
+  es Próxima arma: {0}
+  pt Próxima arma: {0}
+D-pad left / right: change it
+  es Cruceta izquierda / derecha: cambiar
+  pt Direcional esquerda / direita: mudar
+Out of Block
+  es Sin bloques
+  pt Sem blocos
+Out of Grenade
+  es Sin granadas
+  pt Sem granadas
+Reloading
+  es Recargando
+  pt Recarregando
+Out of Ammo
+  es Sin munición
+  pt Sem munição
+Press [Square] to Reload
+  es Pulsa [Cuadrado] para recargar
+  pt Aperte [Quadrado] para recarregar
+Right stick
+  es Stick derecho
+  pt Stick direito
+Insufficient blocks.
+  es No tienes suficientes bloques.
+  pt Blocos insuficientes.
+You cannot place a block there.
+  es No puedes poner un bloque ahí.
+  pt Você não pode colocar um bloco ali.
+You are in {0}
+  es Estás en {0}
+  pt Você está em {0}
+Small map: {0}
+  es Mapa pequeño: {0}
+  pt Mapa pequeno: {0}
+near
+  es cerca
+  pt perto
+far
+  es lejos
+  pt longe
+off
+  es no
+  pt não
+D-pad left / right
+  es Cruceta izq. / der.
+  pt Direcional esq. / dir.
+D-pad up
+  es Cruceta arriba
+  pt Direcional cima
+closes the map
+  es cierra el mapa
+  pt fecha o mapa
+
+# --- the controls screen; there is not much room beside the controller ----------------------
+Place, aim, dig down
+  es Poner, apuntar
+  pt Pôr, mirar
+Previous item
+  es Anterior
+  pt Anterior
+D-pad
+  es Cruceta
+  pt Direcional
+Up
+  es Arriba
+  pt Cima
+Left
+  es Izq.
+  pt Esq.
+Right
+  es Der.
+  pt Dir.
+Down
+  es Abajo
+  pt Baixo
+Small map size
+  es Mapa pequeño
+  pt Mapa pequeno
+Flashlight
+  es Linterna
+  pt Lanterna
+Block colour
+  es Color de bloque
+  pt Cor do bloco
+Left stick
+  es Stick izq.
+  pt Stick esq.
+Move
+  es Andar
+  pt Andar
+Lightly
+  es Suave
+  pt De leve
+Walk quietly
+  es Sin ruido
+  pt Sem barulho
+Press (L3)
+  es Pulsar (L3)
+  pt Apertar (L3)
+Sprint
+  es Correr
+  pt Correr
+Shoot, dig, throw
+  es Disparar, cavar
+  pt Atirar, cavar
+Next item
+  es Siguiente
+  pt Próximo
+Triangle
+  es Triángulo
+  pt Triângulo
+Spade / block
+  es Pala/bloque
+  pt Pá / bloco
+Circle
+  es Círculo
+  pt Círculo
+Cross
+  es X
+  pt X
+Jump
+  es Saltar
+  pt Pular
+Square
+  es Cuadrado
+  pt Quadrado
+Reload, copy
+  es Recargar,
+  pt Recarregar,
+a block's colour
+  es copiar color
+  pt copiar cor
+Look
+  es Mirar
+  pt Olhar
+Press (R3)
+  es Mantener (R3)
+  pt Segurar (R3)
+Quick
+  es Frases
+  pt Frases
+messages (hold it)
+  es rápidas
+  pt rápidas
+Scores, chat
+  es Puntos, chat
+  pt Placar, chat
+This page
+  es Esta página
+  pt Esta página
+Menu
+  es Menú
+  pt Menu
+With a block in your hands, hold R2 and move to build a line.
+  es Con un bloque en la mano, mantén R2 y muévete para hacer una línea.
+  pt Com um bloco na mão, segure R2 e ande para construir uma linha.
+Quick messages on a touch screen: tap R3, right stick, then Cross.
+  es Frases en pantalla táctil: toca R3, stick derecho y luego X.
+  pt Frases em tela de toque: toque R3, stick direito e X.
+Select + Square: hide the display, for pictures and videos.
+  es Select + Cuadrado: oculta los datos, para fotos y vídeos.
+  pt Select + Quadrado: esconde as informações, para fotos e vídeos.
+Game {0} ms, graphics {1} ms
+  es Juego {0} ms, gráficos {1} ms
+  pt Jogo {0} ms, gráficos {1} ms
+Map: {0} faces, {1} parts made per second
+  es Mapa: {0} caras, {1} partes hechas por segundo
+  pt Mapa: {0} faces, {1} partes feitas por segundo
+Memory: {0} KB left
+  es Memoria: quedan {0} KB
+  pt Memória: restam {0} KB
+
+# --- online -------------------------------------------------------------------------------
+Leaving the server
+  es Saliendo del servidor
+  pt Saindo do servidor
+Unpacking the map
+  es Descomprimiendo el mapa
+  pt Descompactando o mapa
+Preparing the map
+  es Preparando el mapa
+  pt Preparando o mapa
+Circle: cancel
+  es Círculo: cancelar
+  pt Círculo: cancelar
+The connection has ended.
+  es La conexión ha terminado.
+  pt A conexão terminou.
+There is not enough memory for this map.
+  es No hay suficiente memoria para este mapa.
+  pt Não há memória suficiente para este mapa.
+Connecting to the server
+  es Conectando al servidor
+  pt Conectando-se ao servidor
+Not connected
+  es Sin conexión
+  pt Sem conexão
+Awaiting for state
+  es Esperando al servidor
+  pt Esperando o servidor
+Loading snapshot
+  es Recibiendo el mapa
+  pt Recebendo o mapa
+Connected
+  es Conectado
+  pt Conectado
+Error
+  es Error
+  pt Erro
+Disconnected: {0}
+  es Desconectado: {0}
+  pt Desconectado: {0}
+You are banned from this server.
+  es Tienes prohibido entrar en este servidor.
+  pt Você foi banido deste servidor.
+You were kicked from this server.
+  es Te han expulsado de este servidor.
+  pt Você foi expulso deste servidor.
+Incompatible client protocol version.
+  es La versión del protocolo no es compatible.
+  pt A versão do protocolo não é compatível.
+Server full
+  es Servidor lleno
+  pt Servidor lotado
+Server shutdown
+  es El servidor se ha apagado
+  pt O servidor foi desligado
+Invalid name
+  es Nombre no válido
+  pt Nome inválido
+Unknown Reason
+  es Motivo desconocido
+  pt Motivo desconhecido
+Choose a team
+  es Elige un equipo
+  pt Escolha um time
+Spectators
+  es Espectadores
+  pt Espectadores
+Spectator
+  es Espectador
+  pt Espectador
+Up / down: team   Left / right: gun
+  es Arriba / abajo: equipo   Izq. / der.: arma
+  pt Cima / baixo: time   Esq. / dir.: arma
+Cross: go   Circle: back
+  es X: entrar   Círculo: volver
+  pt X: entrar   Círculo: voltar
+Cross: go
+  es X: entrar
+  pt X: entrar
+Watching: {0}
+  es Mirando: {0}
+  pt Assistindo: {0}
+Watching {0}
+  es Mirando a {0}
+  pt Assistindo {0}
+L1 / R1: watch a player   Start: join a team
+  es L1 / R1: mirar a un jugador   Start: unirse a un equipo
+  pt L1 / R1: assistir a um jogador   Start: entrar em um time
+Square: talk to all   Triangle: to your team   Circle: close
+  es Cuadrado: hablar a todos   Triángulo: al equipo   Círculo: cerrar
+  pt Quadrado: falar a todos   Triângulo: ao time   Círculo: fechar
+Say something
+  es Di algo
+  pt Diga algo
+To everybody
+  es A todos
+  pt A todos
+To your team
+  es A tu equipo
+  pt Ao seu time
+Cross: say it   Select: type instead
+  es X: decirlo   Select: escribir
+  pt X: dizer   Select: digitar
+Shift
+  es Mayús.
+  pt Maiúsc.
+Space
+  es Espacio
+  pt Espaço
+Delete
+  es Borrar
+  pt Apagar
+Done
+  es Listo
+  pt Pronto
+Square: delete   R1: shift   Select: phrases   Start: done
+  es Cuadrado: borrar   R1: mayús.   Select: frases   Start: fin
+  pt Quadrado: apagar   R1: maiúsc.   Select: frases   Start: fim
+Square: delete   Triangle: space   R1: shift   Start: done
+  es Cuadrado: borrar   Triángulo: espacio   R1: mayús.   Start: fin
+  pt Quadrado: apagar   Triângulo: espaço   R1: maiúsc.   Start: fim
+L1 / R1: more
+  es L1 / R1: más
+  pt L1 / R1: mais
+Cross: say it   Circle: close   L1 / R1: more
+  es X: decirlo   Círculo: cerrar   L1 / R1: más
+  pt X: dizer   Círculo: fechar   L1 / R1: mais
+Cross: say it   Circle: close
+  es X: decirlo   Círculo: cerrar
+  pt X: dizer   Círculo: fechar
+This server does not offer a quick menu.
+  es Este servidor no ofrece un menú rápido.
+  pt Este servidor não oferece um menu rápido.
+{0} captured {1}'s intel
+  es {0} capturó la intel de {1}
+  pt {0} capturou a intel de {1}
+{0} picked up {1}'s intel
+  es {0} tomó la intel de {1}
+  pt {0} pegou a intel de {1}
+{0} dropped {1}'s intel
+  es {0} soltó la intel de {1}
+  pt {0} largou a intel de {1}
+{0} captured {1}'s territory
+  es {0} capturó un territorio de {1}
+  pt {0} capturou um território de {1}
+{0} captured a neutral territory
+  es {0} capturó un territorio neutral
+  pt {0} capturou um território neutro
+{0} wins!
+  es ¡Gana {0}!
+  pt {0} venceu!
+{0} joined {1} team
+  es {0} se unió al equipo {1}
+  pt {0} entrou no time {1}
+Player {0} has left
+  es {0} ha salido
+  pt {0} saiu
+Headshot
+  es En la cabeza
+  pt Na cabeça
+Melee
+  es Pala
+  pt Pá
+Grenade
+  es Granada
+  pt Granada
+Fall
+  es Caída
+  pt Queda
+Team change
+  es Cambio de equipo
+  pt Mudança de time
+Weapon change
+  es Cambio de arma
+  pt Mudança de arma
+You have killed {0}
+  es Has matado a {0}
+  pt Você matou {0}
+You were killed by {0}
+  es Te ha matado {0}
+  pt Você foi morto por {0}

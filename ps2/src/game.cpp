@@ -16,6 +16,8 @@
 #include <Client/Player.h>
 #include <Client/Weapon.h>
 
+#include "language.h"
+
 using spades::Handle;
 using spades::IntVector3;
 using spades::MakeVector3;
@@ -285,12 +287,12 @@ namespace ps2 {
 				const int n = static_cast<int>(
 				  world->CubeLine(player.GetBlockCursorDragPos(), player.GetBlockCursorPos(), 256)
 				    .size());
-				hud->ShowAlert(std::to_string(n) + (n == 1 ? " block" : " blocks"),
+				hud->ShowAlert(Say(n == 1 ? "{0} block" : "{0} blocks", std::to_string(n)),
 				               n > player.GetNumBlocks() ? Hud::AlertType::Warning
 				                                         : Hud::AlertType::Notice,
 				               0.f);
 			} else {
-				hud->ShowAlert("-- blocks", Hud::AlertType::Warning, 0.f);
+				hud->ShowAlert(Say("{0} blocks", "--"), Hud::AlertType::Warning, 0.f);
 			}
 		}
 	}
@@ -739,8 +741,8 @@ namespace ps2 {
 
 	void Game::LocalPlayerBuildError(spades::client::BuildFailureReason reason) {
 		hud->ShowAlert(reason == spades::client::BuildFailureReason::InsufficientBlocks
-		                 ? "Insufficient blocks."
-		                 : "You cannot place a block there.",
+		                 ? Tr("Insufficient blocks.")
+		                 : Tr("You cannot place a block there."),
 		               Hud::AlertType::Error);
 		audio.PlayLocal(SoundId::DryFire);
 	}

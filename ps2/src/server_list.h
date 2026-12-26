@@ -1,6 +1,7 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 #pragma once
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,18 @@ namespace ps2 {
 		Result Update(float dt, const MenuInput::Buttons &buttons);
 		void Draw(Gfx &gfx, bool wide) const;
 
+		/** The list for the memory card, at most `MostText` bytes, and back from there. */
+		std::string Write() const;
+		void Read(const std::string &text);
+		static constexpr int MostText = 16000;
+		/**
+		 * Whether the list on the card is out of date: `always` if there is any difference,
+		 * or only if it is worth a moment's wait.
+		 */
+		bool IsWorthKeeping(bool always) const;
+		/** It has been written, or there is no card. */
+		void Kept() { kept = GetAddresses(); }
+
 		/** The one to join. */
 		const ServerEntry &GetChosen() const { return chosen; }
 		const std::vector<ServerEntry> &GetServers() const { return servers; }
@@ -49,6 +62,8 @@ namespace ps2 {
 			Failed,
 			/** Asks for the address of a typed name. */
 			WaitingToFind,
+			/** One of last time's servers was chosen before the network was ready. */
+			WaitingToJoin,
 			Finding,
 			NotFound
 		};
@@ -58,6 +73,12 @@ namespace ps2 {
 		State state = State::Waiting;
 		Order order = Order::Players;
 		std::vector<ServerEntry> servers;
+		/** They are from the memory card. Nobody knows who plays there now. */
+		bool remembered = false;
+		/** The addresses of those on the card. */
+		std::set<std::string> kept;
+		/** Seconds since there is something wrong with the network. */
+		float troubled = 0.f;
 		int selected = 0, first = 0;
 		ServerEntry chosen;
 		/** The lists come from several places, one after the other. This is the current one. */
@@ -70,6 +91,7 @@ namespace ps2 {
 		int failures = 0;
 		float retry = 0.f;
 
+		std::set<std::string> GetAddresses() const;
 		void Sort();
 		void FetchNext();
 		/** Adds what is not there yet. */

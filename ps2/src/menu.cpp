@@ -2,7 +2,7 @@
 #include "menu.h"
 
 #include <algorithm>
-#include <cstdio>
+#include "language.h"
 
 namespace ps2 {
 	namespace {
@@ -19,6 +19,7 @@ namespace ps2 {
 			LeaveOffline,
 			LeaveServer,
 
+			Tongue,
 			LookSpeed,
 			AimSpeed,
 			Assist,
@@ -56,7 +57,7 @@ namespace ps2 {
 		constexpr Page OnlinePage = {"GAME", {Close, TeamAndGun, Buttons, Gap, LeaveServer}};
 		constexpr Page ControlsPage = {
 		  "CONTROLS", {LookSpeed, AimSpeed, Assist, LookUpDown, Crouch, Gap,
-		               Speed, Damage, Walls, Gap, Save}};
+		               Tongue, Speed, Damage, Walls, Gap, Save}};
 		constexpr Page GraphicsPage = {"GRAPHICS",
 		                               {VideoMode, Shape, Smoothing, Distance, Field, Gap,
 		                                Sunlight, Fog, Water, Sky, Glow, Flare, Blur, Gap, Save}};
@@ -89,6 +90,7 @@ namespace ps2 {
 				case Buttons: return "Controls";
 				case LeaveOffline: return "Main menu";
 				case LeaveServer: return "Leave the server";
+				case Tongue: return "Language";
 				case LookSpeed: return "Look speed";
 				case AimSpeed: return "Aiming speed";
 				case Assist: return "Aim assist";
@@ -121,43 +123,47 @@ namespace ps2 {
 		std::string Describe(Item item, const Settings &s) {
 			static const char *const videoModes[Settings::NumVideoModes] = {
 			  "480i (interlaced)", "480p", "720p"};
-			auto onOff = [](bool v) { return v ? "On" : "Off"; };
+			auto onOff = [](bool v) { return Tr(v ? "On" : "Off"); };
 			switch (item) {
 				case Gun: {
-					const std::string gun = Settings::GunNames[s.nextGun];
-					return s.nextGun == s.gun ? gun : gun + ", next life";
+					const char *const gun = Tr(Settings::GunNames[s.nextGun]);
+					return s.nextGun == s.gun ? gun : Say("{0}, next life", gun);
 				}
+				case Tongue: return LanguageNames[s.language];
 				case Assist: return onOff(s.aimAssist);
-				case LookUpDown: return s.invertLook ? "Inverted" : "Normal";
-				case Crouch: return s.holdToCrouch ? "Hold Circle" : "Press Circle";
+				case LookUpDown: return Tr(s.invertLook ? "Inverted" : "Normal");
+				case Crouch: return Tr(s.holdToCrouch ? "Hold Circle" : "Press Circle");
 				case Speed: return onOff(s.showSpeed);
 				case Damage: return onOff(s.damageNumbers);
-				case Walls: return s.echo ? "Change sounds" : "Off";
-				case VideoMode: return videoModes[static_cast<int>(s.video)];
-				case Shape: return s.IsWide() ? "16:9 wide" : "4:3";
-				case Smoothing: return Settings::SmoothingNames[s.smoothing];
-				case Distance: return std::to_string(Settings::Distances[s.distance]) + " blocks";
+				case Walls: return Tr(s.echo ? "Change sounds" : "Off");
+				case VideoMode: return s.video == Settings::Video::Interlaced480
+					                         ? Tr(videoModes[0])
+					                         : videoModes[static_cast<int>(s.video)];
+				case Shape: return s.IsWide() ? Tr("16:9 wide") : "4:3";
+				case Smoothing: return s.smoothing < 2 ? Tr(Settings::SmoothingNames[s.smoothing])
+					                              : Settings::SmoothingNames[s.smoothing];
+				case Distance: 
+					return Say("{0} blocks", std::to_string(Settings::Distances[s.distance]));
 				case Field: return std::to_string(Settings::Fields[s.field]);
-				case Sunlight: return s.sunlight ? "Shadows" : "Simple";
-				case Fog: return s.naturalFog ? "Natural" : "Simple";
-				case Water: return s.waves ? "Waves" : "Simple";
+				case Sunlight: return Tr(s.sunlight ? "Shadows" : "Simple");
+				case Fog: return Tr(s.naturalFog ? "Natural" : "Simple");
+				case Water: return Tr(s.waves ? "Waves" : "Simple");
 				case Sky: return onOff(s.clouds);
 				case Glow: return onOff(s.glow);
 				case Flare: return onOff(s.lensFlare);
 				case Blur: return onOff(s.motionBlur);
 				case Name: return s.name;
 				case JoinMessage:
-					return s.joinMessage ? std::string("Say \"") + Settings::JoinMessage + "\""
-					                     : "Say nothing";
-				case Network: return s.cardNetwork ? "From memory card" : "Automatic";
-				case Save: return "to the memory card";
+					return s.joinMessage ? Say("Say \"{0}\"", Settings::JoinMessage) : Tr("Say nothing");
+				case Network: return Tr(s.cardNetwork ? "From memory card" : "Automatic");
+				case Save: return Tr("to the memory card");
 				default: return "";
 			}
 		}
 
 		/** TVs can take a few seconds to show a new mode. */
 		constexpr float ConfirmTime = 12.f;
-		constexpr float Left = 28.f, Width = 344.f, RowHeight = 21.f;
+		constexpr float Left = 28.f, RowHeight = 21.f;
 	} // namespace
 
 	int Menu::GetNumPages() const {
@@ -220,6 +226,7 @@ namespace ps2 {
 		switch (GetItem(shown, line)) {
 			case LookSpeed: adjust(settings.lookSpeed); break;
 			case AimSpeed: adjust(settings.aimSpeed); break;
+			case Tongue: choose(settings.language, NumLanguages); break;
 			case Assist: flip(settings.aimAssist); break;
 			case LookUpDown: flip(settings.invertLook); break;
 			case Crouch: flip(settings.holdToCrouch); break;
@@ -273,11 +280,10 @@ namespace ps2 {
 
 		if (confirmTime > 0.f) {
 			gfx.SetSqueeze(squeeze, ViewW * 0.5f);
-			char text[48];
-			std::snprintf(text, sizeof(text), "Going back in %d seconds",
-			              static_cast<int>(confirmTime) + 1);
-			const char *const lines[3] = {"Can you see this well?",
-			                              "Cross: keep it   Circle: go back", text};
+			const std::string left = Say("Going back in {0} seconds",
+			                             std::to_string(static_cast<int>(confirmTime) + 1));
+			const char *const lines[3] = {Tr("Can you see this well?"),
+			                              Tr("Cross: keep it   Circle: go back"), left.c_str()};
 			gfx.Rect(ViewW * 0.5f - 160.f, ViewH * 0.5f - 46.f, 320.f, 92.f, Panel);
 			for (int i = 0; i < 3; i++)
 				DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.5f - 34.f + i * 26.f, lines[i],
@@ -293,12 +299,23 @@ namespace ps2 {
 		float height = RowHeight + 46.f;
 		for (const Item *i = shown.items; *i != End; i++)
 			height += *i == Gap ? RowHeight * 0.5f : RowHeight;
+		const char *const hint =
+		  Tr(context == Context::Title ? "L1 / R1: page   Cross: change   Circle: back"
+		                               : "L1 / R1: page   Cross: change   Start: close");
+		// some languages need longer words
+		float valueX = Left + 146.f, headerWidth = 0.f;
+		for (const Item *i = shown.items; *i != End; i++)
+			valueX = std::max(valueX, Left + 34.f + TextWidth(Tr(NameOf(*i))));
+		for (int i = 0; i < GetNumPages(); i++)
+			headerWidth += TextWidth(Tr(Pages[static_cast<int>(context)][i]->name)) + 14.f;
+		const float width =
+		  std::max({valueX - Left + 198.f, headerWidth + 10.f, TextWidth(hint) + 24.f});
 		float y = (ViewH - height) * 0.5f;
-		gfx.Rect(Left, y, Width, height, Panel);
+		gfx.Rect(Left, y, width, height, Panel);
 		y += 10.f;
 		float x = Left + 12.f;
 		for (int i = 0; i < GetNumPages(); i++)
-			x += DrawText(gfx, x, y, Pages[static_cast<int>(context)][i]->name,
+			x += DrawText(gfx, x, y, Tr(Pages[static_cast<int>(context)][i]->name),
 			              i == page ? White : Grey) +
 			     14.f;
 		y += RowHeight + 6.f;
@@ -311,23 +328,18 @@ namespace ps2 {
 			}
 			const uint32_t color = n == line ? Yellow : White;
 			if (n++ == line)
-				gfx.Rect(Left + 6.f, y - 2.f, Width - 12.f, RowHeight - 1.f, Selected);
-			DrawText(gfx, Left + 18.f, y, NameOf(*i), color);
-
-			const float valueX = Left + 146.f;
+				gfx.Rect(Left + 6.f, y - 2.f, width - 12.f, RowHeight - 1.f, Selected);
+			DrawText(gfx, Left + 18.f, y, Tr(NameOf(*i)), color);
 			if (*i == LookSpeed || *i == AimSpeed) {
 				const int value = *i == LookSpeed ? settings.lookSpeed : settings.aimSpeed;
 				for (int j = 0; j < Settings::MaxSpeed; j++)
 					gfx.Rect(valueX + j * 16.f, y + 3.f, 12.f, 10.f, j < value ? color : Grey);
 			} else {
 				DrawText(gfx, valueX, y,
-				         FitText(Describe(*i, settings), Left + Width - 8.f - valueX).c_str(), color);
+				         FitText(Describe(*i, settings), Left + width - 8.f - valueX).c_str(), color);
 			}
 			y += RowHeight;
 		}
-		DrawText(gfx, Left + 12.f, y + 8.f,
-		         context == Context::Title ? "L1 / R1: page   Cross: change   Circle: back"
-		                                   : "L1 / R1: page   Cross: change   Start: close",
-		         Grey);
+		DrawText(gfx, Left + 12.f, y + 8.f, hint, Grey);
 	}
 } // namespace ps2

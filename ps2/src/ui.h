@@ -10,14 +10,17 @@
 #include "gfx.h"
 
 namespace ps2 {
-	/** Draws a line of text with its shadow and returns its width. */
+	/** Draws a line of text (UTF-8) with its shadow and returns its width. */
 	float DrawText(Gfx &gfx, float x, float y, const char *text, uint32_t color);
 	float TextWidth(const char *text);
 	void DrawTextCentered(Gfx &gfx, float centerX, float y, const char *text, uint32_t color);
 	void DrawTextRight(Gfx &gfx, float right, float y, const char *text, uint32_t color);
 	/** Cuts off what would be wider than `width`. */
 	std::string FitText(const std::string &text, float width);
-	/** The font only has ASCII, so UTF-8 letters lose their accents or become "?". */
+	/**
+	 * The font has the letters of Western Europe. Others lose their accents or become "?".
+	 * A text that went through here does not change if it does so again.
+	 */
 	std::string PlainText(const std::string &text);
 
 	namespace colors {

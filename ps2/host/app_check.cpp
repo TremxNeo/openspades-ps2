@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "../src/app.h"
+#include "../src/language.h"
 #include "check.h"
 
 using namespace ps2;
@@ -95,10 +96,13 @@ namespace {
 		const std::string out;
 		std::unique_ptr<App> app;
 		int saves = 0;
+		/** What is on the memory card. */
+		std::string card;
+		int cardWrites = 0;
 
 		Console(const std::vector<unsigned char> &vxl, const Assets &assets, HostGfx &gfx,
-		        const std::string &out)
-		    : gfx(gfx), out(out) {
+		        const std::string &out, const std::string &card = "")
+		    : gfx(gfx), out(out), card(card) {
 			App::Hooks hooks;
 			hooks.redraw = [this] {
 				if (app)
@@ -106,7 +110,12 @@ namespace {
 			};
 			hooks.save = [this] {
 				saves++;
-				return std::string("Saved.");
+				return std::string("Saved to the memory card in slot 1.");
+			};
+			hooks.readServers = [this] { return this->card; };
+			hooks.keepServers = [this](const std::string &text) {
+				this->card = text;
+				cardWrites++;
 			};
 			app.reset(new App(vxl.data(), vxl.size(), settings, assets, audio, network, hooks));
 			app->Start();
@@ -168,6 +177,32 @@ static void CheckSources() {
 	network.down.clear();
 	update(6.f);
 	Check(list.GetServers().size() == 43, "until one of them is back");
+
+	const std::string text = list.Write();
+	Check(list.IsWorthKeeping(false) && static_cast<int>(text.size()) <= ServerList::MostText,
+	      "a new list is worth keeping");
+	list.Kept();
+	Check(!list.IsWorthKeeping(true), "but only once");
+	FakeNetwork another;
+	another.state = Network::State::Starting;
+	ServerList later(another);
+	later.Read(text);
+	Check(later.Write() == text && later.GetServers().size() == 43 && !later.IsWorthKeeping(true),
+	      "it comes back from the memory card as it was");
+	MenuInput::Buttons cross;
+	cross.pressed = ButtonCross;
+	const std::string address = later.GetServers()[0].address;
+	const bool early = later.Update(0.1f, cross) == ServerList::Result::Join;
+	another.state = Network::State::Ready;
+	const bool joined = later.Update(0.1f, MenuInput::Buttons()) == ServerList::Result::Join;
+	Check(!early && joined && later.GetChosen().address == address,
+	      "one can choose from it, and joins when the network is ready");
+	for (std::size_t cut = 0; cut < text.size(); cut += 97) {
+		ServerList(another).Read(text.substr(0, cut));
+		ServerList(another).Read(text.substr(cut));
+	}
+	later.Read("OpenSpades servers 1\nx\n\t\t\t\t\t\n\n");
+	Check(later.GetServers().empty(), "a broken file does no harm");
 }
 
 void CheckApp(const std::vector<unsigned char> &vxl, const Assets &assets, HostGfx &gfx,
@@ -286,7 +321,92 @@ void CheckApp(const std::vector<unsigned char> &vxl, const Assets &assets, HostG
 	Check(!c.app->GetGame(), "and the game's menu goes back to it");
 	c.Save("title_again");
 
+	// --- other languages, whose words are longer ------------------------------------------
+	for (int language = Spanish; language < NumLanguages; language++) {
+		const std::string suffix = language == Spanish ? "_es" : "_pt";
+		Console other(vxl, assets, gfx, out);
+		other.settings.language = language;
+		const auto save = [&](const char *name) { other.Save((name + suffix).c_str()); };
+		other.Idle(1.f);
+		save("title");
+		other.Tap(ButtonCross);
+		save("servers_starting");
+		other.network.state = Network::State::NoAdapter;
+		other.network.fault = Network::Fault::Silent;
+		save("servers_adapter_silent");
+		other.network.state = Network::State::NoAddress;
+		save("servers_no_address");
+		other.network.state = Network::State::Ready;
+		other.network.problem = "does not answer";
+		other.Idle(0.5f);
+		save("servers_failed");
+		other.network.problem.clear();
+		other.network.down = {"services.buildandshoot.com"};
+		other.Tap(ButtonTriangle);
+		other.Idle(0.5f);
+		save("servers");
+		other.Tap(ButtonSquare);
+		save("keyboard");
+		other.Tap(ButtonStart);
+		other.Tap(ButtonCircle);
+		other.Tap(ButtonDown, 2);
+		other.Tap(ButtonCross);
+		save("controls");
+		other.Tap(ButtonCircle);
+		other.Tap(ButtonDown);
+		other.Tap(ButtonCross);
+		save("settings_controls");
+		other.Tap(ButtonR1);
+		save("settings_graphics");
+		other.Tap(ButtonCross);
+		save("settings_confirm");
+		other.Tap(ButtonCircle);
+		other.Tap(ButtonR1);
+		save("settings_online");
+		other.Tap(ButtonCircle);
+		other.Tap(ButtonUp, 2);
+		other.Tap(ButtonCross);
+		other.Idle(1.f);
+		save("game");
+		other.Tap(ButtonStart);
+		save("menu");
+		other.Tap(ButtonStart);
+		other.Tap(ButtonUp);
+		save("map");
+		other.Tap(ButtonUp);
+		other.Tap(ButtonSelect);
+		save("help");
+		other.Tap(ButtonSelect);
+		other.app->GetGame()->GetPlayer().SetHP(0, HurtTypeWeapon,
+		                                        spades::MakeVector3(0, 0, 0));
+		other.app->GetGame()->GetPlayer().KilledBy(KillTypeFall,
+		                                           other.app->GetGame()->GetPlayer(), 5);
+		other.Idle(0.5f);
+		save("dead");
+	}
+	SetLanguage(English);
+	Check(PlainText("a\xc3\xa9\xc4\x80\xf0\x9f\x98\x80!\xa0") == "a\xc3\xa9??!",
+	      "letters that the font does not have become question marks");
+	Check(FitText("\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9", 40.f).find("\xc3.") ==
+	        std::string::npos,
+	      "no letter is cut in half");
+
 	// --- what is kept -----------------------------------------------------------------
+	Check(c.cardWrites == 1, "leaving the server list keeps it on the memory card");
+	{
+		Console again(vxl, assets, gfx, out, c.card);
+		again.Idle(1.f);
+		again.Tap(ButtonCross);
+		again.Save("servers_remembered");
+		again.network.state = Network::State::NoAddress;
+		again.Idle(9.f);
+		again.Save("servers_remembered_trouble");
+		again.network.state = Network::State::Ready;
+		again.network.busy = true;
+		again.Idle(0.1f);
+		again.Save("servers_remembered_asking");
+		again.network.busy = false;
+	}
 	Settings kept, read;
 	kept.lookSpeed = 9;
 	kept.invertLook = true;
@@ -327,6 +447,7 @@ void CheckAppOnline(const std::vector<unsigned char> &vxl, const Assets &assets,
 	c.Idle(0.1f);
 	c.Tap(ButtonCross);
 	Check(c.app->GetGame() != nullptr, "the list joins a server");
+	Check(!c.card.empty(), "and is on the memory card before that");
 	if (!c.app->GetGame()) {
 		c.Save("app_not_joined");
 		return;

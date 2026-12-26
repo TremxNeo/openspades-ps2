@@ -16,6 +16,7 @@
 #include <libpad.h>
 #include <loadfile.h>
 #include <malloc.h>
+#include <osd_config.h>
 #include <sbv_patches.h>
 #include <sifrpc.h>
 #include <timer.h>
@@ -25,6 +26,7 @@
 #include "assets.h"
 #include "audio_ps2.h"
 #include "gfx_ps2.h"
+#include "language.h"
 #include "memory_card.h"
 #include "network_ps2.h"
 #include "pace.h"
@@ -136,37 +138,46 @@ namespace {
 		const float center = ViewW * 0.5f;
 		gfx.Begin();
 		gfx.Rect(0, 0, ViewW, ViewH, RGBA(0, 0, 0));
-		DrawTextCentered(gfx, center, 236.f, what, colors::Grey);
+		DrawTextCentered(gfx, center, 236.f, Tr(what), colors::Grey);
 		DrawTextCentered(gfx, center, 272.f,
-		                 progressive ? "Hold Triangle at the start for interlaced video."
-		                             : "Interlaced",
+		                 Tr(progressive ? "Hold Triangle at the start for interlaced video."
+		                                : "Interlaced"),
 		                 colors::Grey);
 		gfx.End();
 	}
 
 	// next to uLaunchELF's settings
-	constexpr const char *SettingsFolder = "SYS-CONF", *SettingsName = "OPENSPADES.CNF";
+	constexpr const char *CardFolder = "SYS-CONF", *SettingsName = "OPENSPADES.CNF",
+	                     *ServersName = "OPENSPADES.LST";
 
-	/** From either memory card. Without them, everything stays as it is. */
-	void LoadSettings(ps2::Settings &settings) {
-		const std::string path = std::string(SettingsFolder) + "/" + SettingsName;
-		char text[1024];
+	/** From either memory card, or nothing. */
+	std::string ReadFromCard(const char *name) {
+		const std::string path = std::string(CardFolder) + "/" + name;
+		std::string text(ps2::ServerList::MostText, ' ');
 		for (int port = 0; port < 2; port++) {
-			const int size = ps2::ReadCardFile(port, path.c_str(), text, sizeof(text));
+			const int size = ps2::ReadCardFile(port, path.c_str(), &text[0], text.size());
 			if (size > 0) {
-				ps2::ReadSettings(text, size, settings);
-				return;
+				text.resize(size);
+				return text;
 			}
 		}
+		return "";
+	}
+
+	/** To the first card that takes it. Returns its slot, or 0. */
+	int WriteToCard(const char *name, const std::string &text) {
+		for (int port = 0; port < 2; port++)
+			if (ps2::WriteCardFile(port, CardFolder, name, text.data(), text.size()))
+				return port + 1;
+		return 0;
 	}
 
 	std::string SaveSettings(const ps2::Settings &settings) {
-		const std::string text = ps2::WriteSettings(settings);
-		for (int port = 0; port < 2; port++)
-			if (ps2::WriteCardFile(port, SettingsFolder, SettingsName, text.data(), text.size()))
-				return port == 0 ? "Saved to the memory card in slot 1."
-				                 : "Saved to the memory card in slot 2.";
-		return "Nothing was saved. Is there a memory card with some space left?";
+		switch (WriteToCard(SettingsName, ps2::WriteSettings(settings))) {
+			case 1: return "Saved to the memory card in slot 1.";
+			case 2: return "Saved to the memory card in slot 2.";
+			default: return "Nothing was saved. Is there a memory card with some space left?";
+		}
 	}
 
 	/** Whether the graphics chip takes no time, which only happens in an emulator. */
@@ -191,7 +202,15 @@ int main() {
 
 	try {
 		ps2::Settings settings;
-		LoadSettings(settings);
+		// The player may choose another one than that of the console.
+		switch (configGetLanguage()) {
+			case LANGUAGE_SPANISH: settings.language = ps2::Spanish; break;
+			case LANGUAGE_PORTUGUESE: settings.language = ps2::Portuguese; break;
+			default: break;
+		}
+		const std::string saved = ReadFromCard(SettingsName);
+		ps2::ReadSettings(saved.data(), saved.size(), settings);
+		ps2::SetLanguage(settings.language);
 		if (interlaced)
 			settings.video = ps2::Settings::Video::Interlaced480;
 		const bool progressive = settings.video != ps2::Settings::Video::Interlaced480;
@@ -226,6 +245,8 @@ int main() {
 			gfx->End();
 		};
 		hooks.save = [&] { return SaveSettings(settings); };
+		hooks.readServers = [] { return ReadFromCard(ServersName); };
+		hooks.keepServers = [](const std::string &text) { WriteToCard(ServersName, text); };
 		app.reset(new ps2::App(map_vxl, size_map_vxl, settings, assets, *audio, *network, hooks));
 		app->Start();
 		if (!sound || audio->GetError()[0])

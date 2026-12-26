@@ -229,17 +229,30 @@ def make_sheet(sources):
     size, ascent = 18, 15
     font = ImageFont.truetype(io.BytesIO(sources.read("Gfx/Fonts/AlteDIN1451.ttf")), size)
     glyphs = []
-    for code in range(32, 127):
+    # ASCII, and then what Western European languages need
+    codes = [*range(32, 127), *range(0xa1, 0x100)]
+    for code in codes:
         advance = max(1, round(font.getlength(chr(code))))
         glyph = Image.new("L", (advance + 2, 20), 0)
         ImageDraw.Draw(glyph).text((1, ascent), chr(code), font=font, fill=255, anchor="ls")
+        box = glyph.getbbox()
+        # signs that nobody types here do not get a place
+        if not box or (0xa1 <= code < 0xc0 and chr(code) not in "¡¿ªº°«»") or chr(code) in "×÷":
+            glyphs.append((0, 0, 0, 0, advance, 0, 0))
+            continue
+        glyph = glyph.crop(box)
         picture = Image.new("RGBA", glyph.size, (255, 255, 255, 0))
         picture.putalpha(glyph)
-        r = sheet.add(picture) if code > 32 else (0, 0, 0, 0)
-        glyphs.append((*r, advance))
+        glyphs.append((picture, advance, *box[:2]))
+    # the high ones first, which leaves smaller gaps
+    for i in sorted(range(len(glyphs)), key=lambda i: -glyphs[i][0].height if len(glyphs[i]) == 4 else 1):
+        if len(glyphs[i]) == 4:
+            picture, *rest = glyphs[i]
+            glyphs[i] = (*sheet.add(picture), *rest)
     out.append("\tconstexpr int TextHeight = 20;")
-    out.append("\tconstexpr GlyphRect TextGlyphs[95] = {")
-    out += [f"\t\t{{{x}, {y}, {w}, {h}, {a}}}," for x, y, w, h, a in glyphs]
+    out.append("\t/** From \" \" to \"~\", and then from U+00A1 to U+00FF. */")
+    out.append(f"\tconstexpr GlyphRect TextGlyphs[{len(codes)}] = {{")
+    out += [f"\t\t{{{', '.join(map(str, g))}}}," for g in glyphs]
     out.append("\t};")
 
     # the big numbers (`squareDesignFont`), placed as in FontData.h
@@ -358,7 +371,9 @@ def main():
     lines += [f"\t\t{name}," for name, _, _ in SOUNDS]
     lines += ["\t\tCount", "\t};", ""]
     lines += ["\tstruct SheetRect {", "\t\tshort x, y, w, h;", "\t};",
-              "\tstruct GlyphRect {", "\t\tshort x, y, w, h, advance;", "\t};",
+              "\tstruct GlyphRect {", "\t\tshort x, y, w, h, advance;",
+              "\t\t/** Where the picture is beside the place of the letter. */",
+              "\t\tshort left = 0, top = 0;", "\t};",
               f"\tconstexpr int SheetSize = {SHEET_SIZE};"]
     lines += layout + ["} // namespace ps2", ""]
     with open(os.path.join(args.out, "assets_gen.h"), "w") as f:

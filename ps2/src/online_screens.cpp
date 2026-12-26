@@ -11,6 +11,8 @@
 #include <Client/Player.h>
 #include <Client/TCGameMode.h>
 
+#include "language.h"
+
 using spades::client::CTFGameMode;
 using spades::client::IGameMode;
 using spades::client::TCGameMode;
@@ -32,7 +34,7 @@ namespace ps2 {
 		}
 
 		std::string TeamName(World &world, int team) {
-			return team >= 2 ? std::string("Spectators")
+			return team >= 2 ? std::string(Tr("Spectators"))
 			                 : FitText(PlainText(world.GetTeam(team).name), 150.f);
 		}
 
@@ -84,34 +86,33 @@ namespace ps2 {
 		gfx.SetSqueeze(settings.IsWide() ? WideSqueeze : 1.f, center);
 		gfx.Rect(x, y, W, H, Panel);
 		y += 12.f;
-		DrawText(gfx, x + 16.f, y, "Choose a team", White);
+		DrawText(gfx, x + 16.f, y, Tr("Choose a team"), White);
 		y += RowHeight + 6.f;
 		for (int i = 0; i < NumTeams; i++) {
 			if (i == team)
 				gfx.Rect(x + 8.f, y - 2.f, W - 16.f, RowHeight - 1.f, Selected);
 			DrawText(gfx, x + 20.f, y, TeamName(world, i).c_str(), TeamColor(world, i));
 			const int n = CountPlayers(world, i);
-			char text[32];
-			std::snprintf(text, sizeof(text), n == 1 ? "%d player" : "%d players", n);
-			DrawTextRight(gfx, x + W - 20.f, y, text, i == team ? White : Grey);
+			const std::string text = Say(n == 1 ? "{0} player" : "{0} players", std::to_string(n));
+			DrawTextRight(gfx, x + W - 20.f, y, text.c_str(), i == team ? White : Grey);
 			y += RowHeight;
 		}
 		y += 12.f;
 		const bool armed = team < 2;
-		DrawText(gfx, x + 20.f, y, "Gun", armed ? White : Grey);
+		DrawText(gfx, x + 20.f, y, Tr("Gun"), armed ? White : Grey);
 		for (int i = 0; i < Settings::NumGuns; i++) {
 			const float gunX = x + 70.f + i * 90.f;
 			if (armed && i == settings.nextGun)
 				gfx.Rect(gunX, y - 2.f, 84.f, RowHeight - 1.f, Selected);
-			DrawTextCentered(gfx, gunX + 42.f, y, Settings::GunNames[i],
+			DrawTextCentered(gfx, gunX + 42.f, y, Tr(Settings::GunNames[i]),
 			                 !armed                  ? Grey
 			                 : i == settings.nextGun ? Yellow
 			                                         : White);
 		}
 		y += RowHeight + 14.f;
-		DrawText(gfx, x + 16.f, y, "Up / down: team   Left / right: gun", Grey);
+		DrawText(gfx, x + 16.f, y, Tr("Up / down: team   Left / right: gun"), Grey);
 		DrawText(gfx, x + 16.f, y + SmallRowHeight,
-		         cancellable ? "Cross: go   Circle: back" : "Cross: go", Grey);
+		         Tr(cancellable ? "Cross: go   Circle: back" : "Cross: go"), Grey);
 	}
 
 	void DrawScores(Gfx &gfx, World &world, const Messages &messages, int ping, bool wide) {
@@ -171,11 +172,11 @@ namespace ps2 {
 
 		if (!spectators.empty())
 			DrawText(gfx, Left + 14.f, listBottom,
-			         FitText("Watching: " + spectators, W - 28.f).c_str(), Grey);
+			         FitText(Say("Watching: {0}", spectators), W - 28.f).c_str(), Grey);
 		messages.DrawHistory(gfx, Left + 14.f, bottom - 28.f, ChatLines);
 		gfx.Rect(Left + 10.f, bottom - 27.f, W - 20.f, 1.f, Grey);
 		DrawText(gfx, Left + 14.f, bottom - 22.f,
-		         "Square: talk to all   Triangle: to your team   Circle: close", Grey);
+		         Tr("Square: talk to all   Triangle: to your team   Circle: close"), Grey);
 		char text[24];
 		std::snprintf(text, sizeof(text), "Ping %d", ping);
 		DrawTextRight(gfx, Left + W - 14.f, bottom - 22.f, text, White);

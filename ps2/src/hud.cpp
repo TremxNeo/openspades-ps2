@@ -14,6 +14,7 @@
 #include "assets.h"
 #include "controls_screen.h"
 
+#include "language.h"
 #include "ui.h"
 
 using spades::IntVector3;
@@ -162,7 +163,7 @@ namespace ps2 {
 			// long enough to read it, and gone before the video gets interesting
 			if (state.hiddenTime < 2.5f && !state.showHelp)
 				DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.7f,
-				                 "Select + Square shows the display again", White);
+				                 Tr("Select + Square shows the display again"), White);
 			DrawMessages(gfx, state);
 			return;
 		}
@@ -185,7 +186,7 @@ namespace ps2 {
 			DrawText(gfx, MarginX, MarginY, text, Tint(1.f, 1.f, 1.f, .8f));
 		}
 		if (time < 10.f && !state.showHelp)
-			DrawText(gfx, MarginX, MarginY + LineHeight, state.hint, White);
+			DrawText(gfx, MarginX, MarginY + LineHeight, Tr(state.hint), White);
 
 		alignCenter();
 		if (!state.watched.empty())
@@ -196,7 +197,7 @@ namespace ps2 {
 
 	void Hud::DrawMessages(Gfx &gfx, const State &state) {
 		if (!state.padConnected)
-			DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.3f, "Plug a controller into port 1",
+			DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.3f, Tr("Plug a controller into port 1"),
 			                 Tint(1.f, 1.f, .3f));
 		if (state.showHelp)
 			DrawHelp(gfx, state);
@@ -228,7 +229,7 @@ namespace ps2 {
 			return;
 		DrawItems(gfx, player, state);
 		if (message)
-			DrawTextCentered(gfx, ViewW * 0.5f, ItemsTop + 26.f, message, White);
+			DrawTextCentered(gfx, ViewW * 0.5f, ItemsTop + 26.f, Tr(message), White);
 	}
 
 	void Hud::DrawHealth(Gfx &gfx, int newHealth) {
@@ -318,16 +319,14 @@ namespace ps2 {
 		gfx.SetSqueeze(1.f, 0.f);
 		gfx.Rect(0, 0, ViewW, ViewH, RGBA(80, 0, 0, 40));
 		gfx.SetSqueeze(state.wide ? WideSqueeze : 1.f, ViewW * 0.5f);
-		char text[48];
+		std::string text = Tr("You will be back soon.");
 		if (state.respawnTime > 0.f)
-			std::snprintf(text, sizeof(text), "You died. Back in %d.",
-			              static_cast<int>(state.respawnTime) + 1);
-		else
-			std::snprintf(text, sizeof(text), "You will be back soon.");
-		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop, text, White);
-		std::snprintf(text, sizeof(text), "Next gun: %s", state.nextGun);
-		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop + 24.f, text, Tint(1.f, 1.f, .5f));
-		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop + 42.f, "D-pad left / right: change it",
+			text = Say("You died. Back in {0}.",
+			           std::to_string(static_cast<int>(state.respawnTime) + 1));
+		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop, text.c_str(), White);
+		text = Say("Next gun: {0}", Tr(state.nextGun));
+		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop + 24.f, text.c_str(), Tint(1.f, 1.f, .5f));
+		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop + 42.f, Tr("D-pad left / right: change it"),
 		                 Tint(.7f, .7f, .7f));
 	}
 
@@ -424,7 +423,7 @@ namespace ps2 {
 		const float left = Right - 84.f, top = Bottom - DigitHeight - 100.f;
 		if (choosing) {
 			gfx.Rect(left, top + 1.f, 86.f, 86.f, RGBA(128, 128, 128, 64));
-			const char *const hint = "Right stick";
+			const char *const hint = Tr("Right stick");
 			DrawText(gfx, Right - TextWidth(hint), top - LineHeight - 2.f, hint, White);
 		}
 		// `Palette.png`: the plain and the selected frame, each as fill and outline
@@ -613,16 +612,17 @@ namespace ps2 {
 
 	void Hud::DrawHelp(Gfx &gfx, const State &state) {
 		DrawControls(gfx, state.wide, state.online);
-		char text[64];
-		std::snprintf(text, sizeof(text), "Game %d.%d ms, graphics %d.%d ms, %d x smoothing",
-		              static_cast<int>(state.gameTime), static_cast<int>(state.gameTime * 10.f) % 10,
-		              static_cast<int>(state.drawTime), static_cast<int>(state.drawTime * 10.f) % 10,
-		              state.samples);
-		DrawTextCentered(gfx, ViewW * .5f, ControlsEnd, text, colors::Grey);
-		std::snprintf(text, sizeof(text), "Map: %d faces, %d parts made per second", state.numFaces,
-		              state.numMade);
-		DrawTextCentered(gfx, ViewW * .5f, ControlsEnd + 15.f, text, colors::Grey);
-		std::snprintf(text, sizeof(text), "Memory: %d KB left", state.freeMemory);
-		DrawTextCentered(gfx, ViewW * .5f, ControlsEnd + 30.f, text, colors::Grey);
+		const auto tenths = [](float v) {
+			const int whole = static_cast<int>(v * 10.f);
+			return std::to_string(whole / 10) + "." + std::to_string(whole % 10);
+		};
+		const std::string lines[] = {
+		  Say("Game {0} ms, graphics {1} ms", tenths(state.gameTime), tenths(state.drawTime)) +
+		    ", " + std::to_string(state.samples) + "x",
+		  Say("Map: {0} faces, {1} parts made per second", std::to_string(state.numFaces),
+		      std::to_string(state.numMade)),
+		  Say("Memory: {0} KB left", std::to_string(state.freeMemory))};
+		for (int i = 0; i < 3; i++)
+			DrawTextCentered(gfx, ViewW * .5f, ControlsEnd + i * 15.f, lines[i].c_str(), colors::Grey);
 	}
 } // namespace ps2

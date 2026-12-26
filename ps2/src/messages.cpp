@@ -59,6 +59,9 @@ namespace ps2 {
 			std::size_t cut = line.text.rfind(' ');
 			cut = cut == std::string::npos || cut + 24 < line.text.size() ? line.text.size() - 1
 			                                                             : cut + 1;
+			// some letters have two bytes
+			while (cut > 0 && (static_cast<unsigned char>(line.text[cut]) & 0xc0) == 0x80)
+				cut--;
 			const std::string rest = line.text.substr(cut);
 			line.text.resize(cut);
 			char codeAtCut = line.code;

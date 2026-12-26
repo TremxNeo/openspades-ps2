@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "language.h"
+
 namespace ps2 {
 	namespace {
 		struct Number {
@@ -28,6 +30,7 @@ namespace ps2 {
 		  {"smooth_edges", &Settings::smoothing, 0, Settings::NumSmoothings},
 		  {"distance", &Settings::distance, 0, Settings::NumDistances},
 		  {"field_of_view", &Settings::field, 0, Settings::NumFields},
+		  {"language", &Settings::language, 0, NumLanguages},
 		};
 		constexpr Switch Switches[] = {
 		  {"invert_look", &Settings::invertLook},   {"hold_to_crouch", &Settings::holdToCrouch},

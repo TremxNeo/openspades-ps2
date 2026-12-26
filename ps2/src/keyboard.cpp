@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "language.h"
+
 namespace ps2 {
 	namespace {
 		constexpr int Columns = 11, LetterRows = 4;
@@ -150,7 +152,7 @@ namespace ps2 {
 					gfx.Rect(left, top - 1.f, columnWidth, rowHeight, Selected);
 				DrawText(gfx, left + 8.f, top, phrases[i], i == phrase ? Yellow : White);
 			}
-			DrawText(gfx, x, Top + Height - 24.f, "Cross: say it   Select: type instead", Grey);
+			DrawText(gfx, x, Top + Height - 24.f, Tr("Cross: say it   Select: type instead"), Grey);
 			return;
 		}
 
@@ -172,12 +174,12 @@ namespace ps2 {
 			         i == selected            ? RGBA(128, 128, 64, 64)
 			         : i == KeyShift && shift ? RGBA(96, 96, 96, 64)
 			                                  : RGBA(64, 64, 64, 48));
-			DrawTextCentered(gfx, x + (i + 0.5f) * wideW, y + 5.f, WideKeys[i], White);
+			DrawTextCentered(gfx, x + (i + 0.5f) * wideW, y + 5.f, Tr(WideKeys[i]), White);
 		}
 		y += KeyH + 6.f;
 		DrawText(gfx, x, y,
-		         numPhrases ? "Square: delete   R1: shift   Select: phrases   Start: done"
-		                    : "Square: delete   Triangle: space   R1: shift   Start: done",
+		         Tr(numPhrases ? "Square: delete   R1: shift   Select: phrases   Start: done"
+		                       : "Square: delete   Triangle: space   R1: shift   Start: done"),
 		         Grey);
 	}
 } // namespace ps2

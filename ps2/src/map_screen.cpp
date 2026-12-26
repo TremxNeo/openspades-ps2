@@ -8,6 +8,7 @@
 #include <new>
 #include <vector>
 
+#include "language.h"
 #include "ui.h"
 
 namespace ps2 {
@@ -132,15 +133,14 @@ namespace ps2 {
 		static const char *const smallMap[] = {"near", "far", "off"};
 		const float x = Left + Width + 18.f;
 		const spades::Vector3 p = viewpoint.position;
-		char text[32];
-		std::snprintf(text, sizeof(text), "You are in %c%d", 'A' + (static_cast<int>(p.x) & 511) / 64,
-		              (static_cast<int>(p.y) & 511) / 64 + 1);
-		DrawText(gfx, x, Top, text, white);
-		std::snprintf(text, sizeof(text), "Small map: %s",
-		              smallMap[static_cast<int>(settings.smallMap)]);
-		DrawText(gfx, x, Top + 40.f, text, white);
-		DrawText(gfx, x, Top + 58.f, "D-pad left / right", grey);
-		DrawText(gfx, x, Top + Height - 36.f, "D-pad up", grey);
-		DrawText(gfx, x, Top + Height - 18.f, "closes the map", grey);
+		const char place[3] = {static_cast<char>('A' + (static_cast<int>(p.x) & 511) / 64),
+		                       static_cast<char>('1' + (static_cast<int>(p.y) & 511) / 64), 0};
+		DrawText(gfx, x, Top, Say("You are in {0}", place).c_str(), white);
+		DrawText(gfx, x, Top + 40.f,
+		         Say("Small map: {0}", Tr(smallMap[static_cast<int>(settings.smallMap)])).c_str(),
+		         white);
+		DrawText(gfx, x, Top + 58.f, Tr("D-pad left / right"), grey);
+		DrawText(gfx, x, Top + Height - 36.f, Tr("D-pad up"), grey);
+		DrawText(gfx, x, Top + Height - 18.f, Tr("closes the map"), grey);
 	}
 } // namespace ps2

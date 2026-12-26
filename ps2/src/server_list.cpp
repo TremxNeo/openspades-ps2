@@ -2,10 +2,12 @@
 #include "server_list.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <exception>
-#include <set>
 
 #include <json/json.h>
+
+#include "language.h"
 
 namespace ps2 {
 	using namespace colors;
@@ -70,6 +72,76 @@ namespace ps2 {
 		return list;
 	}
 
+	namespace {
+		constexpr const char *FileHeader = "OpenSpades servers 1\n";
+	}
+
+	std::string ServerList::Write() const {
+		// a line for each, with tabs in between
+		std::string text = FileHeader;
+		std::vector<ServerEntry> sorted = servers;
+		std::stable_sort(sorted.begin(), sorted.end(), [](const ServerEntry &a, const ServerEntry &b) {
+			return a.players > b.players;
+		});
+		for (const ServerEntry &s : sorted) {
+			std::string line;
+			for (const std::string *part : {&s.address, &s.version, &s.name, &s.map, &s.mode}) {
+				for (char c : *part)
+					line += static_cast<unsigned char>(c) < ' ' ? ' ' : c;
+				line += '\t';
+			}
+			line += std::to_string(s.maxPlayers) + '\n';
+			if (text.size() + line.size() > MostText)
+				break;
+			text += line;
+		}
+		return text;
+	}
+
+	void ServerList::Read(const std::string &text) {
+		std::size_t start = std::string(FileHeader).size();
+		if (text.compare(0, start, FileHeader) != 0)
+			return;
+		servers.clear();
+		// a line without an end was cut off
+		for (std::size_t end; (end = text.find('\n', start)) != std::string::npos; start = end + 1) {
+			ServerEntry s;
+			s.ping = s.players = 0;
+			std::size_t at = start;
+			for (std::string *part : {&s.address, &s.version, &s.name, &s.map, &s.mode}) {
+				const std::size_t tab = text.find('\t', at);
+				if (tab == std::string::npos || tab > end)
+					break;
+				*part = text.substr(at, tab - at);
+				at = tab + 1;
+			}
+			s.maxPlayers = std::atoi(text.c_str() + at);
+			if (!s.address.empty() && !s.name.empty())
+				servers.push_back(s);
+		}
+		remembered = true;
+		Kept();
+	}
+
+	std::set<std::string> ServerList::GetAddresses() const {
+		std::set<std::string> out;
+		for (const ServerEntry &s : servers)
+			out.insert(s.address);
+		return out;
+	}
+
+	bool ServerList::IsWorthKeeping(bool always) const {
+		if (servers.empty() || remembered)
+			return false;
+		const std::set<std::string> now = GetAddresses();
+		std::size_t changes = 0;
+		for (const std::string &a : now)
+			changes += !kept.count(a);
+		for (const std::string &a : kept)
+			changes += !now.count(a);
+		return changes > (always ? 0 : now.size() / 8);
+	}
+
 	void ServerList::Sort() {
 		const std::string address =
 		  servers.empty() ? std::string() : servers[selected].address;
@@ -92,7 +164,7 @@ namespace ps2 {
 
 	void ServerList::Merge(std::vector<ServerEntry> list) {
 		if (list.empty()) {
-			problems.push_back(std::string(Sources[source]) + ": no servers in its answer");
+			problems.push_back(Say("{0}: no servers in its answer", Sources[source]));
 			return;
 		}
 		if (!arrived) {
@@ -108,6 +180,7 @@ namespace ps2 {
 			}
 			first = 0;
 			servers.swap(list);
+			remembered = false;
 		} else {
 			std::set<std::string> known;
 			for (const ServerEntry &s : servers)
@@ -150,6 +223,7 @@ namespace ps2 {
 		const bool ready = network.GetState() == Network::State::Ready;
 		if (network.GetState() == Network::State::NoAdapter)
 			network.Retry();
+		troubled = ready || network.GetState() == Network::State::Starting ? 0.f : troubled + dt;
 		const Network::Job job = network.GetJob();
 		const bool over = job == Network::Job::Done || job == Network::Job::Failed;
 		switch (state) {
@@ -177,6 +251,12 @@ namespace ps2 {
 				if ((retry -= dt) <= 0.f)
 					state = State::Waiting;
 				break;
+			case State::WaitingToJoin:
+				if (ready) {
+					state = State::Waiting;
+					return Result::Join;
+				}
+				break;
 			case State::WaitingToFind:
 				if (ready) {
 					// `aos://` and the port are not for the name server
@@ -191,7 +271,7 @@ namespace ps2 {
 				if (over) {
 					problems.assign(1, chosen.name + ": " + network.GetProblem());
 					const std::string number = network.TakeResult();
-					state = servers.empty() ? State::Waiting : State::Ready;
+					state = servers.empty() || remembered ? State::Waiting : State::Ready;
 					if (number.empty()) {
 						state = State::NotFound;
 						break;
@@ -211,7 +291,7 @@ namespace ps2 {
 			network.Cancel();
 			// what was on its way has to be asked for again
 			if (state != State::Ready)
-				state = servers.empty() ? State::Waiting : State::Ready;
+				state = servers.empty() || remembered ? State::Waiting : State::Ready;
 			return Result::Close;
 		}
 		if (buttons.pressed & ButtonSquare)
@@ -237,44 +317,50 @@ namespace ps2 {
 		KeepInView();
 		if (buttons.pressed & ButtonCross) {
 			network.Cancel();
-			state = State::Ready;
 			chosen = servers[selected];
+			if (!ready) {
+				state = State::WaitingToJoin;
+				return Result::None;
+			}
+			state = remembered ? State::Waiting : State::Ready;
 			return Result::Join;
 		}
 		return Result::None;
 	}
 
 	std::string ServerList::DescribeState() const {
+		if (state == State::WaitingToJoin)
+			return Tr("Joining when the network is ready...");
 		if (network.GetState() != Network::State::Ready)
-			return Network::Describe(network.GetState());
+			return Tr(Network::Describe(network.GetState()));
 		switch (state) {
-			case State::Waiting: return "Getting the list of servers...";
+			case State::WaitingToJoin:
+			case State::Waiting: return Tr("Getting the list of servers...");
 			case State::Fetching:
 				if (!arrived)
-					return std::string(network.GetStep() == Network::Step::Receive ? "Getting the list of "
-					                                                               : "Asking ") +
-					       Sources[source] + "...";
+					return Say(network.GetStep() == Network::Step::Receive ? "Getting the list of {0}..."
+					                                                       : "Asking {0}...",
+					           Sources[source]);
 				break;
 			case State::Failed:
-				return servers.empty() ? "The list of servers did not arrive."
-				                       : "No new list arrived. This is the last one.";
+				return Tr(servers.empty() ? "The list of servers did not arrive."
+				                          : "No new list arrived. This is the last one.");
 			case State::WaitingToFind:
-			case State::Finding: return "Looking for " + chosen.name + "...";
-			case State::NotFound: return chosen.name + " was not found.";
+			case State::Finding: return Say("Looking for {0}...", chosen.name);
+			case State::NotFound: return Say("{0} was not found.", chosen.name);
 			case State::Ready: break;
 		}
 		int players = 0;
 		for (const ServerEntry &s : servers)
 			players += s.players;
-		const auto count = [](int n, const char *what) {
-			return std::to_string(n) + " " + what + (n == 1 ? "" : "s");
-		};
-		std::string text = count(servers.size(), "server") + ", " + count(players, "player");
+		std::string text =
+		  Say(servers.size() == 1 ? "{0} server" : "{0} servers", std::to_string(servers.size())) +
+		  ", " + Say(players == 1 ? "{0} player" : "{0} players", std::to_string(players));
 		if (state == State::Fetching)
 			text += "...";
 		else if (!problems.empty() && arrived)
-			text += " (" + std::to_string(arrived) + " of " + std::to_string(NumSources) +
-			        " sites answered)";
+			text += " " + Say("({0} of {1} sites answered)", std::to_string(arrived),
+			                  std::to_string(NumSources));
 		return text;
 	}
 
@@ -284,50 +370,51 @@ namespace ps2 {
 			case Network::State::NoAdapter:
 				switch (network.GetFault()) {
 					case Network::Fault::Silent:
-						lines = {"The machine itself says that it has no network adapter. Every",
-						         "PlayStation 2 answers something, so this is an emulator, and its",
-						         "own PS2 network adapter is off or could not start.",
+						lines = {Tr("The machine itself says that it has no network adapter. Every"),
+						         Tr("PlayStation 2 answers something, so this is an emulator, and its"),
+						         Tr("own PS2 network adapter is off or could not start."),
 						         "",
-						         "ARMSX2: pause button, Features, Network Play, \"Online (Sockets)\"."};
+						         Tr("ARMSX2: pause button, Features, Network Play, \"Online (Sockets)\".")};
 						break;
 					case Network::Fault::NoPort:
-						lines = {"There is an adapter, but only its hard disk is switched on.",
-						         "In an emulator, switch on its PS2 network (Ethernet) too."};
+						lines = {Tr("There is an adapter, but only its hard disk is switched on."),
+						         Tr("In an emulator, switch on its PS2 network (Ethernet) too.")};
 						break;
 					case Network::Fault::Driver:
-						lines = {"There is an adapter, but the game could not start it.",
-						         "Please report the line below."};
+						lines = {Tr("There is an adapter, but the game could not start it."),
+						         Tr("Please report the line below.")};
 						break;
 					default:
-						lines = {"The game needs the network port of a slim PlayStation 2,",
-						         "or the network adapter of an older one."};
+						lines = {Tr("The game needs the network port of a slim PlayStation 2,"),
+						         Tr("or the network adapter of an older one.")};
 						break;
 				}
 				lines.push_back("");
-				lines.push_back("The game keeps looking for the adapter while you are here.");
-				lines.push_back("Playing offline works without it.");
+				lines.push_back(Tr("The game keeps looking for the adapter while you are here."));
+				lines.push_back(Tr("Playing offline works without it."));
 				if (!network.GetDetails().empty())
 					lines.push_back("(" + network.GetDetails() + ")");
 				break;
 			case Network::State::NoCable:
-				lines = {"Connect the network port to a router, or to a PC that",
-				         "shares its internet connection."};
+				lines = {Tr("Connect the network port to a router, or to a PC that"),
+				         Tr("shares its internet connection.")};
 				break;
 			case Network::State::NoAddress:
-				lines = {"This takes a few seconds. If it does not go on, the router does not",
-				         "give out addresses (DHCP). uLaunchELF's network settings on",
-				         "a memory card work without that."};
+				lines = {Tr("This takes a few seconds. If it does not go on, the router does not"),
+				         Tr("give out addresses (DHCP). uLaunchELF's network settings on"),
+				         Tr("a memory card work without that.")};
 				break;
 			case Network::State::Ready:
 				lines = problems;
 				if (state == State::Failed) {
 					lines.push_back("");
-					lines.push_back("Next try in " +
-					                std::to_string(static_cast<int>(std::max(retry, 0.f)) + 1) +
-					                " s. Triangle tries again now.");
+					lines.push_back(
+					  Say("Next try in {0} s. Triangle tries again now.",
+					      std::to_string(static_cast<int>(std::max(retry, 0.f)) + 1)));
 				}
 				if (state == State::Failed || state == State::NotFound) {
-					lines.push_back("Square: type the address of a server, and join it without the list.");
+					lines.push_back(
+					  Tr("Square: type the address of a server, and join it without the list."));
 					lines.push_back("(" + network.GetDetails() + ")");
 				}
 				break;
@@ -343,7 +430,7 @@ namespace ps2 {
 	void ServerList::Draw(Gfx &gfx, bool wide) const {
 		gfx.SetSqueeze(wide ? WideSqueeze : 1.f, ViewW * 0.5f);
 		gfx.Rect(Left, Top, Width, Height, Panel);
-		DrawText(gfx, NameX, Top + 10.f, "Servers", White);
+		DrawText(gfx, NameX, Top + 10.f, Tr("Servers"), White);
 		DrawTextRight(gfx, PingRight, Top + 10.f, FitText(DescribeState(), 440.f).c_str(),
 		              state == State::Failed || state == State::NotFound ? Red : Grey);
 
@@ -351,13 +438,15 @@ namespace ps2 {
 		                             order == Order::Players ? White : Grey, Grey,
 		                             order == Order::Ping ? White : Grey};
 		const float y0 = Top + 35.f;
-		DrawText(gfx, NameX, y0, "Name", columns[0]);
-		DrawTextRight(gfx, PlayersRight, y0, "Players", columns[1]);
-		DrawText(gfx, MapX, y0, "Map", Grey);
-		DrawText(gfx, ModeX, y0, "Mode", Grey);
+		DrawText(gfx, NameX, y0, Tr("Name"), columns[0]);
+		DrawTextRight(gfx, PlayersRight, y0, Tr("Players"), columns[1]);
+		DrawText(gfx, MapX, y0, Tr("Map"), Grey);
+		DrawText(gfx, ModeX, y0, Tr("Mode"), Grey);
 		DrawTextRight(gfx, PingRight, y0, "Ping", columns[3]);
 
-		const int count = static_cast<int>(servers.size());
+		// With last time's servers, one can wait a moment for the network, but not longer.
+		const bool trouble = remembered && troubled > 8.f;
+		const int count = trouble ? 0 : static_cast<int>(servers.size());
 		if (count == 0)
 			DrawHelp(gfx);
 		for (int i = first; i < count && i < first + Rows; i++) {
@@ -367,15 +456,19 @@ namespace ps2 {
 				gfx.Rect(Left + 6.f, y - 1.f, Width - 12.f, RowHeight, Selected);
 			// full and empty ones are less interesting
 			const uint32_t color = i == selected                                  ? Yellow
+			                       : remembered                                 ? White
 			                       : s.players == 0 || s.players >= s.maxPlayers ? RGBA(96, 96, 96)
 			                                                                     : White;
 			DrawText(gfx, NameX, y, FitText(s.name, 226.f).c_str(), color);
 			DrawTextRight(gfx, PlayersRight, y,
-			              (std::to_string(s.players) + " / " + std::to_string(s.maxPlayers)).c_str(),
+			              ((remembered ? "-" : std::to_string(s.players)) + " / " +
+			               std::to_string(s.maxPlayers))
+			                .c_str(),
 			              color);
 			DrawText(gfx, MapX, y, FitText(s.map, ModeX - MapX - 8.f).c_str(), color);
 			DrawText(gfx, ModeX, y, FitText(s.mode, 68.f).c_str(), color);
-			DrawTextRight(gfx, PingRight, y, std::to_string(s.ping).c_str(), color);
+			DrawTextRight(gfx, PingRight, y, remembered ? "-" : std::to_string(s.ping).c_str(),
+			              color);
 		}
 		if (count > Rows) {
 			// how much of the list this is
@@ -384,7 +477,7 @@ namespace ps2 {
 			         length, Grey);
 		}
 		DrawText(gfx, NameX, Top + Height - 26.f,
-		         "Cross: join   Square: address   Triangle: refresh   Select: sort   Circle: back",
+		         Tr("Cross: join   Square: address   Triangle: refresh   Select: sort   Circle: back"),
 		         Grey);
 	}
 } // namespace ps2

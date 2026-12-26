@@ -6,11 +6,36 @@
 #include "assets.h"
 
 namespace ps2 {
+	namespace {
+		constexpr int NumAscii = '~' - ' ' + 1;
+
+		/** The picture of the next letter, or null if the font does not have it. */
+		const GlyphRect *NextGlyph(const char *&text) {
+			const unsigned char c = static_cast<unsigned char>(*text++);
+			if (c >= ' ' && c <= '~')
+				return &TextGlyphs[c - ' '];
+			// two bytes for U+00A1 to U+00FF
+			const unsigned char next = static_cast<unsigned char>(*text);
+			if ((c != 0xc2 && c != 0xc3) || next < 0x80 || next >= 0xc0)
+				return nullptr;
+			text++;
+			const int code = ((c & 3) << 6) | (next & 0x3f);
+			return code > 0xa0 ? &TextGlyphs[NumAscii + code - 0xa1] : nullptr;
+		}
+		/** Takes the last letter away, however many bytes it has. */
+		void RemoveLast(std::string &text) {
+			while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xc0) == 0x80)
+				text.pop_back();
+			if (!text.empty())
+				text.pop_back();
+		}
+	} // namespace
+
 	float TextWidth(const char *text) {
 		float width = 0.f;
-		for (; *text; text++)
-			if (*text >= ' ' && *text <= '~')
-				width += TextGlyphs[*text - ' '].advance;
+		while (*text)
+			if (const GlyphRect *const g = NextGlyph(text))
+				width += g->advance;
 		return width;
 	}
 
@@ -18,13 +43,13 @@ namespace ps2 {
 		const float start = x;
 		x = floorf(x);
 		y = floorf(y);
-		for (; *text; text++) {
-			if (*text < ' ' || *text > '~')
+		while (*text) {
+			const GlyphRect *const g = NextGlyph(text);
+			if (!g)
 				continue;
-			const GlyphRect &g = TextGlyphs[*text - ' '];
-			if (g.w)
-				gfx.Image(x - 1.f, y, g.w, g.h, g.x, g.y, g.w, g.h, color);
-			x += g.advance;
+			if (g->w)
+				gfx.Image(x - 1.f + g->left, y + g->top, g->w, g->h, g->x, g->y, g->w, g->h, color);
+			x += g->advance;
 		}
 		return x - start;
 	}
@@ -41,24 +66,26 @@ namespace ps2 {
 			return text;
 		std::string out = text;
 		while (!out.empty() && TextWidth((out + "...").c_str()) > width)
-			out.pop_back();
+			RemoveLast(out);
 		return out + "...";
 	}
 
 	std::string PlainText(const std::string &text) {
-		// U+00C0 to U+00FF
-		static const char letters[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
 		std::string out;
-		for (std::size_t i = 0; i < text.size(); i++) {
+		for (std::size_t i = 0; i < text.size();) {
 			const unsigned char c = static_cast<unsigned char>(text[i]);
-			if (c < 0x80) {
-				out += static_cast<char>(c);
-			} else if (c >= 0xc0) {
-				const unsigned char next =
-				  i + 1 < text.size() ? static_cast<unsigned char>(text[i + 1]) : 0;
-				out += c == 0xc3 && next >= 0x80 && next < 0xc0 ? letters[next - 0x80] : '?';
-			}
-			// 0x80 to 0xbf only continue a letter
+			std::size_t length = 1;
+			while (c >= 0x80 && i + length < text.size() &&
+			       (static_cast<unsigned char>(text[i + length]) & 0xc0) == 0x80)
+				length++;
+			const std::string letter = text.substr(i, length);
+			i += length;
+			const char *rest = letter.c_str();
+			const GlyphRect *const g = c < 0x80 ? nullptr : NextGlyph(rest);
+			if (c < 0x80 || (g && g->w && !*rest))
+				out += letter;
+			else if (c >= 0xc0) // 0x80 to 0xbf only continue a letter
+				out += letter == "\u00a0" ? ' ' : '?';
 		}
 		return out;
 	}
