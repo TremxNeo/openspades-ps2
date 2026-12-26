@@ -51,6 +51,9 @@ emulators, all controls and settings, and how the aim assist works.
 
 ## State
 
+The current one is build 14 of 26 December 2026. [All builds](ps2/BUILDS.md) lists what each
+one brought, and what was wrong with it.
+
 - Builds up to 4 ran on a real PlayStation 2. Everything since then has only
   been tested in emulators, so reports from consoles are welcome.
 - The aim assist is on unless you change it, online as well. It only slows the stick down
