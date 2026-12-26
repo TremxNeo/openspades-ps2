@@ -104,7 +104,12 @@ namespace ps2 {
 		middle[1] = (corner + height * 0.5f) * Fractions;
 		size[0] = width * 0.5f / cam.tanX * Fractions;
 		size[1] = height * 0.5f / cam.tanY * Fractions;
-		middle[2] = middle[3] = size[2] = size[3] = 0.f;
+		// Water that splashes up past the eye, or a piece of the block right in front of it,
+		// would cover half of the picture otherwise.
+		constexpr float LargestForDistance = 0.05f;
+		size[2] = size[0] * LargestForDistance;
+		size[3] = size[1] * LargestForDistance;
+		middle[2] = middle[3] = 0.f;
 		fog[0] = static_cast<float>(atmosphere.fogColor.x);
 		fog[1] = static_cast<float>(atmosphere.fogColor.y);
 		fog[2] = static_cast<float>(atmosphere.fogColor.z);
@@ -168,6 +173,8 @@ namespace ps2 {
 			             "vaddz.z  $vf8, $vf0, $vf6z\n"
 			             "vaddz.z  $vf9, $vf0, $vf6z\n"
 			             "vmaxz.xy $vf7, $vf7, $vf19z\n"
+			             "vminiz.x $vf7, $vf7, $vf16z\n"
+			             "vminiw.y $vf7, $vf7, $vf16w\n"
 			             "vwaitq\n"
 			             "vmulq.x  $vf5, $vf19, $Q\n"
 			             "vsub.xy  $vf8, $vf20, $vf7\n"
@@ -207,8 +214,8 @@ namespace ps2 {
 				continue;
 			const float q = 1.f / at[3];
 			const float x = middle[0] + at[0] * scale[0] * q, y = middle[1] + at[1] * scale[1] * q;
-			const float w = std::max(size[0] * q * dot->radius, smallest),
-			            h = std::max(size[1] * q * dot->radius, smallest);
+			const float w = std::min(std::max(size[0] * q * dot->radius, smallest), size[2]),
+			            h = std::min(std::max(size[1] * q * dot->radius, smallest), size[3]);
 			const float dx = dot->x - eye[0], dy = dot->y - eye[1];
 			const Atmosphere::Seen &s =
 			  seen[static_cast<int>(std::min(sqrtf(dx * dx + dy * dy) * steps, mostSteps))];

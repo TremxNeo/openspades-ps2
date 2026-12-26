@@ -426,7 +426,7 @@ namespace {
 			float x, y;
 			cam.ViewToScreen(v, x, y);
 			auto part = [&](int word, int shift) { return ((words[word] >> shift) & 0xffff) / 16.f - 1000.f; };
-			const float half = std::max(0.1f / v.z * ViewW * 0.5f / cam.tanX, 1.f);
+			const float half = std::max(std::min(0.1f / v.z, 0.05f) * ViewW * 0.5f / cam.tanX, 1.f);
 			wrong += fabsf((part(2, 0) + part(3, 0)) * 0.5f - x) > 0.2f ||
 			         fabsf((part(2, 16) + part(3, 16)) * 0.5f - y) > 0.2f ||
 			         fabsf((part(3, 0) - part(2, 0)) * 0.5f - half) > 0.1f ||
