@@ -1185,8 +1185,8 @@ namespace spades {
 					cells = GetWorld()->CubeLine(pos1, pos2, 50);
 
 					for (size_t i = 0; i < cells.size(); i++) {
-						if (!GetWorld()->GetMap()->IsSolidWrapped(cells[i].x, cells[i].y,
-						                                          cells[i].z)) {
+						// Servers draw markers with lines in front of others, all at the same time.
+						if (!GetWorld()->WillBeSolid(cells[i])) {
 							GetWorld()->CreateBlock(cells[i], col);
 						}
 					}

@@ -141,6 +141,11 @@ namespace spades {
 
 			void CreateBlock(IntVector3 pos, IntVector3 color);
 			void DestroyBlock(std::vector<IntVector3> &pos);
+			/**
+			 * Whether there is a block after everything that `CreateBlock` and `DestroyBlock`
+			 * have been told, which the map only hears of in `Advance`.
+			 */
+			bool WillBeSolid(IntVector3 pos) const;
 
 			struct WeaponRayCastResult {
 				bool hit, startSolid;

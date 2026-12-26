@@ -33,6 +33,7 @@ namespace ps2 {
 		  {"field_of_view", &Settings::field, 0, Settings::NumFields},
 		  {"language", &Settings::language, 0, NumLanguages},
 		  {"assist", &Settings::assist, 0, Settings::NumAssists},
+		  {"name_tags", &Settings::nameTags, 0, Settings::NumNameTags},
 		};
 		constexpr Switch Switches[] = {
 		  {"invert_look", &Settings::invertLook},   {"hold_to_crouch", &Settings::holdToCrouch},

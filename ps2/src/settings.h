@@ -56,6 +56,10 @@ namespace ps2 {
 		bool damageNumbers = true;
 		/** The compass, and where one's team is, on servers that allow it. */
 		bool teamMarkers = true;
+		/** Above others of one's team: their names, only the arrows of such servers, or nothing. */
+		enum NameTags { NamesOn, ArrowsOnly, NamesOff, NumNameTags };
+		static constexpr const char *NameTagNames[NumNameTags] = {"On", "Arrows only", "Off"};
+		int nameTags = NamesOn;
 
 		enum class SmallMap { Near, Far, Off };
 		SmallMap smallMap = SmallMap::Near;

@@ -129,6 +129,8 @@ namespace ps2 {
 		DrawMapIcons(gfx, world, viewpoint, 0.f, 0.f, Left, Top, Width / MapSize, Height / MapSize,
 		             Width, Height);
 		DrawNames(gfx, world, viewpoint);
+		viewpoint.tracers->Draw(gfx, 0.f, 0.f, Left, Top, Width / MapSize, Height / MapSize, Width,
+		                        Height);
 
 		static const char *const smallMap[] = {"near", "far", "off"};
 		const float x = Left + Width + 18.f;

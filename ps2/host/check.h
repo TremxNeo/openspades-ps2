@@ -60,3 +60,5 @@ int CheckOnline(const char *address, const ps2::Assets &assets, ps2::HostGfx &gf
                 const std::string &out);
 int CheckExtensions(const char *address, const ps2::Assets &assets, ps2::HostGfx &gfx,
                     const std::string &out);
+int CheckMarkers(const char *address, const ps2::Assets &assets, ps2::HostGfx &gfx,
+                 const std::string &out);

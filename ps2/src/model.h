@@ -105,6 +105,7 @@ namespace ps2 {
 	public:
 		/** @param canHideLight is what `Gfx` says. */
 		ModelRenderer(const Camera &cam, const Atmosphere &atmosphere, bool canHideLight = true);
+		bool CanHideLight() const { return canHideLight; }
 
 		/** For what is held right in front of the eye, instead of `WorldDepth`. */
 		static constexpr float HeldDepth = 0.05f;

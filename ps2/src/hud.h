@@ -9,6 +9,7 @@
 #include <Client/World.h>
 
 #include "gfx.h"
+#include "map_tracers.h"
 #include "settings.h"
 #include "surface_map.h"
 
@@ -31,6 +32,8 @@ namespace ps2 {
 		/** Whose eyes these are, or -1. */
 		int player;
 		std::vector<MapMark> marks;
+		/** They come on top of everything else, also of the names. */
+		const MapTracers *tracers;
 	};
 
 	/**
@@ -93,6 +96,8 @@ namespace ps2 {
 		void Update(float dt, Settings::SmallMap smallMap);
 
 		void ShowAlert(const std::string &text, AlertType type, float seconds = 1.5f);
+		/** It has been done, if it is still shown. */
+		void HideAlert(const std::string &text);
 		/** `direction` points at whatever hurt the player. */
 		void AddHurt(spades::Vector3 direction);
 

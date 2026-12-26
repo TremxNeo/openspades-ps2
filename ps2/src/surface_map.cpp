@@ -68,6 +68,10 @@ namespace ps2 {
 		return spades::MakeVector3(shown(light.x), shown(light.y), shown(light.z));
 	}
 
+	spades::Vector3 SurfaceMap::CloseLight() const {
+		return flashlights ? flashlights->CloseLight() : spades::MakeVector3(0.f, 0.f, 0.f);
+	}
+
 	bool SurfaceMap::IsVisible(spades::Vector3 eye, spades::Vector3 point) const {
 		// one column of blocks at a time
 		const spades::Vector3 d = point - eye;

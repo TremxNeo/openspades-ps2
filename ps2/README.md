@@ -85,7 +85,8 @@ Of the protocol extensions that newer servers offer, this version has:
   names and arrows above them, through walls too, the outlines of players that the server
   has marked, and pings: marks on a place or a player that your team sees for a while. A
   server chooses which of these there are, and without its permission there are none.
-  "Compass and team" on the page "Online" hides them.
+  "Compass and team" on the page "Online" hides them, and "Name tags" only the names, or
+  the names and the arrows.
 - **Daytime and Weather**: a server can make it night. It is then dark except where a lamp,
   a shot or an explosion lights the map, and D-pad right is your flashlight. The first
   version of this extension has no weather yet, only the time, so neither has the game.
@@ -122,7 +123,8 @@ While you watch others online, L1 and R1 choose whom.
 **Keys that servers ask for**: some servers have doors, lifts and other things that wait for
 a key of the PC version, such as "Press [E] to open". A server cannot see keys. It sees what
 they do: E copies a colour, and V walks quietly. Here, D-pad down is E, or Square with a
-block in your hands. L3 is V while you stand still. When the server's texts name such a key,
+block in your hands. L3 is V while you stand still. On servers with piqueserver's
+`markers.py`, L3 twice shows your team on their maps where you look. When the server's texts name such a key,
 the game writes the PS2's button there instead.
 
 **Quick messages**: hold R3, point at one with the right stick, and let go of R3. L1 and R1
@@ -133,7 +135,8 @@ the stick go back to the middle first. On a touch screen, tap R3 instead: the me
 open, Cross says it, and Circle closes it.
 
 The map shows your teammates with their names. Where many are close together, only the
-nearest to you have one.
+nearest to you have one. Lines on it and on the small map are shots, those of both teams, as
+in OpenSpades.
 
 ## Settings
 
@@ -239,6 +242,10 @@ of them, and its changes are the model for these:
 - Spectators fell and moved like players, and a reload went on after death.
 - The map comes a little sooner from servers that are far away.
 
+Fixed there, too, but not in ZeroSpades: when a server draws several lines of blocks over each
+other at the same moment, the first one stays in front, as on the server. The markers of
+piqueserver were all black before.
+
 Carried over by hand, because the originals are scripts or need the desktop
 client: how held items move, aim, recoil and reload (`view_weapon.cpp`, from
 `ClientPlayer` and the weapon skins), how players look, with one's own body below the
@@ -297,6 +304,7 @@ Written for the PS2, in `ps2/src/`:
   to spare video memory, starts over in black, and adds the picture back only where some
   lamp, shot or explosion lights it. The same corners of `flashlights.cpp` and
   `flashes.cpp` that light the map by day say where.
+- `map_tracers.cpp`: the lines of shots on both maps, after `MapViewTracer`.
 - `pace.cpp`: an emulator that cannot keep up runs in slow motion, together with the
   console's clock. Online, the game compares that clock with the server's. Then it
   moves on by the time that has really passed, and the FPS counter shows how many

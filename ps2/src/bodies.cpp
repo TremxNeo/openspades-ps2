@@ -303,18 +303,21 @@ namespace ps2 {
 			// One sees one's own shadow, which the PC version leaves out.
 			const bool isHidden = p->GetId() == hidden;
 			const bool visible = !isHidden && IsInView(cam, eye, 3.5f, distance);
+			const bool seesSelf =
+			  isHidden && IsInView(cam, eye + MakeVector3(0, 0, 1.2f), 1.8f, distance);
 			const bool hasShadow = isShadowInView(eye);
-			if (!visible && !hasShadow)
+			if (!visible && !seesSelf && !hasShadow)
 				continue;
 			const Vector3 light = surface.LightAt(eye), lamps = renderer.GetLamps(surface, eye);
 			const std::size_t firstPart = shown.size();
-			ForEachPart(world, *p, IsFar(cam, eye) ? models->far : models->near,
-			            [&](const Model &model, const Matrix4 &matrix, const Vector3 &color) {
-				            shown.push_back({&model, matrix, color, light, lamps, visible});
-			            });
+			if (visible || hasShadow)
+				ForEachPart(world, *p, IsFar(cam, eye) ? models->far : models->near,
+				            [&](const Model &model, const Matrix4 &matrix, const Vector3 &color) {
+					            shown.push_back({&model, matrix, color, light, lamps, visible});
+				            });
 			if (hasShadow)
 				addShadow(eye, firstPart);
-			if (isHidden && IsInView(cam, eye + MakeVector3(0, 0, 1.2f), 1.8f, distance)) {
+			if (seesSelf) {
 				// what one sees of oneself: the arms are up to `ViewWeapon`, and all of it is
 				// far enough behind the eye to look past it
 				const Matrix4 behind = Matrix4::Translate(p->GetFront2D() * -BehindEye);
@@ -322,11 +325,18 @@ namespace ps2 {
 				const bool crouch = p->GetInput().crouch;
 				const Pose pose = GetPose(*p);
 				const Parts &parts = models->near;
+				// The edge of the beam is on the feet, and the rest gets less than the hands. Without
+				// depth, parts that are hidden would shine through, and this close one would see it.
+				// But then the light of the ground behind the legs shines on them as well.
+				Vector3 lit = lamps;
+				if (atmosphere.IsNight())
+					lit = renderer.CanHideLight() ? lamps + surface.CloseLight() * .4f
+					                              : MakeVector3(0.f, 0.f, 0.f);
 				for (const Matrix4 &leg : pose.legs)
 					shown.push_back({crouch ? &parts.legCrouch : &parts.leg, behind * leg * Voxels(), color,
-					                 light, lamps, true});
+					                 light, lit, true});
 				shown.push_back({crouch ? &parts.torsoCrouch : &parts.torso,
-				                 behind * pose.torso * Voxels(), color, light, lamps, true});
+				                 behind * pose.torso * Voxels(), color, light, lit, true});
 			}
 			if (!isHidden && i < states.size() && states[i].flash > 0.f) {
 				renderer.SetLight(MakeVector3(1.f, 1.f, 1.f));

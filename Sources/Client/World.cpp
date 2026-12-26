@@ -337,6 +337,14 @@ namespace spades {
 			}
 		}
 
+		bool World::WillBeSolid(spades::IntVector3 pos) const {
+			const CellPos cell(pos.x, pos.y, pos.z);
+			if (createdBlocks.find(cell) != createdBlocks.end())
+				return true;
+			return destroyedBlocks.find(cell) == destroyedBlocks.end() &&
+			       map->IsSolidWrapped(pos.x, pos.y, pos.z);
+		}
+
 		World::PlayerPersistent &World::GetPlayerPersistent(int index) {
 			SPAssert(index >= 0);
 			SPAssert(index < players.size());

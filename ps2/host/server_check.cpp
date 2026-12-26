@@ -204,12 +204,13 @@ namespace {
 		Bodies bodies(assets);
 		TeamMarks marks;
 		std::vector<uint32_t> last;
+		int tags = Settings::NamesOn;
 		// how many pixels are other ones than in the picture before
 		const auto shot = [&](const char *name) {
 			gfx.Clear();
 			gfx.Scene(view.GetScene(), Solids());
 			const TeamMarks::Viewer viewer = {world, &*world.GetPlayer(0), cam,
-			                                  MakeVector3(92.f, 99.f, 55.f), true, 0.f, false};
+			                                  MakeVector3(92.f, 99.f, 55.f), true, tags, 0.f, false};
 			marks.DrawBodies(gfx, viewer, bodies, air);
 			marks.Draw(gfx, viewer);
 			if (name)
@@ -223,9 +224,21 @@ namespace {
 			last = picture;
 			return changed;
 		};
+		tags = Settings::NamesOff;
 		shot(nullptr);
 		marks.state.ApplyConfig(Teamplay::FeatureTeamESP, 0.f, -1.f);
+		const int noTags = shot(nullptr);
+		tags = Settings::ArrowsOnly;
+		const int arrows = shot("marks_arrows");
+		tags = Settings::NamesOn;
+		const int names = shot(nullptr);
+		tags = Settings::NamesOff;
+		shot(nullptr);
+		tags = Settings::NamesOn;
 		const int team = shot(nullptr);
+		std::printf("     name tags change %d pixels when off, %d with arrows, %d more with names\n", noTags,
+		            arrows, names);
+		Check(noTags == 0 && arrows > 20 && names > 100, "names above the team can be switched off");
 		marks.state.ApplyConfig(Teamplay::FeatureTeamESP | Teamplay::FeatureCompassHud, 0.f, -1.f);
 		const int compass = shot(nullptr);
 		marks.state.SetMark(MakeMark(3, Endless, 1, 0));
@@ -243,8 +256,8 @@ namespace {
 		        pings > 500,
 		      "everything shows that a server allows");
 		std::vector<MapMark> onMap;
-		marks.AddTo(onMap, {world, &*world.GetPlayer(0), cam, MakeVector3(92.f, 99.f, 55.f), true, 0.f,
-		                    false});
+		marks.AddTo(onMap, {world, &*world.GetPlayer(0), cam, MakeVector3(92.f, 99.f, 55.f), true,
+		                    Settings::NamesOn, 0.f, false});
 		Check(onMap.size() == 1 && onMap[0].age > 1.f, "the map has only what is meant for it");
 	}
 } // namespace

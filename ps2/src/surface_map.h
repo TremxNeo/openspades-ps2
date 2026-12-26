@@ -116,6 +116,8 @@ namespace ps2 {
 		 * @param own is whether one's own counts, which `Gfx::Darken` knows about.
 		 */
 		spades::Vector3 LampsAt(spades::Vector3 position, bool own = false) const;
+		/** `Flashlights::CloseLight` */
+		spades::Vector3 CloseLight() const;
 		/** They shine on what is there, but not on the colours in here. */
 		void SetLamps(const Flashes *f, const Flashlights *l) {
 			flashes = f;

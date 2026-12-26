@@ -139,7 +139,7 @@ namespace ps2 {
 			opacity *= std::max(Smooth((20.f - v.z) / 6.f), Smooth((90.f - fromMiddle) / 40.f));
 		if (opacity < .03f)
 			return;
-		if (named) {
+		if (named && viewer.nameTags == Settings::NamesOn) {
 			y -= TextHeight - 2.f;
 			DrawLabel(gfx, x, y, FitText(PlainText(player.GetName()), 160.f), Lighter(color), opacity);
 		}
@@ -286,7 +286,7 @@ namespace ps2 {
 
 	void TeamMarks::Draw(Gfx &gfx, const Viewer &viewer) const {
 		World &world = viewer.world;
-		if (viewer.showTeam && state.CanShowTeam())
+		if (viewer.showTeam && state.CanShowTeam() && viewer.nameTags != Settings::NamesOff)
 			for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
 				auto player = world.GetPlayer(static_cast<unsigned int>(i));
 				if (!player || !player->IsAlive() || !IsInTeam(viewer, *player))

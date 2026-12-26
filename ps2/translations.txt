@@ -709,6 +709,12 @@ Compass and team
 If the server allows it
   es Si el servidor lo permite
   pt Se o servidor permitir
+Name tags
+  es Nombres de jugadores
+  pt Nomes dos jogadores
+Arrows only
+  es Solo flechas
+  pt Só setas
 YOU ARE MARKED
   es TE HAN MARCADO
   pt VOCÊ ESTÁ MARCADO

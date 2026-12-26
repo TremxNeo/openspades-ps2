@@ -21,6 +21,11 @@ namespace ps2 {
 		constexpr float AimingSpeed = 0.85f;
 
 		constexpr float JumpMemory = 0.12f;
+		/**
+		 * Who presses the stick also moves it a little. This soon after it was in the middle, or
+		 * after the last press, that is not walking, unless it goes this far.
+		 */
+		constexpr float LeanTime = 0.15f, PressAgainTime = 0.4f, MostLean = 0.7f;
 
 		/** Steps 1 to 10; 5 is normal speed. */
 		float SpeedFactor(int step) { return powf(1.18f, static_cast<float>(step - 5)); }
@@ -33,8 +38,8 @@ namespace ps2 {
 	} // namespace
 
 	void Controls::Reset() {
-		sprinting = crouching = walking = false;
-		jumpAge = 1.f;
+		sprinting = crouching = walking = holdsKey = false;
+		jumpAge = restAge = keyAge = 1.f;
 	}
 
 	Controls::Turn Controls::Look(const PadState &pad, float zoom, const AimAssist::Help &help,
@@ -89,8 +94,17 @@ namespace ps2 {
 			walking = false;
 		}
 
-		if (pressed & ButtonL3)
-			sprinting = !sprinting;
+		// Some servers wait for the V key, which one can also press without walking.
+		restAge = standing ? 0.f : restAge + dt;
+		keyAge = holdsKey ? 0.f : keyAge + dt;
+		if (pressed & ButtonL3) {
+			holdsKey = !sprinting && tilt < MostLean &&
+			           (restAge < LeanTime || keyAge < PressAgainTime);
+			if (!holdsKey)
+				sprinting = !sprinting;
+		} else if (!(pad.buttons & ButtonL3) || tilt >= MostLean) {
+			holdsKey = false;
+		}
 		if (!input.moveForward || (pressed & (ButtonR2 | ButtonL2)))
 			sprinting = false;
 
@@ -111,8 +125,8 @@ namespace ps2 {
 		input.crouch = crouching;
 		const spades::Vector3 v = player.GetVelocity();
 		input.sprint = sprinting && sqrtf(v.x * v.x + v.y * v.y) >= 0.1f;
-		// Some servers wait for the V key, which one can also press without walking.
-		input.sneak = !sprinting && (standing ? (pad.buttons & ButtonL3) != 0 : walking);
+		// between two presses, the server has to see that the key is up
+		input.sneak = !sprinting && (holdsKey || (walking && keyAge >= LeanTime));
 		return input;
 	}
 } // namespace ps2

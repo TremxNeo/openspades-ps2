@@ -37,7 +37,7 @@ namespace ps2 {
 		void Clear() {
 			lights.clear();
 			places.clear();
-			own.strength = 0.f;
+			SwitchOffOwn();
 		}
 		void Switch(int player, bool on);
 		void SetBeam(int player, const Beam &beam) { beams[player] = beam; }
@@ -73,10 +73,15 @@ namespace ps2 {
 		void SetOwn(const Beam &beam, spades::Vector3 lamp, spades::Vector3 front, float strength) {
 			own = {beam, lamp, front, strength};
 		}
+		void SwitchOffOwn() { own.strength = 0.f; }
 		/** The same as `LightAt` for that. Nobody asks about what is behind a wall. */
 		spades::Vector3 OwnLightAt(spades::Vector3 position) const {
 			return own.strength > 0.f ? LightAt(own.beam, own.lamp, own.front, position) * own.strength
 			                          : spades::MakeVector3(0.f, 0.f, 0.f);
+		}
+		/** What is as close to that lamp as one's own hands gets little of the beam. */
+		spades::Vector3 CloseLight() const {
+			return spades::MakeVector3(.5f, .42f, .35f) * own.strength;
 		}
 		/** The same for one of them, and whether or not there is something in its way. */
 		static spades::Vector3 LightAt(const Beam &beam, spades::Vector3 lamp, spades::Vector3 front,

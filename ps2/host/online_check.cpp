@@ -491,3 +491,114 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 	b.game.reset();
 	return failures;
 }
+
+/** For a server with piqueserver's markers.py: V twice marks the place that one looks at. */
+int CheckMarkers(const char *address, const Assets &assets, HostGfx &gfx, const std::string &out) {
+	Person a, b;
+	const auto wait = [&](float seconds, const std::function<bool()> &done) {
+		for (int i = 0; i < static_cast<int>(seconds * 60.f) && !done(); i++) {
+			for (Person *p : {&a, &b})
+				if (p->game)
+					p->game->Update(1.f / 60.f, p->pad);
+			usleep(1000000 / 60);
+		}
+		return done();
+	};
+	const auto idle = [&](int frames) { wait((frames + .5f) / 60.f, [] { return false; }); };
+	const auto join = [&](Person &p, const char *name, bool secondTeam) {
+		p.settings.name = name;
+		p.game.reset(new OnlineGame(
+		  spades::ServerAddress(address, spades::ProtocolVersion::v075), "Test server", p.settings,
+		  assets, p.audio, [] {}));
+		wait(15.f, [&] { return p.game->HasWorld(); });
+		idle(20);
+		for (uint32_t button : {secondTeam ? +ButtonDown : 0, +ButtonCross}) {
+			p.pad.buttons = button;
+			idle(3);
+			p.pad.buttons = 0;
+			idle(3);
+		}
+		return wait(5.f, [&] { return p.IsIn() && p.P().IsAlive(); });
+	};
+	Check(join(a, "Spotter", false) && join(b, "Enemy", true), "one player of each team joins");
+	if (!a.IsIn() || !b.IsIn())
+		return failures;
+	// a marker is made of blocks at the very top
+	const auto count = [](Person &p) {
+		const auto &map = p.game->GetWorld().GetMap();
+		int n = 0;
+		for (int x = 0; x < 512; x++)
+			for (int y = 0; y < 512; y++)
+				n += map->IsSolid(x, y, 0);
+		return n;
+	};
+	const auto save = [&](const char *name) {
+		// the small map needs some pictures until it knows of new blocks
+		for (int i = 0; i < 40; i++) {
+			gfx.Clear();
+			a.game->Render(gfx);
+		}
+		gfx.Save(out + "/" + name + ".ppm");
+	};
+	const auto press = [&](int down, int up, float lean) {
+		for (int i = 0; i < 2; i++) {
+			a.pad.buttons = ButtonL3;
+			a.pad.ly = lean;
+			idle(down);
+			a.pad.buttons = 0;
+			a.pad.ly = 0.f;
+			idle(up);
+		}
+	};
+	// at the ground
+	wait(3.f, [&] {
+		a.Face(a.P().GetEye() + MakeVector3(10.f, 0.f, 4.f));
+		return a.pad.rx == 0.f && a.pad.ry == 0.f;
+	});
+	a.pad.rx = a.pad.ry = 0.f;
+	idle(30);
+	const int before = count(a);
+	save("markers_before");
+	press(5, 4, 0.f);
+	Check(wait(1.f, [&] { return count(a) > before + 30; }), "L3 twice makes a marker");
+	idle(60);
+	int red = 0;
+	for (int x = 0; x < 512; x++)
+		for (int y = 0; y < 512; y++)
+			red += a.game->GetWorld().GetMap()->IsSolid(x, y, 0) &&
+			       (a.game->GetWorld().GetMap()->GetColor(x, y, 0) & 0xffffff) == 0x0000ff;
+	std::printf("     %d blocks, %d of them red, and %d for the other team\n", count(a) - before, red,
+	            count(b) - before);
+	Check(red > 20 && red < count(a) - before, "a red one with a black edge");
+	Check(count(b) == before, "which the other team does not get");
+	save("markers_small");
+	a.pad.buttons = ButtonUp;
+	idle(3);
+	a.pad.buttons = 0;
+	idle(30);
+	save("markers_map");
+	a.pad.buttons = ButtonUp;
+	idle(3);
+	a.pad.buttons = 0;
+
+	// the server wants 10 seconds between two of them
+	const auto walk = [&] {
+		idle(60 * 10);
+		a.pad.ry = 0.f;
+		// to another place each time, because the new one does not show on an old one
+		a.pad.rx = 1.f;
+		idle(24);
+		a.pad.rx = 0.f;
+		idle(10);
+	};
+	walk();
+	int now = count(a);
+	press(2, 2, 0.f);
+	Check(wait(1.f, [&] { return count(a) != now; }), "also when one is very quick");
+	walk();
+	now = count(a);
+	press(6, 5, -.45f);
+	Check(wait(1.f, [&] { return count(a) != now; }), "and when the stick leans a little meanwhile");
+	Check(!a.P().GetInput().sneak && !a.P().GetInput().sprint, "which does not start to sprint");
+	return failures;
+}

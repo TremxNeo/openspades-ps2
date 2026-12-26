@@ -467,7 +467,7 @@ namespace ps2 {
 		if (++aimCounter % 4)
 			return;
 		hudState.aimedAt.clear();
-		if (!IsAlive())
+		if (!IsAlive() || settings.nameTags != Settings::NamesOn)
 			return;
 		Player &player = GetPlayer();
 		const World::WeaponRayCastResult hit =
@@ -490,6 +490,7 @@ namespace ps2 {
 		        cam,
 		        watched ? watched->GetPosition() : MakeVector3(cam.x, cam.y, cam.z),
 		        settings.teamMarkers,
+		        settings.nameTags,
 		        IsAlive() ? viewWeapon->GetAimDownState() : 0.f,
 		        settings.IsWide()};
 	}

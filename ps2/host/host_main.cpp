@@ -167,7 +167,10 @@ int main(int argc, char **argv) {
 		s.gfx.SetSheet(pixels, SheetSize, SheetSize);
 	}
 	if (argc == 6)
-		return CheckExtensions(argv[4], assets, s.gfx, s.out) ? 1 : 0;
+		return (std::strcmp(argv[5], "markers") ? CheckExtensions : CheckMarkers)(argv[4], assets,
+		                                                                          s.gfx, s.out)
+		         ? 1
+		         : 0;
 	if (argc == 5 && !std::strcmp(argv[4], "night")) {
 		CheckNight(vxl, s.gfx, assets, s.out);
 		return failures ? 1 : 0;
@@ -262,6 +265,23 @@ int main(int argc, char **argv) {
 	walk.buttons = ButtonR2;
 	s.Run(walk, 0.1f);
 	Check(!s.audio.Has(SoundId::RifleFire), "no shooting while sprinting");
+	{
+		// twice, with the stick a little to one side all the time
+		PadState lean;
+		lean.lx = .4f;
+		int presses = 0;
+		bool before = false, sprints = false;
+		s.Idle(.5f);
+		for (int i = 0; i < 24; i++) {
+			lean.buttons = i / 6 % 2 ? ButtonL3 : 0;
+			s.Run(lean, 1.f / 60.f);
+			const auto input = s.P().GetInput();
+			presses += input.sneak && !before;
+			before = input.sneak;
+			sprints = sprints || input.sprint;
+		}
+		Check(presses >= 2 && !sprints, "also when that moves the stick a little");
+	}
 	s.Run(walk, 0.6f);
 	Check(!s.P().GetInput().sprint && s.audio.Has(SoundId::RifleFire),
 	      "R2 ends the sprint and then shoots");

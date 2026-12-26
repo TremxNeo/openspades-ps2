@@ -107,6 +107,7 @@ namespace ps2 {
 		std::unique_ptr<spades::client::World> world;
 		std::unique_ptr<SurfaceMap> surface;
 		std::unique_ptr<Effects> effects;
+		MapTracers mapTracers;
 		std::unique_ptr<Hud> hud;
 		std::unique_ptr<ViewWeapon> viewWeapon;
 		Bodies bodies;

@@ -58,6 +58,10 @@ namespace ps2 {
 		/** How long the right stick has been pushed all the way, in seconds. */
 		float edgeTime = 0.f;
 		bool sprinting = false, crouching = false, walking = false;
+		/** L3 is held as the V key of a PC, and not to sprint. */
+		bool holdsKey = false;
+		/** Time since the left stick was in the middle, and since that key was held. */
+		float restAge = 1.f, keyAge = 1.f;
 		/** Time since the jump button was pressed. */
 		float jumpAge = 1.f;
 	};

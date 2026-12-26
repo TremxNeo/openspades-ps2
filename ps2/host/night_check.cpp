@@ -126,6 +126,33 @@ namespace {
 		        all().most == 0,
 		      "an explosion lights up all around it for a moment");
 
+		{
+			// with the eyes of the one in the middle, who looks down
+			const Vector3 eye = world.GetPlayer(1)->GetEye();
+			const Vector3 front = world.GetPlayer(1)->GetFront2D() * .1f + MakeVector3(0, 0, 1);
+			const Camera own = Camera::Look(eye, front.Normalize(), 0.55f, 1.4286f);
+			const auto legs = [&](const char *name) {
+				view.Prepare(own, 128.f, 0.f);
+				gfx.Clear();
+				ModelRenderer renderer(own, *air, gfx.CanHideLight());
+				bodies.Draw(renderer, own, world, corpses, surface, *air, 1, 128.f);
+				gfx.Scene(view.GetScene(), renderer.Get());
+				renderer.KeepLit();
+				gfx.Darken(view.GetScene(), nullptr, nullptr, 0, renderer.Get());
+				renderer.Clear();
+				if (name)
+					gfx.Save(out + "/" + name + ".ppm");
+				return Light(gfx, 0, 0, HostGfx::Width, HostGfx::Height).average;
+			};
+			const float dark = legs(nullptr);
+			flashes.Add(eye + MakeVector3(-4.f, 3.f, 1.f), 10.f, 2.f, .4f);
+			const float lit = legs("night_own_explosion");
+			flashes.Clear();
+			std::printf("     one's own body: %.1f in the dark, %.1f next to an explosion\n", dark, lit);
+			Check(dark == 0.f && lit > 2.f, "an explosion shows one's own body");
+			view.Prepare(cam, 128.f, 0.f);
+		}
+
 		lights.Switch(2, true);
 		lights.Switch(3, true);
 		for (int i = 0; i < 60; i++)
@@ -158,7 +185,8 @@ namespace {
 		const auto save = [&](const char *name) {
 			gfx.Clear();
 			game.Render(gfx);
-			gfx.Save(out + "/" + name + ".ppm");
+			if (name)
+				gfx.Save(out + "/" + name + ".ppm");
 		};
 		run(0, 2.f);
 		save("night_dark");
@@ -173,6 +201,28 @@ namespace {
 		Check(light.average > 60.f, "and there is a flashlight");
 		run(ButtonR2, .05f);
 		save("night_shot");
+		// what one sees of oneself, in front of green ground
+		PadState down;
+		down.ry = 1.f;
+		for (int i = 0; i < 90; i++)
+			game.Update(1.f / 60.f, down);
+		run(0, 1.f);
+		save("night_down");
+		const Light legs(gfx, 170, 340, 230, 400);
+		run(ButtonRight, .05f);
+		run(0, .5f);
+		save("night_down_dark");
+		const Light noLegs(gfx, 170, 340, 230, 400);
+		std::printf("     looking down: %.0f, without the flashlight %.0f\n", legs.average, noLegs.average);
+		Check(legs.average > 20.f && noLegs.most == 0, "one sees one's own legs in the light");
+		run(ButtonR2, .03f);
+		save("night_down_shot");
+		Check(Light(gfx, 170, 340, 230, 400).average > 5.f, "and in the light of a shot");
+		run(0, .5f);
+		run(ButtonRight, .05f);
+		down.ry = -1.f;
+		for (int i = 0; i < 45; i++)
+			game.Update(1.f / 60.f, down);
 		run(0, 2.f);
 		run(ButtonRight, .05f);
 		run(0, .5f);
@@ -183,6 +233,42 @@ namespace {
 		run(0, .5f);
 		save("night_over");
 		Check(Light(gfx, 0, 160, 320, 300).average > 150.f, "until the sun comes back");
+
+		// where the shot goes on the small map, for a moment
+		std::vector<uint32_t> small[3];
+		run(ButtonR2, .03f);
+		for (int i = 0; i < 3; i++) {
+			save(i ? nullptr : "map_shot");
+			for (int y = 24; y < 148; y++)
+				for (int x = 486; x < 610; x++)
+					small[i].push_back(gfx.At(x, y));
+			run(0, 1.f);
+		}
+		int during = 0, after = 0;
+		for (std::size_t i = 0; i < small[0].size(); i++) {
+			during += small[0][i] != small[1][i];
+			after += small[1][i] != small[2][i];
+		}
+		std::printf("     a shot changes %d pixels of the small map, and %d change later\n", during,
+		            after);
+		Check(during > 20 && after < during / 4, "the small map shows a shot");
+		// lines may not leave the window, wherever they go
+		MapTracers tracers;
+		for (int i = 0; i < 60; i++) {
+			const float a = i * .1f;
+			tracers.Add(MakeVector3(200.f, 200.f, 40.f),
+			            MakeVector3(200.f + cosf(a) * 120.f, 200.f + sinf(a) * 120.f, 40.f), 1000.f);
+		}
+		gfx.Clear();
+		tracers.Draw(gfx, 170.f, 180.f, 300.f, 200.f, 1.f, 1.f, 60.f, 50.f);
+		gfx.Save(out + "/map_lines.ppm");
+		int inside = 0, outside = 0;
+		for (int y = 0; y < HostGfx::Height; y++)
+			for (int x = 0; x < HostGfx::Width; x++)
+				if (Brightness(gfx.At(x, y)))
+					(x >= 300 && x < 360 && y >= 200 && y < 250 ? inside : outside)++;
+		std::printf("     lines: %d pixels inside, %d outside\n", inside, outside);
+		Check(inside > 1000 && outside == 0, "and never next to it");
 	}
 } // namespace
 

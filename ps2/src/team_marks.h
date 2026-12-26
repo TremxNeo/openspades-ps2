@@ -35,6 +35,8 @@ namespace ps2 {
 			spades::Vector3 position;
 			/** Whether the player wants to see their team. */
 			bool showTeam;
+			/** One of `Settings::NameTags`. */
+			int nameTags;
 			/** How far a gun is at the eye, 0 to 1. */
 			float aimDownState;
 			bool wide;

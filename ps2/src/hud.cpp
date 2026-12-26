@@ -121,6 +121,11 @@ namespace ps2 {
 		alertDisappearTime = time + seconds;
 	}
 
+	void Hud::HideAlert(const std::string &text) {
+		if (text == alert)
+			alertDisappearTime = std::min(alertDisappearTime, time);
+	}
+
 	void Hud::AddHurt(Vector3 direction) {
 		hurtTime = time;
 		direction.z = 0.f;
@@ -519,6 +524,7 @@ namespace ps2 {
 		const float scale = 1.f / minimapScale;
 		DrawMapIcons(gfx, world, viewpoint, shownX, shownY, left, top, scale, scale, MinimapSize,
 		             MinimapSize);
+		viewpoint.tracers->Draw(gfx, shownX, shownY, left, top, scale, scale, MinimapSize, MinimapSize);
 	}
 
 	/** `DrawPingDiamond` of ZeroSpades. */

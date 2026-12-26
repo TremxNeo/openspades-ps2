@@ -49,6 +49,7 @@ namespace ps2 {
 			JoinMessage,
 			Network,
 			Team,
+			Tags,
 
 			Save
 		};
@@ -66,7 +67,7 @@ namespace ps2 {
 		                               {VideoMode, Shape, Smoothing, Distance, OfflineDistance, Field, Gap,
 		                                Sunlight, Fog, Water, Plants, Sky, Glow, Flare, Blur, Gap,
 		                                Save}};
-		constexpr Page NetworkPage = {"ONLINE", {Name, JoinMessage, Network, Team, Gap, Save}};
+		constexpr Page NetworkPage = {"ONLINE", {Name, JoinMessage, Network, Team, Tags, Gap, Save}};
 
 		constexpr int MaxPages = 4;
 		constexpr const Page *Pages[3][MaxPages] = {
@@ -123,6 +124,7 @@ namespace ps2 {
 				case JoinMessage: return "When joining";
 				case Network: return "Network";
 				case Team: return "Compass and team";
+				case Tags: return "Name tags";
 				case Save: return "Save settings";
 				default: return "";
 			}
@@ -171,6 +173,7 @@ namespace ps2 {
 					return s.joinMessage ? Say("Say \"{0}\"", Settings::JoinMessage) : Tr("Say nothing");
 				case Network: return Tr(s.cardNetwork ? "From memory card" : "Automatic");
 				case Team: return Tr(s.teamMarkers ? "If the server allows it" : "Off");
+				case Tags: return Tr(Settings::NameTagNames[s.nameTags]);
 				case Save: return Tr("to the memory card");
 				default: return "";
 			}
@@ -275,6 +278,7 @@ namespace ps2 {
 			case JoinMessage: flip(settings.joinMessage); break;
 			case Network: flip(settings.cardNetwork); break;
 			case Team: flip(settings.teamMarkers); break;
+			case Tags: choose(settings.nameTags, Settings::NumNameTags); break;
 
 			case Name: return confirm ? Action::EditName : Action::None;
 			case Save: return confirm ? Action::Save : Action::None;

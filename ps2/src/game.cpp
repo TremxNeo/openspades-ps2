@@ -37,6 +37,7 @@ namespace ps2 {
 	namespace {
 		constexpr float Pi = static_cast<float>(M_PI);
 		constexpr float MaxPitch = 1.5f; // about 86 degrees
+		constexpr const char *NightNotice = "It is night. D-pad right: flashlight";
 
 		SoundParam Volume(float volume, float referenceDistance = 1.f) {
 			SoundParam param;
@@ -95,6 +96,7 @@ namespace ps2 {
 		worldView.reset(new WorldView(*map, *surface));
 		numMade = 0;
 		effects.reset(new Effects(*map, *surface));
+		mapTracers.Clear();
 		hud.reset(new Hud(*surface));
 		shownDistance = 0;
 		world->SetListener(this);
@@ -125,6 +127,8 @@ namespace ps2 {
 			return;
 		flashlight = on;
 		flashlightTime = 0.f;
+		if (on && hud)
+			hud->HideAlert(Tr(NightNotice));
 		if (audible)
 			audio.PlayMessage(SoundId::Flashlight);
 	}
@@ -457,6 +461,7 @@ namespace ps2 {
 		corpses.Update(dt, *world->GetMap(), WaterWaves(world->GetTime(), settings.waves),
 		               MakeVector3(shownFrom.x, shownFrom.y, shownFrom.z));
 		effects->Update(dt);
+		mapTracers.Update(dt);
 		for (const Effects::Noise &noise : effects->GetNoises())
 			audio.Play(noise.sound, noise.place, noise.param);
 		flashlights.Update(dt);
@@ -481,7 +486,7 @@ namespace ps2 {
 		Player &player = GetPlayer();
 		viewWeapon->Update(dt, player);
 		if (!knowsNight && IsNight() && !flashlight)
-			ShowNotice(Tr("It is night. D-pad right: flashlight"), Hud::AlertType::Notice);
+			ShowNotice(Tr(NightNotice), Hud::AlertType::Notice);
 		knowsNight = IsNight();
 		if (settings.lensFlare)
 			lensFlare.Update(dt, player.GetEye(), *surface,
@@ -700,13 +705,15 @@ namespace ps2 {
 	}
 
 	void Game::AddBulletTracer(Player &p, Vector3, Vector3 end) {
-		const float speed = p.GetWeaponType() == RIFLE_WEAPON ? 700.f
-		                    : p.GetWeaponType() == SMG_WEAPON ? 360.f
-		                                                      : 500.f;
+		float speed = p.GetWeaponType() == RIFLE_WEAPON ? 700.f
+		              : p.GetWeaponType() == SMG_WEAPON ? 360.f
+		                                                : 500.f;
+		// one's own would look slow
 		if (IsLocal(p))
-			effects->Tracer(viewWeapon->GetMuzzlePosition(), end, speed * 2.f);
-		else
-			effects->Tracer(bodies.GetMuzzle(p), end, speed);
+			speed *= 2.f;
+		const Vector3 muzzle = IsLocal(p) ? viewWeapon->GetMuzzlePosition() : bodies.GetMuzzle(p);
+		effects->Tracer(muzzle, end, speed);
+		mapTracers.Add(muzzle, end, speed);
 	}
 
 	void Game::BulletHitBlock(Vector3 hitPos, IntVector3 block, IntVector3 normal) {
@@ -941,7 +948,9 @@ namespace ps2 {
 		Gfx::Spot spot;
 		const bool hasSpot = flashlight && local && !flashlights.IsDark(local->GetId()) &&
 		                     GetSpot(cam, spot);
-		if (local)
+		if (!local)
+			flashlights.SwitchOffOwn();
+		else
 			flashlights.SetOwn(flashlights.GetBeam(local->GetId()), MakeVector3(cam.x, cam.y, cam.z),
 			                   flashlightFront, hasSpot ? spot.strength : 0.f);
 
@@ -992,8 +1001,7 @@ namespace ps2 {
 			const Vector3 muzzle = viewWeapon->GetMuzzlePosition();
 			if (night)
 				// what is close to the lamp gets little of its beam
-				renderer.SetLight(surface->LampsAt(muzzle) +
-				                  MakeVector3(.5f, .42f, .35f) * (hasSpot ? spot.strength : 0.f));
+				renderer.SetLight(surface->LampsAt(muzzle) + flashlights.CloseLight());
 			else
 				renderer.SetLight(heldLight + flashes.LightAt(muzzle) * .5f);
 			renderer.SetDepth(ModelRenderer::HeldDepth);
@@ -1034,6 +1042,7 @@ namespace ps2 {
 		v.color = shown ? shown->GetColor() : IntVector3::Make(200, 200, 200);
 		v.player = shown ? shown->GetId() : -1;
 		AddMapMarks(v.marks);
+		v.tracers = &mapTracers;
 		return v;
 	}
 } // namespace ps2

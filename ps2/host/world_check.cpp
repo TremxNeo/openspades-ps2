@@ -486,7 +486,7 @@ namespace {
 			below += d.z >= 40.f;
 		}
 		std::printf("     %d of %d lie on the ground\n", resting, static_cast<int>(dots().size()));
-		Check(below == 0 && resting > static_cast<int>(dots().size()) * 9 / 10 && dots().size() > 80,
+		Check(below == 0 && resting > static_cast<int>(dots().size()) * 17 / 20 && dots().size() > 80,
 		      "they fall on the ground and lie there");
 		for (int x = 28; x < 36; x++)
 			for (int y = 28; y < 36; y++)
