@@ -7,6 +7,7 @@
 #include <string>
 
 #include <Client/PieMenu.h>
+#include <Client/Teamplay.h>
 #include <Client/World.h>
 #include <Core/Math.h>
 #include <Core/TMPUtils.h>
@@ -48,6 +49,11 @@ namespace spades {
 			virtual void FlashlightChanged(int playerId, const FlashlightBeam &) = 0;
 			/** The server has one of its own. It is empty if there shall be none. */
 			virtual void PieMenuReceived(PieMenu) = 0;
+			/** What the server permits, and where north is. */
+			virtual void TeamplayConfigured(uint8_t features, float northX, float northY) = 0;
+			virtual void PingReceived(Teamplay::Ping) = 0;
+			virtual void MarkReceived(Teamplay::Mark) = 0;
+			virtual void NightChanged(bool night) = 0;
 			virtual void PlayerCapturedIntel(Player &) = 0;
 			virtual void PlayerPickedIntel(Player &) = 0;
 			virtual void PlayerDropIntel(Player &) = 0;

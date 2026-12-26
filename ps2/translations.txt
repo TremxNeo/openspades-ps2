@@ -703,6 +703,39 @@ L1 / R1: watch a player   Start: join a team
 Square: talk to all   Triangle: to your team   Circle: close
   es Cuadrado: hablar a todos   Triángulo: al equipo   Círculo: cerrar
   pt Quadrado: falar a todos   Triângulo: ao time   Círculo: fechar
+Compass and team
+  es Brújula y equipo
+  pt Bússola e time
+If the server allows it
+  es Si el servidor lo permite
+  pt Se o servidor permitir
+YOU ARE MARKED
+  es TE HAN MARCADO
+  pt VOCÊ ESTÁ MARCADO
+N
+  es N
+  pt N
+NE
+  es NE
+  pt NE
+E
+  es E
+  pt L
+SE
+  es SE
+  pt SE
+S
+  es S
+  pt S
+SW
+  es SO
+  pt SO
+W
+  es O
+  pt O
+NW
+  es NO
+  pt NO
 Up: chat log
   es Arriba: mensajes
   pt Cima: mensagens

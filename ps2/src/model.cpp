@@ -307,6 +307,19 @@ namespace ps2 {
 		}
 	}
 
+	void ModelRenderer::Flatten(spades::IntVector3 color) {
+		for (; flatBatches < batches.GetCount(); flatBatches++) {
+			ModelBatch &batch = batches.Get()[flatBatches];
+			const int parts[3] = {color.x, color.y, color.z};
+			for (int i = 0; i < 3; i++) {
+				batch.light[i] = batch.custom[i] = 0.f;
+				batch.fog[i] = static_cast<float>(parts[i]);
+			}
+		}
+		for (; flatTriangles < static_cast<int>(triangles.size()); flatTriangles++)
+			triangles[flatTriangles].color = RGBA(color.x, color.y, color.z);
+	}
+
 	void ModelRenderer::Add(const Model &model, const Matrix4 &matrix, Vector3 color) {
 		if (color.x != customColor.x || color.y != customColor.y || color.z != customColor.z)
 			SetCustom(color);

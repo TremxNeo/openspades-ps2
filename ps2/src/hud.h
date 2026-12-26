@@ -13,6 +13,15 @@
 #include "surface_map.h"
 
 namespace ps2 {
+	/** Something that a server wants on the map. */
+	struct MapMark {
+		spades::Vector3 position;
+		spades::IntVector3 color;
+		float opacity;
+		/** Seconds since somebody has pointed at this place, or less than 0 for a player. */
+		float age;
+	};
+
 	/** Whom a map is for. */
 	struct MapViewpoint {
 		spades::Vector3 position, front;
@@ -21,6 +30,7 @@ namespace ps2 {
 		int team;
 		/** Whose eyes these are, or -1. */
 		int player;
+		std::vector<MapMark> marks;
 	};
 
 	/**
@@ -65,6 +75,8 @@ namespace ps2 {
 			bool showHelp = false, online = false;
 			/** Nobody wants to see any of it, for a picture or a video. */
 			bool hidden = false;
+			/** There is a compass at the top. */
+			bool compass = false;
 			/** Seconds since that changed. */
 			float hiddenTime = 0.f;
 			/** There is chat where alerts are otherwise. */
@@ -140,6 +152,13 @@ namespace ps2 {
 		void DrawMessages(Gfx &gfx, const State &state);
 		void DrawHelp(Gfx &gfx, const State &state);
 	};
+
+	/**
+	 * What somebody points at: a diamond, `size` from its middle to each corner. Waves run
+	 * away from it when it is new, and then now and then. Colours are 0 to 255.
+	 */
+	void DrawDiamond(Gfx &gfx, float x, float y, float size, spades::IntVector3 color,
+	                 float opacity, float age);
 
 	/**
 	 * Marks players, bases and flags. The block `x0`, `y0` of the map is at `left`,

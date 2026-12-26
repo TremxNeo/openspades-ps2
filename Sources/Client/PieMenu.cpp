@@ -126,29 +126,8 @@ namespace spades {
 			  PieContextDead | PieContextSky;
 			constexpr std::uint8_t kSliceFlagGlobal = 1 << 0;
 
-			// From ZeroSpades' `Core/Math.cpp`, where `IsWellFormedUTF8` is.
 			bool IsWellFormedUTF8(const std::string& s) {
-				for (size_t i = 0; i < s.size();) {
-					auto lead = static_cast<unsigned char>(s[i]);
-					size_t len = lead < 0x80 ? 1 : (lead & 0xE0) == 0xC0 ? 2
-								 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 0;
-					if (len == 0 || i + len > s.size())
-						return false;
-					std::uint32_t cp = len == 1 ? lead : lead & (0x7Fu >> len);
-					for (size_t j = 1; j < len; j++) {
-						auto next = static_cast<unsigned char>(s[i + j]);
-						if ((next & 0xC0) != 0x80)
-							return false;
-						cp = (cp << 6) | (next & 0x3F);
-					}
-					// An overlong encoding, a surrogate half or a codepoint past the end
-					// of Unicode is ill-formed even when every byte is in the right shape.
-					static const std::uint32_t kMinimum[5] = {0, 0, 0x80, 0x800, 0x10000};
-					if (cp < kMinimum[len] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
-						return false;
-					i += len;
-				}
-				return true;
+				return DropIllFormedUTF8(s).size() == s.size();
 			}
 
 			/** Walks the packet, failing rather than reading past its end. */

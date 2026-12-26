@@ -954,6 +954,7 @@ namespace ps2 {
 			gfx.Shine(lit.data(), static_cast<int>(lit.size()));
 		flashlights.DrawLamps(gfx, cam, *world, atmosphere);
 		effects->DrawSmoke(gfx, cam, atmosphere);
+		DrawInWorld(gfx, cam, atmosphere);
 
 		if (local) {
 			renderer.SetLight(heldLight + flashes.LightAt(viewWeapon->GetMuzzlePosition()) * .5f);
@@ -994,6 +995,7 @@ namespace ps2 {
 		            : MakeVector3(cosf(yaw), sinf(yaw), 0.f);
 		v.color = shown ? shown->GetColor() : IntVector3::Make(200, 200, 200);
 		v.player = shown ? shown->GetId() : -1;
+		AddMapMarks(v.marks);
 		return v;
 	}
 } // namespace ps2

@@ -41,6 +41,10 @@ namespace ps2 {
 		          const Corpses &corpses, const SurfaceMap &surface, const Atmosphere &atmosphere,
 		          int hidden, float distance) const;
 
+		/** One player, wherever they are. */
+		void DrawBody(ModelRenderer &renderer, const Camera &cam, spades::client::World &world,
+		              spades::client::Player &player) const;
+
 	private:
 		struct Parts;
 		struct Models;

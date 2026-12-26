@@ -30,6 +30,7 @@ using spades::client::Grenade;
 using spades::client::NetClient;
 using spades::client::Player;
 using spades::client::TCGameMode;
+using spades::client::Teamplay;
 using spades::client::World;
 
 namespace ps2 {
@@ -160,6 +161,7 @@ namespace ps2 {
 		ReplaceWorld(std::move(owned));
 		messages.Clear();
 		damageNumbers.Clear();
+		marks.state.ClearPlaces();
 		teamScreen.Close();
 		keyboard.Close();
 		scoresOpen = false;
@@ -276,9 +278,9 @@ namespace ps2 {
 	/** `Client::OpenPieMenu` of ZeroSpades. */
 	void OnlineGame::OpenPieMenu() {
 		using spades::client::PieContext;
-		// without the Teamplay extension, nobody can put a mark on a place
+		// not every server lets players put marks on places
 		const spades::client::PieMenu &menu =
-		  serverPies ? *serverPies : spades::client::BuiltInPieMenu(false);
+		  serverPies ? *serverPies : spades::client::BuiltInPieMenu(marks.state.CanSendPing());
 		if (menu.pies.empty()) {
 			ShowNotice(Tr("This server does not offer a quick menu."), Hud::AlertType::Notice);
 			return;
@@ -322,6 +324,17 @@ namespace ps2 {
 			pieMenu.Open(std::move(pies), context);
 	}
 
+	void OnlineGame::SendSlice(const spades::client::PieSlice &slice) {
+		// In our own menu, these words ask for a ping. As a packet it cannot be mistaken for chat.
+		const std::string command = "/pingmark %h ";
+		if (!serverPies && slice.text.compare(0, command.size(), command) == 0) {
+			if (pieAim.point && marks.state.CanSendPing() && IsAlive())
+				net->SendPing(*pieAim.point, slice.text.substr(command.size()));
+			return;
+		}
+		net->SendChat(ExpandPieText(slice.text, pieTarget, pieAim), slice.global);
+	}
+
 	void OnlineGame::TakeInput(float dt, PadState &pad, uint32_t &pressed, bool busy) {
 		// Whoever turns the view quickly may press the stick by accident, so the menu waits
 		// until the stick is back in the middle.
@@ -336,7 +349,7 @@ namespace ps2 {
 		const bool wasOpen = pieMenu.IsOpen();
 		if (wasOpen) {
 			if (const spades::client::PieSlice *const slice = pieMenu.Update(dt, pad, pressed))
-				net->SendChat(ExpandPieText(slice->text, pieTarget, pieAim), slice->global);
+				SendSlice(*slice);
 		} else if (wantsPie && !tilted && !busy && player && !(pad.buttons & ButtonDown)) {
 			wantsPie = false;
 			OpenPieMenu();
@@ -404,6 +417,8 @@ namespace ps2 {
 		messages.Update(dt);
 		hudState.chatShown = messages.IsChatShown();
 		damageNumbers.Update(dt);
+		marks.Update(dt);
+		hudState.compass = settings.teamMarkers && marks.state.CanShowCompass();
 		hudState.hitMarker = std::max(hudState.hitMarker - dt * 4.f, 0.f);
 
 		// The same steps as on the server, or players would not be where it thinks they
@@ -468,6 +483,25 @@ namespace ps2 {
 		                   (distance == 1 ? " block]" : " blocks]");
 	}
 
+	TeamMarks::Viewer OnlineGame::GetViewer(const Camera &cam) {
+		Player *const local = GetLocalPlayer(), *const watched = GetWatchedPlayer();
+		return {*world,
+		        local,
+		        cam,
+		        watched ? watched->GetPosition() : MakeVector3(cam.x, cam.y, cam.z),
+		        settings.teamMarkers,
+		        IsAlive() ? viewWeapon->GetAimDownState() : 0.f,
+		        settings.IsWide()};
+	}
+
+	void OnlineGame::DrawInWorld(Gfx &gfx, const Camera &cam, const Atmosphere &atmosphere) {
+		marks.DrawBodies(gfx, GetViewer(cam), bodies, atmosphere);
+	}
+
+	void OnlineGame::AddMapMarks(std::vector<MapMark> &list) {
+		marks.AddTo(list, GetViewer(shownFrom));
+	}
+
 	void OnlineGame::DrawScreens(Gfx &gfx) {
 		const bool wide = settings.IsWide();
 		if (scoresOpen && chatLog.IsOpen()) {
@@ -477,6 +511,7 @@ namespace ps2 {
 		} else if (IsHudHidden()) {
 			pieMenu.Draw(gfx, wide);
 		} else if (!mapScreen.IsOpen()) {
+			marks.Draw(gfx, GetViewer(shownFrom));
 			if (settings.damageNumbers && IsPlaying())
 				damageNumbers.Draw(gfx, shownFrom, wide);
 			messages.Draw(gfx, wide, hud->BelowMinimap());
@@ -623,6 +658,28 @@ namespace ps2 {
 		flashlights.SetBeam(playerId, beam);
 	}
 
+	void OnlineGame::TeamplayConfigured(uint8_t features, float northX, float northY) {
+		marks.state.ApplyConfig(features, northX, northY);
+	}
+
+	void OnlineGame::PingReceived(Teamplay::Ping ping) {
+		if (!ping.left.Removes() && world) {
+			// one that is not in the world has no place there for a name
+			const unsigned int id = static_cast<unsigned int>(ping.playerId);
+			auto player = id < world->GetNumPlayerSlots() ? world->GetPlayer(id)
+			                                              : stmp::optional<Player &>();
+			if (player && ping.surfaces && !(ping.surfaces & Teamplay::SurfaceWorld))
+				messages.AddChat(Messages::TeamColored(player->GetName(), player->GetTeamId()) +
+				                 (ping.reason.empty() ? "" : ": " + ping.reason));
+			audio.PlayMessage(SoundId::Ping);
+		}
+		marks.state.SetPing(std::move(ping));
+	}
+
+	void OnlineGame::MarkReceived(Teamplay::Mark mark) { marks.state.SetMark(std::move(mark)); }
+
+	void OnlineGame::PlayerSpawned(Player &p) { marks.state.PlayerSpawned(p.GetId()); }
+
 	void OnlineGame::AnnounceIntel(Player &p, const char *what) {
 		const int other = 1 - p.GetTeamId();
 		Announce(Say(what, Messages::TeamColored(p.GetName(), p.GetTeamId()),
@@ -681,6 +738,7 @@ namespace ps2 {
 				WatchNobody();
 		}
 		flashlights.Forget(p.GetId());
+		marks.state.PlayerLeft(p.GetId());
 		corpses.Remove(p.GetId());
 		// somebody else may get this number
 		if (pieTarget == p.GetId())

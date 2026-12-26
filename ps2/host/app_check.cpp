@@ -242,7 +242,7 @@ void CheckApp(const std::vector<unsigned char> &vxl, const Assets &assets, HostG
 	c.Tap(ButtonCross);
 	Check(!c.settings.joinMessage, "the message about the PS2 can be switched off");
 	c.Save("title_online_page");
-	c.Tap(ButtonDown, 2);
+	c.Tap(ButtonDown, 3);
 	c.Tap(ButtonCross);
 	Check(c.saves == 1, "the settings can be saved");
 	c.Save("title_message");

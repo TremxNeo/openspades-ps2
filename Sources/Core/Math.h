@@ -978,6 +978,8 @@ namespace spades {
 	}
 
 	std::string TrimSpaces(const std::string &);
+	/** Leaves out the bytes that are not well-formed UTF-8, and keeps the rest. */
+	std::string DropIllFormedUTF8(const std::string &);
 
 	float SmoothStep(float);
 }

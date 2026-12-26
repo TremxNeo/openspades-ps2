@@ -190,7 +190,8 @@ namespace ps2 {
 
 		alignCenter();
 		if (!state.watched.empty())
-			DrawTextCentered(gfx, ViewW * 0.5f, MarginY, state.watched.c_str(), White);
+			DrawTextCentered(gfx, ViewW * 0.5f, MarginY + (state.compass ? 36.f : 0.f),
+			                 state.watched.c_str(), White);
 		DrawAlert(gfx, state);
 		DrawMessages(gfx, state);
 	}
@@ -520,6 +521,60 @@ namespace ps2 {
 		             MinimapSize);
 	}
 
+	/** `DrawPingDiamond` of ZeroSpades. */
+	void DrawDiamond(Gfx &gfx, float x, float y, float size, IntVector3 color, float opacity,
+	                 float age) {
+		const Vector3 plain = MakeVector3(color) / 255.f, white = MakeVector3(1.f, 1.f, 1.f),
+		              black = MakeVector3(0.f, 0.f, 0.f);
+		x = floorf(x);
+		y = floorf(y);
+		auto fill = [&](float s, Vector3 c, float a) {
+			const float xy[8] = {x, y - s, x + s, y, x - s, y, x, y + s};
+			gfx.ImageQuad(xy, WhiteRect.x + 1.f, WhiteRect.y + 1.f, 2.f, 2.f,
+			              Tint(c.x, c.y, c.z, a), false);
+		};
+		auto wave = [&](float since, float strength) {
+			constexpr float Lasts = .75f, Grows = 1.6f;
+			if (since < 0.f || since >= Lasts)
+				return;
+			const float left = 1.f - since / Lasts;
+			const float s = size * (1.f + Grows * (1.f - left * left * left));
+			const Vector3 c = Mix(plain, white, .45f);
+			// a line from one corner to the next, with soft edges
+			const float half = std::max(size * .15f * left, .5f) + .7f;
+			for (int i = 0; i < 4; i++) {
+				const float dx = i == 0 || i == 3 ? 1.f : -1.f, dy = i < 2 ? -1.f : 1.f;
+				const float ax = x + dx * s, ay = y, bx = x, by = y + dy * s;
+				const float nx = dx * half * .7071f, ny = dy * half * .7071f;
+				const float xy[8] = {ax + nx, ay + ny, bx + nx, by + ny,
+				                     ax - nx, ay - ny, bx - nx, by - ny};
+				gfx.ImageQuad(xy, LineRect.x + 1.f, LineRect.y, LineRect.w - 2.f, LineRect.h,
+				              Tint(c.x, c.y, c.z, left * left * strength * opacity), false);
+			}
+		};
+		for (int i = 0; i < 3; i++)
+			wave(age - i * .3f, 1.f);
+		constexpr float Quiet = 1.8f, Period = 1.6f;
+		if (age >= Quiet)
+			wave(fmodf(age - Quiet, Period), .55f);
+
+		// it comes a little too large, and then settles
+		constexpr float Appears = .35f;
+		if (age < Appears) {
+			const float t = std::max(age, 0.f) / Appears - 1.f;
+			size *= 1.f + 2.7f * t * t * t + 1.7f * t * t;
+			opacity *= std::min(age / .08f, 1.f);
+			if (size <= 0.f || opacity <= 0.f)
+				return;
+		}
+		const float line = std::max(1.f, size * .14f) * 1.414f;
+		fill(size + line, black, .85f * opacity);
+		fill(size, Mix(plain, white, .45f), opacity);
+		fill(size - line, plain, opacity);
+		if (size * .3f >= 1.f)
+			fill(size * .3f, Mix(plain, white, .75f), opacity);
+	}
+
 	/** `MapView::Draw` */
 	void DrawMapIcons(Gfx &gfx, World &world, const MapViewpoint &viewpoint, float x0, float y0,
 	                  float left, float top, float scaleX, float scaleY, float width,
@@ -577,6 +632,25 @@ namespace ps2 {
 			    (viewpoint.team >= 2 || p->GetTeamId() == viewpoint.team))
 				icon(PlayerRect, p->GetPosition(), p->GetFront2D(), PlayerRect.w * 0.5f,
 				     PlayerRect.h * 0.5f, MapColor(p->GetColor(), 1.f));
+		}
+
+		for (const MapMark &mark : viewpoint.marks) {
+			const float x = (mark.position.x - x0) * scaleX, y = (mark.position.y - y0) * scaleY;
+			// waves would leave the window
+			constexpr float Size = 5.f;
+			if (x < Size || y < Size || x > width - Size || y > height - Size)
+				continue;
+			if (mark.age >= 0.f) {
+				DrawDiamond(gfx, left + x, top + y, Size, mark.color, mark.opacity, mark.age);
+			} else {
+				const Vector3 c = MakeVector3(mark.color) / 255.f;
+				const auto dot = [&](float size, uint32_t color) {
+					gfx.Image(floorf(left + x) - size, floorf(top + y) - size, size * 2.f, size * 2.f,
+					          BallRect.x, BallRect.y, BallRect.w, BallRect.h, color);
+				};
+				dot(8.f, Tint(0.f, 0.f, 0.f, mark.opacity));
+				dot(6.f, Tint(c.x, c.y, c.z, mark.opacity));
+			}
 		}
 	}
 

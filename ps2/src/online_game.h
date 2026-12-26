@@ -15,6 +15,7 @@
 #include "net_events.h"
 #include "online_screens.h"
 #include "pie_menu.h"
+#include "team_marks.h"
 
 namespace ps2 {
 	/** A match on a server, which decides what happens. */
@@ -35,6 +36,8 @@ namespace ps2 {
 		void DrawWithoutWorld(Gfx &) override;
 		bool UpdateScreens(float dt, const MenuInput::Buttons &) override;
 		void DrawScreens(Gfx &) override;
+		void DrawInWorld(Gfx &, const Camera &, const Atmosphere &) override;
+		void AddMapMarks(std::vector<MapMark> &) override;
 		void TakeInput(float dt, PadState &, uint32_t &pressed, bool busy) override;
 		void HandleMenu(Menu::Action) override;
 		void HandleWaiting(uint32_t pressed) override;
@@ -72,13 +75,17 @@ namespace ps2 {
 		void PlayerSwitchedFlashlight(spades::client::Player &, bool on, bool now) override;
 		void FlashlightChanged(int playerId, const spades::client::FlashlightBeam &) override;
 		void PieMenuReceived(spades::client::PieMenu menu) override { serverPies = std::move(menu); }
+		void TeamplayConfigured(uint8_t features, float northX, float northY) override;
+		void PingReceived(spades::client::Teamplay::Ping) override;
+		void MarkReceived(spades::client::Teamplay::Mark) override;
+		void NightChanged(bool night) override {}
 		void PlayerCapturedIntel(spades::client::Player &) override;
 		void PlayerPickedIntel(spades::client::Player &) override;
 		void PlayerDropIntel(spades::client::Player &) override;
 		void TeamCapturedTerritory(int teamId, int territoryId) override;
 		void TeamWon(int teamId) override;
 		void PlayerJoinedTeam(spades::client::Player &) override;
-		void PlayerSpawned(spades::client::Player &) override {}
+		void PlayerSpawned(spades::client::Player &) override;
 		void PlayerLeaving(spades::client::Player &) override;
 
 	private:
@@ -91,6 +98,7 @@ namespace ps2 {
 
 		Messages messages;
 		DamageNumbers damageNumbers;
+		TeamMarks marks;
 		TeamScreen teamScreen;
 		ChatLogScreen chatLog;
 		Keyboard keyboard;
@@ -135,6 +143,8 @@ namespace ps2 {
 		void Join();
 		void OpenChat(bool global);
 		void OpenPieMenu();
+		void SendSlice(const spades::client::PieSlice &slice);
+		TeamMarks::Viewer GetViewer(const Camera &cam);
 		/** Tells everybody, and if `important`, in the middle as well. */
 		void Announce(const std::string &chat, const std::string &center);
 		std::string NameOf(spades::client::Player &);

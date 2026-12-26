@@ -52,6 +52,8 @@ namespace ps2 {
 		bool echo = true;
 		/** Online, how much one's hits have hurt others. */
 		bool damageNumbers = true;
+		/** The compass, and where one's team is, on servers that allow it. */
+		bool teamMarkers = true;
 
 		enum class SmallMap { Near, Far, Off };
 		SmallMap smallMap = SmallMap::Near;

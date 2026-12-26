@@ -261,6 +261,30 @@ namespace ps2 {
 		Solid(solids.vertices, solids.vertexCount, 0.f, 0.f, false);
 	}
 
+	void HostGfx::Outline(const Solids &solids) {
+		const std::vector<uint32_t> behind = color;
+		const auto draw = [&](float x, float y) {
+			std::fill(depth.begin(), depth.end(), 0.f);
+			std::fill(color.begin(), color.end(), 0U);
+			Models(lastCam, solids, x, y);
+			Solid(solids.vertices, solids.vertexCount, x, y, true);
+			// what it has covered
+			std::vector<bool> covered(color.size());
+			for (std::size_t i = 0; i < color.size(); i++)
+				covered[i] = depth[i] > 0.f;
+			return covered;
+		};
+		const std::vector<bool> inside = draw(0.f, 0.f);
+		std::vector<uint32_t> picture = behind;
+		for (const auto &step : OutlineSteps) {
+			const std::vector<bool> beside = draw(step[0], step[1]);
+			for (std::size_t i = 0; i < color.size(); i++)
+				if (beside[i] && !inside[i])
+					picture[i] = color[i] | 0xff000000U;
+		}
+		color = picture;
+	}
+
 	/** As `Model` in tools/make_vu_program.py. */
 	void HostGfx::Models(const Camera &cam, const Solids &solids, float shiftX, float shiftY) {
 		const float scaleX = Width * 0.5f / cam.tanX, scaleY = Height * 0.5f / cam.tanY;

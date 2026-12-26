@@ -47,6 +47,7 @@ namespace ps2 {
 		/** Otherwise there is only depth for the last band of the picture. */
 		bool CanHideLight() const override { return bandHeight >= gs->Height; }
 		void Held(const Solids &solids) override;
+		void Outline(const Solids &solids) override;
 		void Rect(float x, float y, float w, float h, uint32_t color) override;
 		void Image(float x, float y, float w, float h, float u, float v, float uw, float vh,
 		           uint32_t color) override;

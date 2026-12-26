@@ -97,9 +97,18 @@ namespace spades {
 				PacketTypeVersionGet = 33,      // S2C
 				PacketTypeVersionSend = 34,     // C2S
 				PacketTypeExtensionInfo = 60,
-				PacketTypeDamageMarker = 96, // S2C
-				PacketTypePieMenu = 113,     // S2C
-				PacketTypeFlashlight = 114,  // S2C2P
+				PacketTypeDamageMarker = 96,    // S2C
+				PacketTypeTeamplay = 112,       // S2C2P
+				PacketTypePieMenu = 113,        // S2C
+				PacketTypeFlashlight = 114,     // S2C2P
+				PacketTypeDaytimeWeather = 115, // S2C
+			};
+
+			/** The second byte of `PacketTypeTeamplay`. */
+			enum TeamplayPacketType {
+				TeamplayPacketTypeConfig = 0, // S2C
+				TeamplayPacketTypePing = 1,   // S2C2P
+				TeamplayPacketTypeMark = 2    // S2C
 			};
 
 			/** The second byte of `PacketTypeFlashlight`. */
@@ -760,7 +769,11 @@ namespace spades {
 					}
 				}
 					return true;
+#ifdef OPENSPADES_PS2
+				default: return HandleEarlyPacket(reader);
+#else
 				default: return false;
+#endif
 			}
 		}
 
@@ -801,8 +814,10 @@ namespace spades {
 					if (stmp::optional<Player &> p = GetPlayerOrNull(pId))
 						client->PlayerDamaged(*p, amount);
 				} break;
+				case PacketTypeTeamplay: HandleTeamplayPacket(reader); break;
 				case PacketTypePieMenu: HandlePieMenuPacket(reader); break;
 				case PacketTypeFlashlight: HandleFlashlightPacket(reader); break;
+				case PacketTypeDaytimeWeather: HandleDaytimeWeatherPacket(reader); break;
 #endif
 				case PacketTypePositionData: {
 					Player &p = GetLocalPlayer();
@@ -1816,6 +1831,122 @@ namespace spades {
 		}
 
 #ifdef OPENSPADES_PS2
+		bool NetClient::HandleEarlyPacket(NetPacketReader &reader) {
+			SPADES_MARK_FUNCTION();
+			// As in ZeroSpades. What comes while a map does would otherwise wait for the world,
+			// and before that, it would be an error.
+			if (status == NetClientStatusConnected)
+				return false;
+			switch (reader.GetType()) {
+				case PacketTypeTeamplay: {
+					const std::vector<char> data = reader.GetData();
+					if (data.size() < 2 || data[1] == TeamplayPacketTypeConfig) {
+						HandleTeamplayPacket(reader);
+						return true;
+					}
+					// a place in a world that is about to go
+					if (data[1] == TeamplayPacketTypePing)
+						return true;
+					// This is about a player, who stays. Without a map, nothing ever takes these
+					// away, so there is a limit.
+					if (status == NetClientStatusConnecting) {
+						if (savedPackets.size() < 64)
+							savedPackets.push_back(data);
+						return true;
+					}
+					return false;
+				}
+				case PacketTypePieMenu: HandlePieMenuPacket(reader); return true;
+				case PacketTypeDaytimeWeather: HandleDaytimeWeatherPacket(reader); return true;
+				case PacketTypeFlashlight:
+					if (status != NetClientStatusConnecting)
+						return false;
+					HandleFlashlightPacket(reader);
+					return true;
+				default: return false;
+			}
+		}
+
+		void NetClient::HandleTeamplayPacket(NetPacketReader &reader) {
+			SPADES_MARK_FUNCTION();
+			const std::size_t length = reader.GetData().size();
+			if (!HasExtension(ExtensionTypeTeamplay) || length < 2)
+				return;
+			switch (reader.ReadByte()) {
+				case TeamplayPacketTypeConfig: {
+					if (length < 11)
+						break;
+					const uint8_t features = reader.ReadByte();
+					const float northX = reader.ReadFloat(), northY = reader.ReadFloat();
+					client->TeamplayConfigured(features, northX, northY);
+				} break;
+				case TeamplayPacketTypePing: {
+					if (length < 24)
+						break;
+					Teamplay::Ping ping;
+					ping.playerId = reader.ReadByte();
+					ping.position.x = reader.ReadFloat();
+					ping.position.y = reader.ReadFloat();
+					ping.position.z = reader.ReadFloat();
+					ping.left = Teamplay::Duration(reader.ReadFloat());
+					ping.surfaces = reader.ReadByte();
+					ping.color = reader.ReadIntColor();
+					reader.ReadByte(); // the number of a message, for a later version
+					ping.reason = Teamplay::SanitizeReason(reader.ReadRemainingData());
+					if (ping.left.valid &&
+					    (ping.left.Removes() || Teamplay::IsValidPosition(ping.position)))
+						client->PingReceived(std::move(ping));
+				} break;
+				case TeamplayPacketTypeMark: {
+					if (length < 13)
+						break;
+					Teamplay::Mark mark;
+					mark.playerId = reader.ReadByte();
+					mark.left = Teamplay::Duration(reader.ReadFloat());
+					mark.surfaces = reader.ReadByte();
+					mark.flags = reader.ReadByte();
+					mark.color = reader.ReadIntColor();
+					reader.ReadByte();
+					mark.reason = Teamplay::SanitizeReason(reader.ReadRemainingData());
+					if (mark.left.valid)
+						client->MarkReceived(std::move(mark));
+				} break;
+				default: break; // from a later version
+			}
+		}
+
+		void NetClient::SendPing(Vector3 position, const std::string &reason) {
+			SPADES_MARK_FUNCTION();
+			if (!HasExtension(ExtensionTypeTeamplay))
+				return;
+			// The server knows who this is, and it decides how long the ping lasts, where it
+			// shows, and in which colour.
+			NetPacketWriter wri(PacketTypeTeamplay);
+			wri.Write((uint8_t)TeamplayPacketTypePing);
+			wri.Write((uint8_t)Teamplay::ServerId);
+			wri.Write(position.x);
+			wri.Write(position.y);
+			wri.Write(position.z);
+			wri.Write(0.f);
+			wri.Write((uint8_t)0);
+			wri.WriteColor(IntVector3(0, 0, 0));
+			wri.Write((uint8_t)0);
+			// plain UTF-8, other than all other texts
+			for (char c : Teamplay::SanitizeReason(reason))
+				wri.Write((uint8_t)c);
+			enet_peer_send(peer, 0, wri.CreatePacket());
+		}
+
+		void NetClient::HandleDaytimeWeatherPacket(NetPacketReader &reader) {
+			SPADES_MARK_FUNCTION();
+			// So far, there is only one kind of packet: the time, two bytes that mean nothing yet,
+			// and the weather, which is not part of the first version.
+			if (!HasExtension(ExtensionTypeDaytimeWeather) || reader.GetData().size() < 8 ||
+			    reader.ReadByte() != 0)
+				return;
+			client->NightChanged(reader.ReadShort() == 0);
+		}
+
 		void NetClient::HandlePieMenuPacket(NetPacketReader &reader) {
 			SPADES_MARK_FUNCTION();
 			const std::size_t length = reader.GetData().size();

@@ -55,8 +55,10 @@ namespace spades {
 
 		enum NetExtensionType {
 			ExtensionTypeDamageMarkers = 32,
+			ExtensionTypeTeamplay = 48,
 			ExtensionTypePieMenu = 49,
 			ExtensionTypeFlashlight = 50,
+			ExtensionTypeDaytimeWeather = 51,
 			ExtensionType128Player = 192,
 			ExtensionTypeMessageTypes = 193,
 			ExtensionTypeKickReason = 194,
@@ -107,8 +109,10 @@ namespace spades {
 			  {ExtensionTypeKickReason, 1},
 #ifdef OPENSPADES_PS2
 			  {ExtensionTypeDamageMarkers, 1},
+			  {ExtensionTypeTeamplay, 1},
 			  {ExtensionTypePieMenu, 1},
 			  {ExtensionTypeFlashlight, 1},
+			  {ExtensionTypeDaytimeWeather, 1},
 #endif
 			};
 
@@ -160,8 +164,12 @@ namespace spades {
 			void SendSupportedExtensions();
 
 #ifdef OPENSPADES_PS2
+			/** What belongs to the connection comes at any time. Returns false for all else. */
+			bool HandleEarlyPacket(NetPacketReader &);
+			void HandleTeamplayPacket(NetPacketReader &);
 			void HandlePieMenuPacket(NetPacketReader &);
 			void HandleFlashlightPacket(NetPacketReader &);
+			void HandleDaytimeWeatherPacket(NetPacketReader &);
 #endif
 
 			/** What the server said why it ends the connection. */
@@ -226,6 +234,8 @@ namespace spades {
 #ifdef OPENSPADES_PS2
 			/** Asks for it, if `ServerSwitchesFlashlights`. */
 			void SendFlashlight(bool on);
+			/** To be called only if `Teamplay::CanSendPing`. */
+			void SendPing(Vector3 position, const std::string &reason);
 #endif
 			void SendTool();
 			void SendGrenade(const Grenade &);

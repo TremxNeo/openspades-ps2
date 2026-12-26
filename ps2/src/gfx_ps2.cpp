@@ -1005,6 +1005,58 @@ namespace ps2 {
 		state = State::Other;
 	}
 
+	void Ps2Gfx::Outline(const Solids &solids) {
+		if ((!solids.batchCount && !solids.vertexCount) || !HasRoom(4096))
+			return;
+		CloseDma();
+		u64 *jump = cursor;
+		cursor += 2;
+		OpenDma();
+		const void *const list = AddSolids(solids, nullptr);
+		std::swap(cursor, jump);
+		Tag(DmaNext, 0, jump, VifNop, VifNop);
+		cursor = jump;
+		OpenDma();
+
+		// Nobody needs the alpha of the picture any more. Its highest bit says where the shape
+		// is, and all around that, the same shape a little to each side makes the lines.
+		const Buffer frame = GetFrame(drawBuffer);
+		const u64 screen = GS_SETREG_FRAME(frame.page, frame.stride, GS_PSM_CT32, 0);
+		constexpr u64 OnlyAlpha = 0x00ffffffULL << 32, NoAlpha = 0xff000000ULL << 32;
+		const u64 setup[][2] = {
+		  {screen | OnlyAlpha, GS_FRAME_1},
+		  {GS_SETREG_ZBUF(depthPage, GS_PSMZ_16S & 15, 1), GS_ZBUF_1},
+		  {DepthAlways, GS_TEST_1},
+		  {Prim(PrimSprite, false, false, false), GS_PRIM},
+		  {0, GS_RGBAQ},
+		  {At(0.f, 0.f), GS_XYZ2},
+		  {At(ViewW + 1.f, ViewH + 1.f), GS_XYZ2},
+		  {Blend, GS_ALPHA_1},
+		};
+		SetRegisters(setup, sizeof(setup) / sizeof(setup[0]));
+		for (int i = -1; i < NumOutlineSteps; i++) {
+			if (i >= 0) {
+				const int x = static_cast<int>(OutlineSteps[i][0] * 16.f),
+				          y = static_cast<int>(OutlineSteps[i][1] * scaleY * 16.f);
+				const u64 beside[][2] = {
+				  {screen | NoAlpha, GS_FRAME_1},
+				  // only where the bit is 0
+				  {DepthAlways | GS_SETREG_TEST(0, 0, 0, 0, 1, 0, 0, 0), GS_TEST_1},
+				  {GS_SETREG_XYOFFSET(2048 * 16 - x, 2048 * 16 - y), GS_XYOFFSET_1},
+				};
+				SetRegisters(beside, 3);
+			}
+			CloseDma();
+			Tag(DmaCall, 0, list, VifNop, VifNop);
+			OpenDma();
+		}
+		const u64 straight[][2] = {
+		  {GS_SETREG_XYOFFSET(2048 * 16, 2048 * 16), GS_XYOFFSET_1}};
+		SetRegisters(straight, 1);
+		ReturnToFrame();
+		state = State::Other;
+	}
+
 	void Ps2Gfx::StartBand(int y) {
 		const u64 frame =
 		  GS_SETREG_FRAME(gs->ScreenBuffer[drawBuffer] / 8192, gs->Width / 64, GS_PSM_CT32, 0);

@@ -156,6 +156,10 @@ namespace ps2 {
 		 */
 		virtual bool UpdateScreens(float, const MenuInput::Buttons &) { return false; }
 		virtual void DrawScreens(Gfx &) {}
+		/** In front of the world, and behind what the player holds. */
+		virtual void DrawInWorld(Gfx &, const Camera &, const Atmosphere &) {}
+		/** What else there is to see on the maps. */
+		virtual void AddMapMarks(std::vector<MapMark> &) {}
 		/**
 		 * May take buttons and sticks away before the player gets them. `busy` if another
 		 * screen has them now.

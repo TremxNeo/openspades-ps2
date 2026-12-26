@@ -116,6 +116,7 @@ SOUNDS = [
     ("SpadeHitPlayer", "Weapons/Spade/HitPlayer", 1),
     *[(f"Flesh{i}", f"Weapons/Impacts/Flesh{i}", 1) for i in range(1, 4)],
     ("Chat", "Feedback/Chat", 1),
+    ("Ping", "Feedback/Alert", 1),
     ("HeadshotFeedback", "Feedback/HeadshotFeedback", 1),
     ("IntelPickedUp", "Feedback/CTF/PickedUp", 2),
     ("YourTeamCaptured", "Feedback/CTF/YourTeamCaptured", 3),
@@ -125,7 +126,7 @@ SOUNDS = [
 ]
 # only the player who makes these hears them, or they are not in the world
 NEVER_BEHIND_A_WALL = re.compile(
-    r"Local$|Local\d$|Stereo$|Ambience|Raise$|^(Flashlight|AimDownSight|GrenadeFire|Chat|"
+    r"Local$|Local\d$|Stereo$|Ambience|Raise$|^(Flashlight|AimDownSight|GrenadeFire|Chat|Ping|"
     r"HeadshotFeedback|IntelPickedUp|YourTeamCaptured|EnemyCaptured|Win|Lose)$")
 SOUND_RATE = 24000
 DULL_SOUND_RATE = 8000

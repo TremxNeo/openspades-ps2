@@ -95,6 +95,7 @@ namespace ps2 {
 		void Clear() { count = 0; }
 		int GetCount() const { return count; }
 		const T *Get() const { return room.data(); }
+		T *Get() { return room.data(); }
 	};
 
 	/** Collects models, and triangles, for `Gfx`. */
@@ -140,9 +141,13 @@ namespace ps2 {
 		/** A line of constant `width` in pixels. */
 		void AddLine(spades::Vector3 a, spades::Vector3 b, float width, uint32_t color);
 
+		/** All that was added since the last time has only this colour, for `Gfx::Outline`. */
+		void Flatten(spades::IntVector3 color);
+
 		/** Everything so far. */
 		Solids Get() const {
-			return {places.Get(), batches.Get(), batches.GetCount(), triangles.data(),
+			const Pile<ModelBatch> &all = batches;
+			return {places.Get(), all.Get(), all.GetCount(), triangles.data(),
 			        static_cast<int>(triangles.size()), nullptr, 0, nullptr, 0};
 		}
 		void Clear() {
@@ -150,6 +155,7 @@ namespace ps2 {
 			batches.Clear();
 			places.Clear();
 			numBrief = 0;
+			flatBatches = flatTriangles = 0;
 		}
 
 	private:
@@ -185,5 +191,7 @@ namespace ps2 {
 		enum { MaxBrief = 512 };
 		static Model::Four brief[MaxBrief];
 		static int numBrief;
+		/** How many of them `Flatten` is done with. */
+		int flatBatches = 0, flatTriangles = 0;
 	};
 } // namespace ps2

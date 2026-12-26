@@ -257,6 +257,14 @@ namespace ps2 {
 		}
 	}
 
+	void Bodies::DrawBody(ModelRenderer &renderer, const Camera &cam, World &world,
+	                      Player &player) const {
+		ForEachPart(world, player, IsFar(cam, player.GetEye()) ? models->far : models->near,
+		            [&](const Model &model, const Matrix4 &matrix, const Vector3 &color) {
+			            renderer.Add(model, matrix, color);
+		            });
+	}
+
 	void Bodies::Draw(ModelRenderer &renderer, const Camera &cam, World &world,
 	                  const Corpses &corpses, const SurfaceMap &surface,
 	                  const Atmosphere &atmosphere, int hidden, float distance) const {

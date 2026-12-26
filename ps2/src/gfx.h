@@ -292,6 +292,18 @@ namespace ps2 {
 		 */
 		virtual void Held(const Solids &solids) = 0;
 
+		/**
+		 * Draws lines around the shape that all of this has together, in its colours, whatever
+		 * is in front of it. For models of the camera of `Scene`, and after `Shine`, which needs
+		 * what this uses.
+		 */
+		virtual void Outline(const Solids &solids) = 0;
+		/** Where the shape goes for the lines, in pixels. */
+		static constexpr int NumOutlineSteps = 8;
+		static constexpr float OutlineSteps[NumOutlineSteps][2] = {
+		  {1.5f, 0.f}, {-1.5f, 0.f}, {0.f, 1.5f}, {0.f, -1.5f},
+		  {1.f, 1.f},  {-1.f, 1.f},  {1.f, -1.f}, {-1.f, -1.f}};
+
 		virtual void Rect(float x, float y, float w, float h, uint32_t color) = 0;
 		/** Part of the picture sheet (see `assets.h`), multiplied by `color` (0x80 = 1). */
 		virtual void Image(float x, float y, float w, float h, float u, float v, float uw,

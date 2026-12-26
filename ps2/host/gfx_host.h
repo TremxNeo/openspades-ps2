@@ -24,6 +24,7 @@ namespace ps2 {
 		void Shine(const SolidVertex *vertices, int count) override;
 		bool CanHideLight() const override { return hidesLight; }
 		void Held(const Solids &solids) override;
+		void Outline(const Solids &solids) override;
 		void Rect(float x, float y, float w, float h, uint32_t color) override;
 		void Image(float x, float y, float w, float h, float u, float v, float uw, float vh,
 		           uint32_t color) override;
