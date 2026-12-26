@@ -48,6 +48,7 @@ protected:
 void CheckApp(const std::vector<unsigned char> &vxl, const ps2::Assets &assets, ps2::HostGfx &gfx,
               const std::string &out);
 void CheckNetwork();
+void CheckCorpses();
 void CheckPieMenu();
 void CheckServerParts(ps2::HostGfx &gfx, const ps2::Assets &assets, const std::string &out);
 void CheckNight(const std::vector<unsigned char> &vxl, ps2::HostGfx &gfx, const ps2::Assets &assets,

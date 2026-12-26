@@ -79,6 +79,12 @@ namespace ps2 {
 
 		int playerId;
 		spades::Vector3 color;
+		/**
+		 * The block that all places in here count from. It stays close to the body: a PS2 cuts
+		 * off what does not fit into a float, and far from the corner of the map that is so much
+		 * that it pushed bodies along for ever.
+		 */
+		spades::IntVector3 origin;
 		Node nodes[NumNodes];
 		Constraint constraints[NumConstraints];
 		/** Time that has not been simulated yet. */
@@ -98,9 +104,10 @@ namespace ps2 {
 		/** The neck only bends so far away from where the torso points. */
 		void BendNeck();
 		void Solve();
-		static void Collide(Node &, float radius, const spades::client::GameMap &);
+		void Collide(Node &, float radius, const spades::client::GameMap &) const;
 		void Step(const spades::client::GameMap &, const WaterWaves &waves);
 		uint32_t FindSupport(const spades::client::GameMap &) const;
+		void FollowWithOrigin();
 	};
 
 	/** All of them. */

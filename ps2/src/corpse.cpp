@@ -29,6 +29,7 @@
 
 #include "vu0.h"
 
+using spades::IntVector3;
 using spades::MakeVector3;
 using spades::Matrix4;
 using spades::Mix;
@@ -110,14 +111,15 @@ namespace ps2 {
 
 	Corpse::Corpse(Player &p) : playerId(p.GetId()), color(MakeVector3(p.GetColor()) / 255.f) {
 		headSpin = headSpinSpeed = MakeVector3(0, 0, 0);
+		origin = p.GetOrigin().Floor();
 
 		const Vector3 front = p.GetFront();
 		const float yaw = atan2f(front.y, front.x) + Pi * .5f;
 		const float pitch = -atan2f(front.z, sqrtf(front.x * front.x + front.y * front.y));
 		const float armPitch = pitch < 0.f ? pitch * .9f : pitch;
 
-		Matrix4 lower =
-		  Matrix4::Translate(p.GetOrigin()) * Matrix4::Rotate(MakeVector3(0, 0, 1), yaw);
+		Matrix4 lower = Matrix4::Translate(p.GetOrigin() - MakeVector3(origin)) *
+		                Matrix4::Rotate(MakeVector3(0, 0, 1), yaw);
 		Matrix4 torso;
 		if (p.GetInput().crouch) {
 			lower = lower * Matrix4::Translate(0, 0, -.4f);
@@ -387,19 +389,22 @@ namespace ps2 {
 #endif
 	}
 
-	void Corpse::Collide(Node &n, float radius, const GameMap &map) {
+	void Corpse::Collide(Node &n, float radius, const GameMap &map) const {
 		// The block that `p` is in, which is never solid. Most of what is looked at is in the
 		// same one.
 		int cell[3] = {static_cast<int>(floorf(n.last.x)), static_cast<int>(floorf(n.last.y)),
 		               static_cast<int>(floorf(n.last.z))};
+		const auto isInBlock = [&](int x, int y, int z) {
+			return map.ClipBox(origin.x + x, origin.y + y, origin.z + z);
+		};
 		// one that starts in a block may leave it
-		if (map.ClipBox(cell[0], cell[1], cell[2]))
+		if (isInBlock(cell[0], cell[1], cell[2]))
 			return;
 		const auto isSolid = [&](int axis, int place) {
 			if (place == cell[axis])
 				return false;
-			return map.ClipBox(axis == 0 ? place : cell[0], axis == 1 ? place : cell[1],
-			                   axis == 2 ? place : cell[2]);
+			return isInBlock(axis == 0 ? place : cell[0], axis == 1 ? place : cell[1],
+			                 axis == 2 ? place : cell[2]);
 		};
 
 		Vector3 way = n.position - n.last, p = n.last;
@@ -441,15 +446,18 @@ namespace ps2 {
 	}
 
 	void Corpse::Step(const GameMap &map, const WaterWaves &waves) {
+		const Vector3 corner = MakeVector3(origin);
+		const float waterLevel = WaterLevel - corner.z;
 		for (Node &n : nodes) {
 			Vector3 way = n.position - n.last;
 			n.last = n.position;
-			if (n.position.z <= WaterLevel - WaterWaves::Highest) {
+			if (n.position.z <= waterLevel - WaterWaves::Highest) {
 				way *= 1.f - AirDrag * StepTime;
 				way.z += Gravity * StepTime * StepTime;
 			} else {
 				// each rides its own part of the waves
-				const float surface = WaterLevel - waves.GetHeight(n.position.x, n.position.y);
+				const float surface =
+				  waterLevel - waves.GetHeight(corner.x + n.position.x, corner.y + n.position.y);
 				const float under = std::max(0.f, std::min((n.position.z - surface) / WaterBand, 1.f));
 				const float drag = 1.f - Mix(AirDrag, 4.f, under) * StepTime;
 				way.x *= drag;
@@ -486,11 +494,26 @@ namespace ps2 {
 	uint32_t Corpse::FindSupport(const GameMap &map) const {
 		uint32_t found = 0;
 		for (int i = 0; i < NumNodes; i++) {
-			const Vector3 &p = nodes[i].position;
+			const Vector3 p = MakeVector3(origin) + nodes[i].position;
 			if (map.ClipBox(p.x, p.y, p.z + NodeInfos[i].radius + .1f))
 				found |= 1U << i;
 		}
 		return found;
+	}
+
+	void Corpse::FollowWithOrigin() {
+		constexpr float Close = 4.f;
+		const Vector3 &p = nodes[Torso1].position;
+		if (fabsf(p.x) < Close && fabsf(p.y) < Close && fabsf(p.z) < Close)
+			return;
+		const IntVector3 blocks = p.Floor();
+		const Vector3 way = MakeVector3(blocks);
+		origin += blocks;
+		for (int i = 0; i < NumNodes; i++) {
+			nodes[i].position -= way;
+			nodes[i].last -= way;
+			still[i] -= way;
+		}
 	}
 
 	void Corpse::Update(float dt, const GameMap &map, const WaterWaves &waves) {
@@ -504,6 +527,7 @@ namespace ps2 {
 		pending = std::min(pending + dt, MaxFrameTime);
 		for (; pending >= StepTime; pending -= StepTime)
 			Step(map, waves);
+		FollowWithOrigin();
 
 		stillTime += dt;
 		if (stillTime < StillTime)
@@ -527,7 +551,7 @@ namespace ps2 {
 		Vector3 sum = MakeVector3(0, 0, 0);
 		for (const Node &n : nodes)
 			sum += n.position;
-		return sum * (1.f / NumNodes);
+		return MakeVector3(origin) + sum * (1.f / NumNodes);
 	}
 
 	Corpse::Pose Corpse::GetPose() const {
@@ -540,7 +564,8 @@ namespace ps2 {
 		Vector3 down = (at(Torso4) + at(Torso3) - at(Torso1) - at(Torso2)).Normalize();
 		const Vector3 front = Vector3::Cross(right, down).Normalize();
 		down = Vector3::Cross(right, front).Normalize();
-		pose.torso = Matrix4::FromAxis(right, -front, -down, middle);
+		const Vector3 place = MakeVector3(origin) + middle;
+		pose.torso = Matrix4::FromAxis(right, -front, -down, place);
 
 		// the head looks where the torso does, along the neck
 		const Vector3 neck = (at(Head) - middle).Normalize();
@@ -548,11 +573,11 @@ namespace ps2 {
 		if (face.GetPoweredLength() < MinLength)
 			face = Vector3::Cross(-shoulders, neck);
 		face = face.Normalize();
-		pose.head = Matrix4::FromAxis(-Vector3::Cross(face, neck).Normalize(), face, -neck, middle);
+		pose.head = Matrix4::FromAxis(-Vector3::Cross(face, neck).Normalize(), face, -neck, place);
 		const float angle = headSpin.GetLength();
 		if (angle > MinSpinAngle)
-			pose.head = Matrix4::Translate(middle) * Matrix4::Rotate(headSpin, angle) *
-			            Matrix4::Translate(-middle) * pose.head;
+			pose.head = Matrix4::Translate(place) * Matrix4::Rotate(headSpin, angle) *
+			            Matrix4::Translate(-place) * pose.head;
 
 		const auto limb = [&](NodeType end, NodeType start, float x, float z, Vector3 across) {
 			const Vector3 along = (at(end) - at(start)).Normalize();
