@@ -25,7 +25,7 @@ CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
 ENET := callbacks compress host list packet peer protocol
 PORT := aim_assist app assets atmosphere audio block_mesh bodies bricks camera clouds controls controls_screen corpse damage_numbers dots effects flashes flashlights game grass \
         hittest_stub horizon hud key_names keyboard language lens_flare map_loader map_screen map_tracers map_wrapper menu messages \
-        model network offline_game online_game online_screens pace pie_menu platform_stubs room server_list \
+        model network ngmap_reader offline_game online_game online_screens pace pie_menu platform_stubs room server_list \
         settings shadow smoothing surface_map team_marks tint title_scene ui view_weapon water world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
@@ -44,7 +44,7 @@ EE_OBJS := $(patsubst %,$(BUILD)/core/%.o,$(CORE)) \
            $(BUILD)/map_data.o $(BUILD)/asset_data.o $(BUILD)/audsrv_irx.o \
            $(BUILD)/freesd_irx.o $(BUILD)/echo_irx.o $(BUILD)/vu_program.o \
            $(patsubst %,$(BUILD)/%_irx.o,ps2dev9 netman smap adapter_probe) \
-           $(BUILD)/enet/enet_socket.o \
+           $(BUILD)/enet/enet_socket.o $(BUILD)/zstddeclib.o \
            $(patsubst %,$(BUILD)/enet/%.o,$(ENET))
 EE_INCS     := $(INCS) -I$(GSKIT)/include -I$(PS2SDK)/ports/include
 EE_CXXFLAGS := $(DEFS) $(CXXSTD) -include src/fast_math.h -MMD -MP -fexceptions -frtti -ffunction-sections -fdata-sections
@@ -113,6 +113,13 @@ $(BUILD)/enet/%.o: $(SRC)/ENet/%.c
 	@mkdir -p $(dir $@)
 	$(EE_CC) $(EE_CFLAGS) $(DEFS) -MMD -MP -w $(EE_INCS) -c $< -o $@
 
+# the unpacker for maps in the ngmap format, as small as it goes: fewer tables suit the cache
+ZSTD := -DZSTD_STRIP_ERROR_STRINGS=1 -DHUF_FORCE_DECOMPRESS_X1 -DZSTD_FORCE_DECOMPRESS_SEQUENCES_SHORT \
+        -DZSTD_NO_INLINE
+$(BUILD)/zstddeclib.o: $(SRC)/zstd/zstddeclib.c
+	@mkdir -p $(dir $@)
+	$(EE_CC) $(EE_CFLAGS) $(DEFS) $(ZSTD) -MMD -MP -w -c $< -o $@
+
 $(BUILD)/enet/enet_socket.o: src/enet_socket.c
 	@mkdir -p $(dir $@)
 	$(EE_CC) $(EE_CFLAGS) $(DEFS) -MMD -MP $(EE_INCS) -c $< -o $@
@@ -173,7 +180,7 @@ HOST_CXX ?= g++
 HOST_CC ?= gcc
 HOST_OBJS := $(patsubst %,$(BUILD)/host-obj/core/%.o,$(CORE)) \
              $(patsubst %,$(BUILD)/host-obj/port/%.o,$(PORT)) \
-             $(patsubst %,$(BUILD)/host-obj/enet/%.o,$(ENET) unix)
+             $(patsubst %,$(BUILD)/host-obj/enet/%.o,$(ENET) unix) $(BUILD)/host-obj/zstddeclib.o
 HOST_ENET := -DHAS_SOCKLEN_T -DHAS_FCNTL -DHAS_POLL -DHAS_INET_PTON -DHAS_INET_NTOP -DHAS_MSGHDR_FLAGS
 HOST_FLAGS := $(DEFS) $(CXXSTD) -MMD -MP -O2 -g $(INCS)
 
@@ -189,6 +196,10 @@ $(BUILD)/host-obj/core/%.o: $(SRC)/%.cpp
 $(BUILD)/host-obj/enet/%.o: $(SRC)/ENet/%.c
 	@mkdir -p $(dir $@)
 	$(HOST_CC) $(DEFS) $(HOST_ENET) -MMD -MP -O2 -g -w -I$(SRC)/ENet/include -c $< -o $@
+
+$(BUILD)/host-obj/zstddeclib.o: $(SRC)/zstd/zstddeclib.c
+	@mkdir -p $(dir $@)
+	$(HOST_CC) $(DEFS) -MMD -MP -O2 -g -w -c $< -o $@
 
 $(BUILD)/host-obj/port/%.o: src/%.cpp $(GEN)
 	@mkdir -p $(dir $@)

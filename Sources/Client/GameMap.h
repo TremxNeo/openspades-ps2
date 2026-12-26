@@ -61,6 +61,10 @@ namespace spades {
 			 *					 (up to `DefaultWidth * DefaultHeight`).
 			 */
 			static GameMap *Load(IStream *, std::function<void(int)> onProgress = {});
+#ifdef OPENSPADES_PS2
+			/** The same for a map that was sent as an ngmap (`ps2/src/ngmap_reader.cpp`). */
+			static GameMap *LoadNGMap(IStream *, std::function<void(int)> onProgress = {});
+#endif
 
 			void Save(IStream *);
 

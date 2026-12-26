@@ -185,6 +185,7 @@ int main(int argc, char **argv) {
 	CheckNetwork();
 	CheckKeyNames();
 	CheckPieMenu();
+	CheckNGMap(vxl);
 	CheckServerParts(s.gfx, assets, s.out);
 	CheckNight(vxl, s.gfx, assets, s.out);
 	CheckWorld(vxl, s.gfx, s.out);
