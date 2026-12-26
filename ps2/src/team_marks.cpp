@@ -41,6 +41,14 @@ namespace ps2 {
 			return IntVector3((c.x + 255) / 2, (c.y + 255) / 2, (c.z + 255) / 2);
 		}
 
+		/** With a shadow, because it has to be readable in front of the sky as well. */
+		void DrawLabel(Gfx &gfx, float centerX, float y, const std::string &text, IntVector3 color,
+		               float opacity) {
+			DrawTextCentered(gfx, centerX + 1.f, y + 1.f, text.c_str(),
+			                 ToColor(IntVector3(0, 0, 0), opacity * .7f));
+			DrawTextCentered(gfx, centerX, y, text.c_str(), ToColor(color, opacity));
+		}
+
 		void DrawStroke(Gfx &gfx, float ax, float ay, float bx, float by, float width,
 		                uint32_t color) {
 			const float dx = bx - ax, dy = by - ay, length = sqrtf(dx * dx + dy * dy);
@@ -133,13 +141,11 @@ namespace ps2 {
 			return;
 		if (named) {
 			y -= TextHeight - 2.f;
-			DrawTextCentered(gfx, x, y, FitText(PlainText(player.GetName()), 160.f).c_str(),
-			                 ToColor(Lighter(color), opacity));
+			DrawLabel(gfx, x, y, FitText(PlainText(player.GetName()), 160.f), Lighter(color), opacity);
 		}
 		if (reason && !reason->empty()) {
 			y -= TextHeight - 2.f;
-			DrawTextCentered(gfx, x, y, FitText(PlainText(*reason), 240.f).c_str(),
-			                 ToColor(Lighter(color), opacity));
+			DrawLabel(gfx, x, y, FitText(PlainText(*reason), 240.f), Lighter(color), opacity);
 		}
 	}
 
@@ -185,8 +191,8 @@ namespace ps2 {
 			return;
 		// all of it stays in the picture
 		const float half = TextWidth(text.c_str()) * .5f;
-		DrawTextCentered(gfx, floorf(Clamp(x, 24.f + half, ViewW - 24.f - half)), y + Size + 3.f,
-		                 text.c_str(), ToColor(Lighter(ping.color), opacity));
+		DrawLabel(gfx, floorf(Clamp(x, 24.f + half, ViewW - 24.f - half)), y + Size + 3.f, text,
+		          Lighter(ping.color), opacity);
 	}
 
 	/** `Client::DrawCompassBar` */
@@ -229,8 +235,8 @@ namespace ps2 {
 				DrawTextCentered(gfx, x, CompassTop + 1.f, std::to_string(degrees).c_str(),
 				                 ToColor(white, seen * .45f));
 		}
-		DrawTextCentered(gfx, MiddleX, Bottom + 2.f,
-		                 std::to_string(static_cast<int>(heading) % 360).c_str(), ToColor(white, 1.f));
+		DrawLabel(gfx, MiddleX, Bottom + 2.f, std::to_string(static_cast<int>(heading) % 360), white,
+		          1.f);
 
 		// what the game is about, as on the map
 		auto icon = [&](const SheetRect &r, const Vector3 &place, IntVector3 color) {
@@ -311,8 +317,7 @@ namespace ps2 {
 			std::string text = Tr("YOU ARE MARKED");
 			if (!own->reason.empty())
 				text += " - " + PlainText(own->reason);
-			DrawTextCentered(gfx, MiddleX, 76.f, FitText(text, 400.f).c_str(),
-			                 ToColor(Lighter(own->color), 1.f));
+			DrawLabel(gfx, MiddleX, 76.f, FitText(text, 400.f), Lighter(own->color), 1.f);
 		}
 	}
 
