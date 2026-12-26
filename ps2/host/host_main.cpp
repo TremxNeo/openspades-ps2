@@ -46,13 +46,13 @@ static void CheckTexts() {
 static void CheckKeyNames() {
 	static const char *const lines[][2] = {
 	  {"Press [E] to open", "Press [D-pad down] to open"},
-	  {"[e] open  [V] lock", "[D-pad down] open  [L3] lock"},
-	  {"Press E to open, or press 'v'", "Press D-pad down to open, or press 'L3'"},
+	  {"[e] open  [V] lock", "[D-pad down] open  [Select + R1] lock"},
+	  {"Press E to open, or press 'v'", "Press D-pad down to open, or press 'Select + R1'"},
 	  {"Use the E key", "Use the D-pad down key"},
-	  {"SCOPE and HOLD <V> (sneak) to launch", "SCOPE and HOLD <L3> (sneak) to launch"},
-	  {"* Press V twice to SPOT an enemy", "* Press L3 twice to SPOT an enemy"},
-	  {"Press V(sneak) to move up", "Press L3(sneak) to move up"},
-	  {"Press the SNEAK key (V)", "Press the SNEAK key (L3)"},
+	  {"SCOPE and HOLD <V> (sneak) to launch", "SCOPE and HOLD <Select + R1> (sneak) to launch"},
+	  {"* Press V twice to SPOT an enemy", "* Press Select + R1 twice to SPOT an enemy"},
+	  {"Press V(sneak) to move up", "Press Select + R1(sneak) to move up"},
+	  {"Press the SNEAK key (V)", "Press the SNEAK key (Select + R1)"},
 	  {"Hold CTRL, press R, M and [SPACE]", "Hold Circle, press Square, M and [SPACE]"},
 	  // these are not about keys
 	  {"Sector E3 is claimed (E)", "Sector E3 is claimed (E)"},
@@ -250,10 +250,17 @@ int main(int argc, char **argv) {
 		s.Idle(0.3f);
 		Check(!s.P().GetInput().crouch, "circle again stands up");
 	}
-	s.Hold(ButtonL3, 0.1f);
-	Check(s.P().GetInput().sneak, "L3 while standing is the key for walking quietly");
-	s.Run(walk, 0.3f);
-	Check(!s.P().GetInput().sneak && !s.P().GetInput().sprint, "but only while standing");
+	{
+		const auto tool = s.P().GetTool();
+		s.Hold(ButtonSelect, 0.1f);
+		s.Hold(ButtonSelect | ButtonR1, 0.1f);
+		Check(s.P().GetInput().sneak && s.P().GetTool() == tool,
+		      "Select + R1 is the key for walking quietly, and changes no tool");
+		s.Hold(ButtonSelect, 0.1f);
+		Check(!s.P().GetInput().sneak, "until one lets go of R1");
+		s.Idle(0.1f);
+		s.Save("after_key");
+	}
 	walk.buttons = ButtonL3;
 	s.Run(walk, 0.1f);
 	walk.buttons = 0;
@@ -265,28 +272,46 @@ int main(int argc, char **argv) {
 	walk.buttons = ButtonR2;
 	s.Run(walk, 0.1f);
 	Check(!s.audio.Has(SoundId::RifleFire), "no shooting while sprinting");
-	{
-		// twice, with the stick a little to one side all the time
-		PadState lean;
-		lean.lx = .4f;
-		int presses = 0;
-		bool before = false, sprints = false;
-		s.Idle(.5f);
-		for (int i = 0; i < 24; i++) {
-			lean.buttons = i / 6 % 2 ? ButtonL3 : 0;
-			s.Run(lean, 1.f / 60.f);
-			const auto input = s.P().GetInput();
-			presses += input.sneak && !before;
-			before = input.sneak;
-			sprints = sprints || input.sprint;
-		}
-		Check(presses >= 2 && !sprints, "also when that moves the stick a little");
-	}
 	s.Run(walk, 0.6f);
 	Check(!s.P().GetInput().sprint && s.audio.Has(SoundId::RifleFire),
 	      "R2 ends the sprint and then shoots");
 	s.Respawn();
 	s.Idle(1.5f);
+	{
+		walk.buttons = 0;
+		s.Tap(ButtonL3);
+		bool sprints = false;
+		for (int i = 0; i < 60; i++) {
+			s.Run(walk, 1.f / 60.f);
+			sprints = sprints || s.P().GetInput().sprint;
+		}
+		Check(sprints, "L3 just before walking sprints, too");
+		// Whatever the left stick does, it must not look like pressing V twice within half a
+		// second, which marks a place on some servers.
+		PadState stick;
+		bool before = true;
+		float age = 0.f, least = 100.f;
+		int presses = 0;
+		for (int i = 0, left = 0; i < 60 * 120; i++) {
+			if (left-- <= 0) {
+				left = rand() % 25;
+				stick.ly = (rand() % 5 - 2) * .5f * (rand() % 2 ? .9f : 1.f);
+				stick.buttons = rand() % 2 ? ButtonL3 : 0;
+			}
+			s.Run(stick, 1.f / 60.f);
+			const bool now = s.P().GetInput().sneak;
+			age += 1.f / 60.f;
+			if (now && !before) {
+				least = std::min(least, presses++ ? age : least);
+				age = 0.f;
+			}
+			before = now;
+		}
+		std::printf("     walks quietly %d times, at least %.2f s apart\n", presses, least);
+		Check(presses > 20 && least > .6f, "the left stick never presses that key twice");
+		s.Respawn();
+		s.Idle(1.5f);
+	}
 
 	// --- guns -------------------------------------------------------------------
 	s.audio.log.clear();
@@ -855,6 +880,7 @@ int main(int argc, char **argv) {
 	}
 	Check(nearDrawn, "with little memory, what is close is still drawn");
 
+	CheckCorpses();
 	CheckTexts();
 	std::printf("%d failure(s)\n", failures);
 	return failures ? 1 : 0;

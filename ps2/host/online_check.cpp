@@ -230,9 +230,12 @@ int CheckOnline(const char *address, const Assets &assets, HostGfx &gfx, const s
 	Check(b.P().GetTool() == Player::ToolSpade && !(seen(a, b).GetBlockColor() == colorBefore) &&
 	        seen(a, b).GetBlockColor() == b.P().GetBlockColor(),
 	      "the server hears of down with a spade in one's hands");
-	b.pad.buttons = ButtonL3;
-	Check(wait(1.f, [&] { return seen(a, b).GetInput().sneak; }), "and of L3 while standing");
+	b.pad.buttons = ButtonSelect;
+	idle(0.1f);
+	b.pad.buttons |= ButtonR1;
+	Check(wait(1.f, [&] { return seen(a, b).GetInput().sneak; }), "and of Select + R1");
 	b.pad.buttons = 0;
+	idle(0.1f);
 
 	// --- talk -------------------------------------------------------------------------------
 	tap(b, ButtonSelect);
@@ -540,15 +543,17 @@ int CheckMarkers(const char *address, const Assets &assets, HostGfx &gfx, const 
 		}
 		gfx.Save(out + "/" + name + ".ppm");
 	};
-	const auto press = [&](int down, int up, float lean) {
+	const auto press = [&](int down, int up) {
+		a.pad.buttons = ButtonSelect;
+		idle(5);
 		for (int i = 0; i < 2; i++) {
-			a.pad.buttons = ButtonL3;
-			a.pad.ly = lean;
+			a.pad.buttons = ButtonSelect | ButtonR1;
 			idle(down);
-			a.pad.buttons = 0;
-			a.pad.ly = 0.f;
+			a.pad.buttons = ButtonSelect;
 			idle(up);
 		}
+		a.pad.buttons = 0;
+		idle(3);
 	};
 	// at the ground
 	wait(3.f, [&] {
@@ -559,8 +564,18 @@ int CheckMarkers(const char *address, const Assets &assets, HostGfx &gfx, const 
 	idle(30);
 	const int before = count(a);
 	save("markers_before");
-	press(5, 4, 0.f);
-	Check(wait(1.f, [&] { return count(a) > before + 30; }), "L3 twice makes a marker");
+	// nothing that the left stick does makes one
+	for (int i = 0; i < 8; i++) {
+		a.pad.ly = i % 4 < 2 ? 1.f : -.45f;
+		a.pad.buttons = i & 1 ? ButtonL3 : 0;
+		idle(4);
+		a.pad = PadState();
+		idle(4);
+	}
+	idle(60);
+	Check(count(a) == before, "L3 and the left stick make no marker");
+	press(5, 4);
+	Check(wait(1.f, [&] { return count(a) > before + 30; }), "Select + R1 twice makes one");
 	idle(60);
 	int red = 0;
 	for (int x = 0; x < 512; x++)
@@ -593,12 +608,7 @@ int CheckMarkers(const char *address, const Assets &assets, HostGfx &gfx, const 
 	};
 	walk();
 	int now = count(a);
-	press(2, 2, 0.f);
+	press(2, 2);
 	Check(wait(1.f, [&] { return count(a) != now; }), "also when one is very quick");
-	walk();
-	now = count(a);
-	press(6, 5, -.45f);
-	Check(wait(1.f, [&] { return count(a) != now; }), "and when the stick leans a little meanwhile");
-	Check(!a.P().GetInput().sneak && !a.P().GetInput().sprint, "which does not start to sprint");
 	return failures;
 }

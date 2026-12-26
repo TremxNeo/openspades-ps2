@@ -255,7 +255,7 @@ namespace ps2 {
 			}
 		}
 
-		const PlayerInput input = controls.Move(pad, pressed, player, dt);
+		const PlayerInput input = controls.Move(pad, pressed, keyHeld, player, dt);
 
 		// L2 is for placing blocks; that leaves R2 for a whole line of them
 		const bool swapped = player.GetTool() == Player::ToolBlock;
@@ -375,11 +375,16 @@ namespace ps2 {
 	void Game::HandleSelect(const PadState &pad, uint32_t &pressed) {
 		if (pressed & ButtonSelect)
 			selectHeld = true;
+		keyHeld = keyHeld && (pad.buttons & ButtonR1);
 		if ((pad.buttons & ButtonSelect) && (pressed & ButtonSquare)) {
 			pressed &= ~ButtonSquare;
 			selectHeld = false;
 			hudState.hidden = !hudState.hidden;
 			hudState.hiddenTime = 0.f;
+		} else if ((pad.buttons & ButtonSelect) && (pressed & ButtonR1)) {
+			pressed &= ~ButtonR1;
+			selectHeld = false;
+			keyHeld = true;
 		} else if (selectHeld && !(pad.buttons & ButtonSelect)) {
 			selectHeld = false;
 			SelectPressed();
@@ -410,7 +415,7 @@ namespace ps2 {
 			else if (!busy)
 				HandleSelect(pad, pressed);
 			else
-				selectHeld = false;
+				selectHeld = keyHeld = false;
 			const Menu::Action action = menu.Update(dt, buttons, settings);
 			if (action != Menu::Action::None)
 				HandleMenu(action);

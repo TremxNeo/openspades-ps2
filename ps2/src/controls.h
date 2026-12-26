@@ -50,7 +50,8 @@ namespace ps2 {
 		/** `zoom` is above 1 while aiming with a gun. */
 		Turn Look(const PadState &pad, float zoom, const AimAssist::Help &help, float dt);
 
-		spades::client::PlayerInput Move(const PadState &pad, uint32_t pressed,
+		/** `key` is the V key of a PC, which some servers wait for. */
+		spades::client::PlayerInput Move(const PadState &pad, uint32_t pressed, bool key,
 		                                 spades::client::Player &player, float dt);
 
 	private:
@@ -58,11 +59,9 @@ namespace ps2 {
 		/** How long the right stick has been pushed all the way, in seconds. */
 		float edgeTime = 0.f;
 		bool sprinting = false, crouching = false, walking = false;
-		/** L3 is held as the V key of a PC, and not to sprint. */
-		bool holdsKey = false;
-		/** Time since the left stick was in the middle, and since that key was held. */
-		float restAge = 1.f, keyAge = 1.f;
-		/** Time since the jump button was pressed. */
-		float jumpAge = 1.f;
+		/** How long the left stick has been pushed lightly, and since walking quietly began. */
+		float lightTime = 0.f, quietAge = 1.f;
+		/** Time since the jump button was pressed, and since L3 was before walking. */
+		float jumpAge = 1.f, sprintAge = 1.f;
 	};
 } // namespace ps2

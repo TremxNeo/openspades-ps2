@@ -233,7 +233,7 @@ namespace ps2 {
 		                 Tr("Select + Square: hide the display, for pictures and videos."), White);
 		if (online)
 			DrawTextCentered(gfx, MiddleX, 326.f + 3.f * LineHeight,
-			                 Tr("For servers: D-pad down is a PC's E key, L3 while standing is V."),
+			                 Tr("For servers: D-pad down is a PC's E key, Select + R1 is V."),
 			                 White);
 	}
 } // namespace ps2

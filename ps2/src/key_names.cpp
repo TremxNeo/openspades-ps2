@@ -14,7 +14,7 @@ namespace ps2 {
 			bool scripted;
 		};
 		constexpr Key Keys[] = {
-		  {"E", "D-pad down", true},    {"V", "L3", true},       {"R", "Square", false},
+		  {"E", "D-pad down", true},    {"V", "Select + R1", true}, {"R", "Square", false},
 		  {"F", "D-pad right", false},  {"M", "D-pad up", false}, {"SPACEBAR", "Cross", false},
 		  {"SPACE", "Cross", false},    {"CTRL", "Circle", false}, {"SHIFT", "L3", false},
 		};
@@ -91,7 +91,9 @@ namespace ps2 {
 			// D-pad down is for choosing a colour then, and Square copies one
 			const char *const button =
 			  holdsBlock && !strcmp(found->name, "E") ? "Square" : found->button;
-			out += strcmp(button, "L3") ? Tr(button) : button;
+			// what is printed on the controller stays as it is
+			const bool printed = !strcmp(button, "L3") || !strcmp(button, "Select + R1");
+			out += printed ? button : Tr(button);
 			i += strlen(found->name);
 		}
 		return out;

@@ -109,7 +109,7 @@ reference for which extensions there are and how they look.
 | L2 | Block: place. Gun: aim. Spade: dig 3 blocks down |
 | L1 / R1 | Previous / next item |
 | Cross / Circle | Jump / crouch |
-| L3 | Sprint, until you stop or use what you hold. While you stand still: a PC's V key, see below |
+| L3 | Sprint, until you stop or use what you hold |
 | R3 | Online: quick messages, see below |
 | Square | Gun: reload. Block: copy the colour you aim at |
 | Triangle | Spade / block |
@@ -120,14 +120,16 @@ reference for which extensions there are and how they look.
 | Start | Menu and settings |
 | Select | Offline: the controls, and the time per frame. Online: scores and chat |
 | Select + Square | Hide the display, for pictures and videos, or show it again |
+| Select + R1 | A PC's V key, for servers that ask for it, see below |
 
 While you watch others online, L1 and R1 choose whom.
 
 **Keys that servers ask for**: some servers have doors, lifts and other things that wait for
 a key of the PC version, such as "Press [E] to open". A server cannot see keys. It sees what
 they do: E copies a colour, and V walks quietly. Here, D-pad down is E, or Square with a
-block in your hands. L3 is V while you stand still. On servers with piqueserver's
-`markers.py`, L3 twice shows your team on their maps where you look. When the server's texts name such a key,
+block in your hands. V is Select + R1. On servers with piqueserver's `markers.py`, twice V,
+which is holding Select and pressing R1 twice, shows your team on their maps where you look.
+Moving the left stick never does that by accident. When the server's texts name such a key,
 the game writes the PS2's button there instead.
 
 **Quick messages**: hold R3, point at one with the right stick, and let go of R3. L1 and R1

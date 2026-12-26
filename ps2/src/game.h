@@ -278,6 +278,8 @@ namespace ps2 {
 		uint32_t previousButtons = ~0U;
 		/** SELECT is held, and nothing else has been pressed with it yet. */
 		bool selectHeld = false;
+		/** SELECT and R1: the V key of a PC, for servers that wait for it. */
+		bool keyHeld = false;
 		int paletteIndex = 3;
 		/** Until the right stick moves the colour again. */
 		float colorRepeat = 0.f;
