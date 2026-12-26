@@ -32,13 +32,18 @@ namespace ps2 {
 
 		/** Its outline, made larger by `more`. The right half is the same the other way round. */
 		std::vector<Span> MakeOutline(float more) {
+			constexpr int Steps = 24;
 			std::vector<Span> spans;
+			spans.reserve(256);
+			// its left and right end, for each step. One allocation, because they are slow.
+			std::vector<std::pair<float, float>> parts;
+			parts.reserve(Steps * 4);
 			for (float y = 140.f; y < 324.f; y += 1.f) {
 				const float middle = y + .5f;
-				std::vector<std::pair<float, float>> parts;
+				parts.clear();
 				for (const Limb &l : Limbs)
-					for (int i = 0; i <= 24; i++) {
-						const float t = i / 24.f, r = l.r0 + (l.r1 - l.r0) * t + more,
+					for (int i = l.x0 == l.x1 ? +Steps : 0; i <= Steps; i++) {
+						const float t = i / static_cast<float>(Steps), r = l.r0 + (l.r1 - l.r0) * t + more,
 						            down = middle - (l.y0 + (l.y1 - l.y0) * t);
 						if (fabsf(down) >= r)
 							continue;
