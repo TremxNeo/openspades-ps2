@@ -223,6 +223,16 @@ int CheckOnline(const char *address, const Assets &assets, HostGfx &gfx, const s
 	wait(4.f, [&] { return !map->IsSolid(place.x, place.y, place.z); });
 	b.pad.buttons = 0;
 	Check(!map->IsSolid(place.x, place.y, place.z), "and that B has dug it away");
+	const IntVector3 colorBefore = seen(a, b).GetBlockColor();
+	aim(b, [&] { return b.P().GetPosition() + MakeVector3(-1.9f, 0.f, 2.6f); }, 4.f);
+	tap(b, ButtonDown);
+	idle(0.4f);
+	Check(b.P().GetTool() == Player::ToolSpade && !(seen(a, b).GetBlockColor() == colorBefore) &&
+	        seen(a, b).GetBlockColor() == b.P().GetBlockColor(),
+	      "the server hears of down with a spade in one's hands");
+	b.pad.buttons = ButtonL3;
+	Check(wait(1.f, [&] { return seen(a, b).GetInput().sneak; }), "and of L3 while standing");
+	b.pad.buttons = 0;
 
 	// --- talk -------------------------------------------------------------------------------
 	tap(b, ButtonSelect);

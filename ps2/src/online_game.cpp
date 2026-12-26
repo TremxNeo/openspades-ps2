@@ -17,6 +17,7 @@
 #include <Client/Weapon.h>
 #include <Core/Exception.h>
 
+#include "key_names.h"
 #include "language.h"
 #include "map_loader.h"
 #include "platform.h"
@@ -571,7 +572,9 @@ namespace ps2 {
 			audio.PlayMessage(SoundId::Chat);
 	}
 
-	void OnlineGame::ServerSentMessage(const std::string &text) {
+	void OnlineGame::ServerSentMessage(const std::string &said) {
+		Player *const player = GetLocalPlayer();
+		const std::string text = WithButtons(said, player && player->GetTool() == Player::ToolBlock);
 		const std::string kind = text.substr(0, 3), rest = text.size() > 3 ? text.substr(3) : "";
 		if (kind == "N% ")
 			ShowNotice(PlainText(rest), Hud::AlertType::Notice);

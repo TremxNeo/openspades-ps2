@@ -178,6 +178,25 @@ namespace ps2 {
 			row += pad.ry > 0.f ? 1 : -1;
 		SelectColor(((row & 7) << 3) | (column & 7));
 	}
+
+	void Game::CopyColor() {
+		Player &player = GetPlayer();
+		const World::WeaponRayCastResult seen =
+		  world->WeaponRayCast(player.GetEye(), player.GetFront(), player.GetId());
+		IntVector3 color = world->GetFogColor();
+		if (seen.hit && seen.playerId) {
+			Player &other = world->GetPlayer(*seen.playerId).value();
+			color = other.GetTool() == Player::ToolBlock ? other.GetBlockColor() : other.GetColor();
+		} else if (seen.hit) {
+			const uint32_t c = world->GetMap()->GetColorWrapped(seen.blockPos.x, seen.blockPos.y,
+			                                                    seen.blockPos.z);
+			color = IntVector3::Make(c & 0xff, (c >> 8) & 0xff, (c >> 16) & 0xff);
+		}
+		player.SetHeldBlockColor(color);
+		hudState.paletteIndex = -1;
+		ColorSelected();
+	}
+
 	bool Game::CanUseToolNow() {
 		Player &player = GetPlayer();
 		// not while or right after sprinting, nor while switching tools
@@ -210,6 +229,10 @@ namespace ps2 {
 			settings.ChangeSmallMap(1);
 		if (pressed & ButtonRight)
 			FlashlightPressed();
+		// Servers cannot see keys, but they are told of the colour. So "Press [E] to open"
+		// waits for this, whatever one holds.
+		if ((pressed & ButtonDown) && player.GetTool() != Player::ToolBlock)
+			CopyColor();
 
 		if (pressed & ButtonR1)
 			SelectNextTool(1);
@@ -223,16 +246,7 @@ namespace ps2 {
 			if (player.GetTool() == Player::ToolWeapon) {
 				wantsReload = true;
 			} else if (player.GetTool() == Player::ToolBlock) {
-				const Handle<GameMap> &map = world->GetMap();
-				auto hit = map->CastRay2(player.GetEye(), player.GetFront(), 128);
-				if (hit.hit) {
-					const uint32_t c = map->GetColorWrapped(hit.hitBlock.x, hit.hitBlock.y,
-					                                        hit.hitBlock.z);
-					player.SetHeldBlockColor(
-					  IntVector3::Make(c & 0xff, (c >> 8) & 0xff, (c >> 16) & 0xff));
-					hudState.paletteIndex = -1;
-					ColorSelected();
-				}
+				CopyColor();
 			}
 		}
 

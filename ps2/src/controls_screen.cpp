@@ -231,5 +231,9 @@ namespace ps2 {
 		                 Tr("Quick messages on a touch screen: tap R3, right stick, then Cross."), White);
 		DrawTextCentered(gfx, MiddleX, 326.f + 2.f * LineHeight,
 		                 Tr("Select + Square: hide the display, for pictures and videos."), White);
+		if (online)
+			DrawTextCentered(gfx, MiddleX, 326.f + 3.f * LineHeight,
+			                 Tr("For servers: D-pad down is a PC's E key, L3 while standing is V."),
+			                 White);
 	}
 } // namespace ps2

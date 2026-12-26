@@ -15,6 +15,7 @@
 #include <Client/Weapon.h>
 #include <Core/MemoryStream.h>
 
+#include "../src/key_names.h"
 #include "../src/language.h"
 #include "../src/offline_game.h"
 #include "check.h"
@@ -38,6 +39,40 @@ static void CheckTexts() {
 	const std::string missing = GetUntranslated();
 	std::printf("%s", missing.c_str());
 	Check(missing.empty(), "every text is translated");
+}
+
+/** Servers name the keys of a PC; most of these are from scripts that servers use. */
+static void CheckKeyNames() {
+	static const char *const lines[][2] = {
+	  {"Press [E] to open", "Press [D-pad down] to open"},
+	  {"[e] open  [V] lock", "[D-pad down] open  [L3] lock"},
+	  {"Press E to open, or press 'v'", "Press D-pad down to open, or press 'L3'"},
+	  {"Use the E key", "Use the D-pad down key"},
+	  {"SCOPE and HOLD <V> (sneak) to launch", "SCOPE and HOLD <L3> (sneak) to launch"},
+	  {"* Press V twice to SPOT an enemy", "* Press L3 twice to SPOT an enemy"},
+	  {"Press V(sneak) to move up", "Press L3(sneak) to move up"},
+	  {"Press the SNEAK key (V)", "Press the SNEAK key (L3)"},
+	  {"Hold CTRL, press R, M and [SPACE]", "Hold Circle, press Square, M and [SPACE]"},
+	  // these are not about keys
+	  {"Sector E3 is claimed (E)", "Sector E3 is claimed (E)"},
+	  {"[F] Eve pressed on, vs. R", "[F] Eve pressed on, vs. R"},
+	  {"Press Enter", "Press Enter"},
+	  {"Press \u00c9 or E\u00c9", "Press \u00c9 or E\u00c9"},
+	  {"press ", "press "},
+	  {"E", "E"},
+	  {"[E", "[E"},
+	  {"", ""},
+	};
+	bool right = true;
+	for (const auto &line : lines) {
+		const std::string shown = WithButtons(line[0], false);
+		if (shown != line[1])
+			std::printf("     \"%s\" became \"%s\"\n", line[0], shown.c_str());
+		right = right && shown == line[1];
+	}
+	Check(right, "servers' texts name the buttons instead of a PC's keys");
+	Check(WithButtons("Press [E] to open", true) == "Press [Square] to open",
+	      "with a block in one's hands, too");
 }
 
 namespace {
@@ -140,6 +175,7 @@ int main(int argc, char **argv) {
 		return failures ? 1 : 0;
 	}
 	CheckNetwork();
+	CheckKeyNames();
 	CheckPieMenu();
 	CheckWorld(vxl, s.gfx, s.out);
 	CheckApp(vxl, assets, s.gfx, s.out);
@@ -204,7 +240,10 @@ int main(int argc, char **argv) {
 		s.Idle(0.3f);
 		Check(!s.P().GetInput().crouch, "circle again stands up");
 	}
+	s.Hold(ButtonL3, 0.1f);
+	Check(s.P().GetInput().sneak, "L3 while standing is the key for walking quietly");
 	s.Run(walk, 0.3f);
+	Check(!s.P().GetInput().sneak && !s.P().GetInput().sprint, "but only while standing");
 	walk.buttons = ButtonL3;
 	s.Run(walk, 0.1f);
 	walk.buttons = 0;
@@ -298,6 +337,18 @@ int main(int argc, char **argv) {
 	s.Hold(ButtonR2, 0.9f);
 	s.Idle(0.05f);
 	s.Save("spade_fragments");
+	{
+		s.P().SetHeldBlockColor(spades::IntVector3::Make(1, 2, 3));
+		s.Tap(ButtonDown);
+		const auto seen =
+		  s.game->GetWorld().WeaponRayCast(s.P().GetEye(), s.P().GetFront(), s.P().GetId());
+		const uint32_t c = s.game->GetWorld().GetMap()->GetColorWrapped(
+		  seen.blockPos.x, seen.blockPos.y, seen.blockPos.z);
+		const spades::IntVector3 color = s.P().GetBlockColor();
+		Check(seen.hit && s.P().GetTool() == Player::ToolSpade &&
+		        color == spades::IntVector3::Make(c & 0xff, (c >> 8) & 0xff, (c >> 16) & 0xff),
+		      "down copies a colour with the spade, too");
+	}
 	int after = s.CountSolid();
 	std::printf("     solid blocks nearby: %d -> %d\n", before, after);
 	Check(after < before, "R2 with the spade removes blocks");

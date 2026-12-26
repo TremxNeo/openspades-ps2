@@ -142,6 +142,8 @@ namespace ps2 {
 		void PlayerAppeared();
 		void SelectTool(spades::client::Player::ToolType tool);
 		void SelectColor(int index);
+		/** Blocks get the colour of what the player looks at: the E key on a PC. */
+		void CopyColor();
 
 		// --- for the one who decides what happens ------------------------------------
 		virtual void StepWorld(float dt) = 0;

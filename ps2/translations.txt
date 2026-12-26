@@ -471,6 +471,12 @@ D-pad left / right
 D-pad up
   es Cruceta arriba
   pt Direcional cima
+D-pad right
+  es Cruceta derecha
+  pt Direcional direita
+D-pad down
+  es Cruceta abajo
+  pt Direcional baixo
 closes the map
   es cierra el mapa
   pt fecha o mapa
@@ -584,6 +590,9 @@ Quick messages on a touch screen: tap R3, right stick, then Cross.
 Select + Square: hide the display, for pictures and videos.
   es Select + Cuadrado: oculta los datos, para fotos y vídeos.
   pt Select + Quadrado: esconde as informações, para fotos e vídeos.
+For servers: D-pad down is a PC's E key, L3 while standing is V.
+  es Para servidores: cruceta abajo es la tecla E de un PC, y L3 sin andar es V.
+  pt Para servidores: direcional baixo é a tecla E de um PC, e L3 parado é V.
 Game {0} ms, graphics {1} ms
   es Juego {0} ms, gráficos {1} ms
   pt Jogo {0} ms, gráficos {1} ms

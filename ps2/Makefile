@@ -24,7 +24,7 @@ CORE := Client/GameMap Client/Player Client/World Client/Weapon Client/Grenade \
         json/json_reader json/json_value json/json_writer
 ENET := callbacks compress host list packet peer protocol
 PORT := aim_assist app assets atmosphere audio block_mesh bodies bricks camera clouds controls controls_screen corpse damage_numbers dots effects flashes flashlights game grass \
-        hittest_stub horizon hud keyboard language lens_flare map_loader map_screen map_wrapper menu messages \
+        hittest_stub horizon hud key_names keyboard language lens_flare map_loader map_screen map_wrapper menu messages \
         model network offline_game online_game online_screens pace pie_menu platform_stubs room server_list \
         settings shadow smoothing surface_map tint title_scene ui view_weapon water world_view
 

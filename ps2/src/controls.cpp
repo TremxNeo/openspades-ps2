@@ -69,7 +69,8 @@ namespace ps2 {
 		PlayerInput input;
 
 		const float tilt = sqrtf(pad.lx * pad.lx + pad.ly * pad.ly);
-		if (tilt > MoveDeadZone) {
+		const bool standing = tilt <= MoveDeadZone;
+		if (!standing) {
 			// eight directions of 45 degrees each, whatever the tilt
 			const float side = 0.3827f * tilt;
 			input.moveForward = pad.ly < -side;
@@ -104,7 +105,8 @@ namespace ps2 {
 		input.crouch = crouching;
 		const spades::Vector3 v = player.GetVelocity();
 		input.sprint = sprinting && sqrtf(v.x * v.x + v.y * v.y) >= 0.1f;
-		input.sneak = !sprinting && walking;
+		// Some servers wait for the V key, which one can also press without walking.
+		input.sneak = !sprinting && (standing ? (pad.buttons & ButtonL3) != 0 : walking);
 		return input;
 	}
 } // namespace ps2
