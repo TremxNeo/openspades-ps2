@@ -1,16 +1,37 @@
 # OpenSpades for PlayStation 2
 
-An unofficial port of OpenSpades, the open-source client for Ace of Spades 0.75 and
-0.76, to the PlayStation 2. It is one homebrew ELF: join servers with a network cable, or
-walk around, dig, build and shoot offline.
+**Ace of Spades on a PlayStation 2, on the same servers as the PC players.** This is an
+unofficial port of [OpenSpades](https://github.com/yvt/openspades), the open-source client for
+Ace of Spades 0.75 and 0.76, made with [Claude](https://claude.ai). It is free, and one
+homebrew ELF for consoles and emulators.
 
-| Main menu | 16 against 16, online |
-| --- | --- |
-| ![The main menu](ps2/screenshots/menu.jpg) | ![A match with 32 players](ps2/screenshots/match.jpg) |
-| **At night, on a server with Teamplay** | **Offline** |
-| ![Players at night](ps2/screenshots/night.jpg) | ![A lake with waves](ps2/screenshots/waves.jpg) |
+### [⬇ Download the latest build](../../releases/latest)
 
-These pictures were taken in an emulator, and the other 31 players in that match are bots.
+Builds up to 4 ran on a real console, and the newer ones only in emulators so far. **If you
+have a PlayStation 2, please try it and [tell us how it runs](../../issues).**
+
+[Manual](ps2/README.md) · [How it works, and what it takes from the console](ps2/BREAKDOWN.md) · [All builds](ps2/BUILDS.md)
+
+[![A match with 32 players, online](ps2/screenshots/gameplay.gif)](ps2/screenshots/gameplay.mp4)
+
+*Click it for a longer clip with sound. Filmed in an emulator with build 13, in slowed time, and
+shown at normal speed. All other players are bots.*
+
+## What is in it
+
+- **Online play** over the network adapter: a list of servers, chat, and matches with 32
+  players and more. On servers that have them, also a compass, pings and night.
+- **Buildings collapse** into bricks and dust when their ground is gone. Bodies fall, shells
+  drop, water has waves that go up and down, and grass moves in the wind.
+- **Light**: shadows from the sun, explosions and shots that light up what is around them, and
+  nights with the flashlights of all players.
+- **Sound** that echoes in tunnels and rooms, and is dull when it comes from behind a wall.
+- **Written for the hardware**: both vector units and the graphics chip share the drawing. The
+  aim is 60 FPS in 480p. 480i and 720p are in the settings.
+- **Made for the controller**: a wheel of quick messages, a keyboard on the screen, and an
+  aim assist that only slows the stick down and can be switched off.
+- **Offline** there is one map to walk around, dig, build and try every weapon.
+- English, Spanish and Brazilian Portuguese. Settings are kept on the memory card.
 
 ## Sources
 
@@ -34,9 +55,32 @@ These pictures were taken in an emulator, and the other 31 players in that match
 This port is not made or supported by the authors of OpenSpades or ZeroSpades. Please
 report its bugs here, not to them. It has nothing to do with Sony either.
 
+## Pictures
+
+| Main menu | 16 against 16, online |
+| --- | --- |
+| ![The main menu](ps2/screenshots/menu.jpg) | ![A match with 32 players](ps2/screenshots/match.jpg) |
+| **At night, on a server with Teamplay** | **Offline** |
+| ![Players at night](ps2/screenshots/night.jpg) | ![A lake with waves](ps2/screenshots/waves.jpg) |
+
+These were taken in an emulator, too, and the other 31 players in that match are bots.
+
+## How it was made
+
+It was made with Claude, the AI by [Anthropic](https://www.anthropic.com).
+[TremxNeo](https://github.com/TremxNeo) had the idea, decided what goes into it and tested the
+builds, and Claude wrote the code, the checks and these pages. The commits are signed like
+that. The player in the clip is Claude as well.
+
+The first build could walk, dig, build and fire a rifle, without sound, at 15 to 30 FPS on a
+real PlayStation 2. The fourth ran at more than 50 on the same console, with sound and all
+weapons. Online play came after that, when no console was at hand. So everything since then
+has been tested in an emulator on an Android phone, also on public servers with people on PCs.
+The next step is a real console again.
+
 ## Run it
 
-Get `openspades.elf` from the [releases](../../releases), or build it.
+Get `openspades.elf` from the [latest release](../../releases/latest), or build it.
 
 - On a console: copy `openspades.elf` to a FAT32 USB stick, and start it with a homebrew
   launcher such as wLaunchELF. The map, models and sounds are inside, so it needs no other
@@ -58,8 +102,7 @@ one brought, and what was wrong with it.
 how much of the console build 14 uses. By estimates from an emulator, that is a quarter of the
 main processor offline, and half of it among 28 players at night.
 
-- Builds up to 4 ran on a real PlayStation 2. Everything since then has only
-  been tested in emulators, so reports from consoles are welcome.
+- Not tested on a real PlayStation 2 since build 4.
 - The aim assist is on unless you change it, online as well. It only slows the stick down
   while the crosshair passes over an enemy that you can see. A server may have a rule
   against it.
