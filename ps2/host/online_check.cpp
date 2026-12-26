@@ -365,7 +365,7 @@ int CheckOnline(const char *address, const Assets &assets, HostGfx &gfx, const s
 	return failures;
 }
 
-/** For a server with work/test-tools/exttest.py, see there for what it sends. */
+/** For a server with exttest.py, see there for what it sends. */
 int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
                     const std::string &out) {
 	Person a, b;
@@ -439,7 +439,7 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 		        leader->reason == "The leader" && leader->color.x == 255,
 		      "pings and marks arrive, but not the wrong ones");
 	}
-	// work/test-tools/exttest.py writes down what arrives
+	// exttest.py writes down what arrives
 	a.pad.buttons = ButtonR3;
 	wait(0.2f, [] { return false; });
 	a.pad.ry = -1.f;

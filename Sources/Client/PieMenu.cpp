@@ -306,7 +306,7 @@ namespace spades {
 		namespace {
 			PieMenu MakeBuiltInPieMenu(bool canPing) {
 				PieMenu menu;
-				menu.pies.reserve(std::size(kPieDefs));
+				menu.pies.reserve(sizeof(kPieDefs) / sizeof(kPieDefs[0]));
 
 				for (const PieDef& def : kPieDefs) {
 					Pie pie;

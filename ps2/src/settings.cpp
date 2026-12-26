@@ -96,7 +96,7 @@ namespace ps2 {
 			for (const Switch &s : Switches)
 				if (name == s.name)
 					settings.*s.value = number != 0;
-			if (name == "aim_assist" && number == 0) // a switch until build 12
+			if (name == "aim_assist" && number == 0) // it was a switch once
 				settings.assist = 0;
 			if (name == "video" && number >= 0 && number < Settings::NumVideoModes)
 				settings.video = static_cast<Settings::Video>(number);
