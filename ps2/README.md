@@ -81,10 +81,11 @@ Of the protocol extensions that newer servers offer, this version has:
 - **Damage Markers**: the server says how much a hit has hurt. The number goes up from
   where you have hit. For servers without it, the game shows what the gun should do.
 
-- **Teamplay**: on servers that allow them, a compass at the top, your teammates' outlines
-  through walls with their names, enemies that the server has marked, and pings: marks on a
-  place or a player that your team sees for a while. Without a server's permission none of
-  that is there. "Compass and team" on the page "Online" hides it.
+- **Teamplay**: on servers that allow them, a compass at the top, your teammates'
+  names and arrows above them, through walls too, the outlines of players that the server
+  has marked, and pings: marks on a place or a player that your team sees for a while. A
+  server chooses which of these there are, and without its permission there are none.
+  "Compass and team" on the page "Online" hides them.
 - **Daytime and Weather**: a server can make it night. It is then dark except where a lamp,
   a shot or an explosion lights the map, and D-pad right is your flashlight. The first
   version of this extension has no weather yet, only the time, so neither has the game.
@@ -289,7 +290,8 @@ Written for the PS2, in `ps2/src/`:
   that one passes by. What it does is in `Controls::Look`: the stick turns the view more
   slowly.
 - `key_names.cpp`: finds a PC's keys in the texts of servers.
-- `team_marks.cpp`: the compass, the outlines of teammates and marked enemies, and pings.
+- `team_marks.cpp`: the compass, the names of teammates, the outlines of marked players, and
+  pings.
 - Night (`Gfx::Darken` in `gfx_ps2.cpp`): the scene is drawn in its full colours first, with
   how far one's own flashlight reaches in the alpha channel. Then the graphics chip copies it
   to spare video memory, starts over in black, and adds the picture back only where some
