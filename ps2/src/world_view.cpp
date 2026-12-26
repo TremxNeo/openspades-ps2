@@ -32,6 +32,16 @@ namespace ps2 {
 		  {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}}};
 	} // namespace
 
+	void WorldView::SetGrass(bool on, float some, float time) {
+		if (!on)
+			grass.reset();
+		else if (!grass)
+			grass.reset(new Grass());
+		if (grass)
+			grass->SetTime(time);
+		plenty = some;
+	}
+
 	void WorldView::Prepare(const Camera &cam, float fogDistance, float waveTime) {
 		mesh.Update(spades::MakeVector3(cam.x, cam.y, cam.z), fogDistance);
 		batches.clear();
@@ -82,6 +92,9 @@ namespace ps2 {
 		  makePlane(0.f, -MostLines, Limit, 0.f)};
 
 		waterArea.Clear();
+		if (grass)
+			grass->Clear();
+		scene.grass = grass.get();
 		horizon.Follow(mesh.GetSurface(), cam);
 		const float highestZ = static_cast<float>(mesh.GetHighestZ());
 
@@ -178,6 +191,10 @@ namespace ps2 {
 			if (chunk.count[static_cast<int>(BlockSide::Water)] &&
 			    dx * dx + dy * dy < WaterArea::Reach * WaterArea::Reach)
 				waterArea.AddPart((ex + o.x) * BlockMesh::Size, (ey + o.y) * BlockMesh::Size);
+			if (grass && chunk.count[static_cast<int>(BlockSide::Top)] &&
+			    dx * dx + dy * dy < +Grass::Reach * +Grass::Reach)
+				grass->AddPart(cam, mesh.GetSurface(), (ex + o.x) * BlockMesh::Size,
+				               (ey + o.y) * BlockMesh::Size, plenty);
 		}
 		batches.insert(batches.end(), tops.begin(), tops.end());
 		batches.insert(batches.end(), water.begin(), water.end());

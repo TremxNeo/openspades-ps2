@@ -3,6 +3,7 @@
 #include "gfx_host.h"
 #include "../src/bricks.h"
 #include "../src/clip.h"
+#include "../src/grass.h"
 #include "../src/water.h"
 
 #include <algorithm>
@@ -94,6 +95,7 @@ namespace ps2 {
 				Batch(scene, scene.batches[i], shiftX, shiftY);
 			Solid(scene.nearFaces, scene.nearCount, shiftX, shiftY, true);
 			Water(scene, shiftX, shiftY);
+			Blades(scene, shiftX, shiftY);
 			Models(scene.cam, solids, shiftX, shiftY);
 			Solid(solids.vertices, solids.vertexCount, shiftX, shiftY, false);
 			Bricks(scene, solids, shiftX, shiftY);
@@ -330,6 +332,28 @@ namespace ps2 {
 		}
 	}
 
+	/** A colour, two places, another colour, and the last place of each triangle. */
+	void HostGfx::Blades(const BlockScene &scene, float shiftX, float shiftY) {
+		blades = 0;
+		if (!scene.grass)
+			return;
+		enum { Most = 4096, Words = GrassView::Words };
+		static uint64_t words[Most * Words];
+		constexpr float Corner = 1000.f, MostDepth = 65535.f;
+		const GrassView view(scene.cam, *scene.atmosphere, Width, Height, Corner,
+		                     WorldDepth * MostDepth);
+		blades = view.Draw(*scene.grass, words, Most);
+		for (const uint64_t *w = words; w != words + blades * Words; w += Words) {
+			const auto corner = [&](uint64_t place, uint64_t shown) {
+				return SolidVertex{(place & 0xffff) / 16.f - Corner,
+				                   ((place >> 16) & 0xffff) / 16.f - Corner, (place >> 32) / MostDepth,
+				                   static_cast<uint32_t>(shown)};
+			};
+			const SolidVertex corners[3] = {corner(w[1], w[0]), corner(w[2], w[0]), corner(w[4], w[3])};
+			Solid(corners, 3, shiftX, shiftY, false, true);
+		}
+	}
+
 	/** The same for sprites. */
 	void HostGfx::Dots(const BlockScene &scene, const Solids &solids, float shiftX, float shiftY) {
 		std::vector<uint64_t> words(solids.dotCount * 4);
@@ -393,7 +417,7 @@ namespace ps2 {
 	}
 
 	void HostGfx::Solid(const SolidVertex *vertices, int count, float shiftX, float shiftY,
-	                    bool replace) {
+	                    bool replace, bool smooth) {
 		for (int i = 0; i + 2 < count; i += 3) {
 			const SolidVertex &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
 			Rasterize(a.x + shiftX, a.y + shiftY, b.x + shiftX, b.y + shiftY, c.x + shiftX,
@@ -409,7 +433,17 @@ namespace ps2 {
 					          p = c.color;
 					          return;
 				          }
-				          Blend(x, y, c.color, false);
+				          uint32_t shown = c.color;
+				          if (smooth) {
+					          shown = 0;
+					          for (int k = 0; k < 32; k += 8) {
+						          const auto part = [k](uint32_t v) { return static_cast<float>((v >> k) & 255U); };
+						          shown |= static_cast<uint32_t>(part(a.color) * wa + part(b.color) * wb +
+						                                         part(c.color) * wc)
+						                   << k;
+					          }
+				          }
+				          Blend(x, y, shown, false);
 				          p = (p & 0xffffffU) | glow;
 			          });
 		}

@@ -14,6 +14,7 @@
 #include <timer.h>
 
 #include "bricks.h"
+#include "grass.h"
 #include "water.h"
 #include "vu_layout.h"
 #include "vu_program.h"
@@ -616,12 +617,30 @@ namespace ps2 {
 		cursor = view.Draw(head, cursor, cursor + (limit - cursor) / 2);
 	}
 
+	void Ps2Gfx::Blades(const BlockScene &scene) {
+		const GrassView view(scene.cam, *scene.atmosphere, ViewW, static_cast<float>(gs->Height),
+		                     2047.5f, ZMax * WorldDepth);
+		const u64 smooth[][2] = {{Prim(PrimTriangle, false, false, false) | PrimGouraud, GS_PRIM}};
+		SetRegisters(smooth, 1);
+		u64 *const tag = cursor;
+		cursor += 2;
+		const int shown = view.Draw(*scene.grass, cursor, (limit - cursor) / 2 / GrassView::Words);
+		tag[0] = GifTag(shown, FormatRegisterList, GrassView::Words);
+		tag[1] = RegRgbaq | (RegXyz2 << 4) | (RegXyz2 << 8) | (RegRgbaq << 12) | (RegXyz2 << 16);
+		cursor += shown * GrassView::Words;
+		// the last 16 bytes have to be whole
+		cursor += (cursor - tag) & 1;
+	}
+
 	const void *Ps2Gfx::AddSolids(const Solids &solids, const BlockScene *scene) {
 		CloseDma();
 		const void *const list = cursor;
-		if (scene && scene->water) {
+		if (scene && (scene->water || scene->grass)) {
 			OpenDma();
-			Water(*scene);
+			if (scene->water)
+				Water(*scene);
+			if (scene->grass)
+				Blades(*scene);
 			CloseDma();
 		}
 		if (solids.batchCount > 0)

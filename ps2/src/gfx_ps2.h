@@ -127,6 +127,7 @@ namespace ps2 {
 		void Dots(const Dot *dots, int count, const BlockScene &scene);
 		void Bricks(const Brick *bricks, int count, const BlockScene &scene);
 		void Water(const BlockScene &scene);
+		void Blades(const BlockScene &scene);
 		/** Makes a list to call. It starts and ends with a DMA tag of its own. */
 		const void *AddSolids(const Solids &solids, const BlockScene *scene);
 		void Models(const Solids &solids);

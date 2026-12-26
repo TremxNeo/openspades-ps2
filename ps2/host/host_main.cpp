@@ -149,6 +149,21 @@ int main(int argc, char **argv) {
 	// --- moving -----------------------------------------------------------------
 	s.Idle(2.f);
 	s.Save("spawn");
+	// grass comes a little later than the ground
+	for (int i = 0; i < 16; i++) {
+		s.gfx.Clear();
+		s.game->Render(s.gfx);
+	}
+	s.gfx.samples = 4;
+	s.Save("grass");
+	std::printf("     %d blades of grass\n", s.gfx.blades);
+	s.Stick(0.f, .5f, .4f);
+	s.Save("grass_down");
+	s.Stick(0.f, -.5f, .4f);
+	s.Hold(ButtonCircle, .5f);
+	s.Save("grass_crouched");
+	s.Tap(ButtonCircle);
+	s.gfx.samples = 1;
 	Check(s.P().IsOnGroundOrWade(), "player settles on the ground");
 	Check(s.P().GetTool() == Player::ToolWeapon, "player starts with the rifle in hand");
 
@@ -546,8 +561,7 @@ int main(int argc, char **argv) {
 		s.Save("menu_wide");
 		select(5);
 		for (bool Settings::*effect : {&Settings::sunlight, &Settings::naturalFog, &Settings::waves,
-		                                 &Settings::clouds,
-		                               &Settings::glow, &Settings::lensFlare}) {
+		                               &Settings::grass, &Settings::clouds, &Settings::glow, &Settings::lensFlare}) {
 			s.Tap(ButtonRight);
 			Check(!(settings.*effect), "the menu switches an effect off");
 			select(1);
@@ -555,8 +569,8 @@ int main(int argc, char **argv) {
 		s.Tap(ButtonRight);
 		Check(settings.motionBlur, "the menu switches motion blur on");
 		s.Save("menu_simple");
-		settings.sunlight = settings.naturalFog = settings.waves = settings.clouds = settings.glow =
-		  settings.lensFlare = true;
+		settings.sunlight = settings.naturalFog = settings.waves = settings.grass = settings.clouds =
+		  settings.glow = settings.lensFlare = true;
 		settings.motionBlur = false;
 		s.Tap(ButtonCircle);
 		s.Save("wide");

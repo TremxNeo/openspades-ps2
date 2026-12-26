@@ -37,6 +37,7 @@ namespace ps2 {
 			Sunlight,
 			Fog,
 			Water,
+			Plants,
 			Sky,
 			Glow,
 			Flare,
@@ -50,7 +51,7 @@ namespace ps2 {
 		};
 		struct Page {
 			const char *name;
-			Item items[16];
+			Item items[18];
 		};
 
 		constexpr Page OfflinePage = {"GAME", {Close, Gun, Respawn, Buttons, Gap, LeaveOffline}};
@@ -60,7 +61,8 @@ namespace ps2 {
 		               Tongue, Speed, Damage, Walls, Gap, Save}};
 		constexpr Page GraphicsPage = {"GRAPHICS",
 		                               {VideoMode, Shape, Smoothing, Distance, Field, Gap,
-		                                Sunlight, Fog, Water, Sky, Glow, Flare, Blur, Gap, Save}};
+		                                Sunlight, Fog, Water, Plants, Sky, Glow, Flare, Blur, Gap,
+		                                Save}};
 		constexpr Page NetworkPage = {"ONLINE", {Name, JoinMessage, Network, Gap, Save}};
 
 		constexpr int MaxPages = 4;
@@ -107,6 +109,7 @@ namespace ps2 {
 				case Sunlight: return "Sun and shade";
 				case Fog: return "Fog";
 				case Water: return "Water";
+				case Plants: return "Grass";
 				case Sky: return "Clouds";
 				case Glow: return "Glow";
 				case Flare: return "Lens flare";
@@ -148,6 +151,7 @@ namespace ps2 {
 				case Sunlight: return Tr(s.sunlight ? "Shadows" : "Simple");
 				case Fog: return Tr(s.naturalFog ? "Natural" : "Simple");
 				case Water: return Tr(s.waves ? "Waves" : "Simple");
+				case Plants: return onOff(s.grass);
 				case Sky: return onOff(s.clouds);
 				case Glow: return onOff(s.glow);
 				case Flare: return onOff(s.lensFlare);
@@ -249,6 +253,7 @@ namespace ps2 {
 			case Sunlight: flip(settings.sunlight); break;
 			case Fog: flip(settings.naturalFog); break;
 			case Water: flip(settings.waves); break;
+			case Plants: flip(settings.grass); break;
 			case Sky: flip(settings.clouds); break;
 			case Glow: flip(settings.glow); break;
 			case Flare: flip(settings.lensFlare); break;

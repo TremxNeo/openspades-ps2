@@ -14,6 +14,7 @@
 namespace ps2 {
 	struct Brick;
 	struct WaterArea;
+	class Grass;
 
 	/** Colour in GS order. Alpha 0x80 is opaque. */
 	constexpr uint32_t RGBA(uint32_t r, uint32_t g, uint32_t b, uint32_t a = 0x80) {
@@ -145,6 +146,8 @@ namespace ps2 {
 		int nearCount;
 		/** Where waves go on top of it, or null. */
 		const WaterArea *water;
+		/** What grows on it, or null. */
+		const Grass *grass;
 	};
 
 	/** A rectangle of a voxel model, just as VU1 takes it. */

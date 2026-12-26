@@ -1,6 +1,7 @@
 // OpenSpades PS2 port. GPL-3.0-or-later, see ../../LICENSE.
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include <Client/GameMap.h>
@@ -9,6 +10,7 @@
 #include "block_mesh.h"
 #include "camera.h"
 #include "gfx.h"
+#include "grass.h"
 #include "horizon.h"
 #include "surface_map.h"
 #include "water.h"
@@ -32,6 +34,8 @@ namespace ps2 {
 		 */
 		void Prepare(const Camera &cam, float fogDistance, float waveTime);
 		const BlockScene &GetScene() const { return scene; }
+		/** `plenty` is how much of it there is, up to 1. The time is for the wind. */
+		void SetGrass(bool on, float plenty, float time);
 		/** How often a part of the map was made ready so far. */
 		uint32_t GetNumMade() const { return mesh.GetNumMade(); }
 
@@ -42,6 +46,9 @@ namespace ps2 {
 		BlockScene scene;
 		Horizon horizon;
 		WaterArea waterArea;
+		/** Only while there is some. */
+		std::unique_ptr<Grass> grass;
+		float plenty = 1.f;
 		std::vector<BlockBatch> batches, tops, water;
 		std::vector<SolidVertex> nearFaces;
 

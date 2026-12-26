@@ -912,6 +912,7 @@ namespace ps2 {
 		const Camera cam = shownFrom = GetCamera();
 		zoomed = local && viewWeapon->GetAimDownState() > 0.5f;
 		PrepareAtmosphere(cam);
+		worldView->SetGrass(settings.grass, effects->GetPlenty(), world->GetTime());
 		worldView->Prepare(cam, shownDistance, style.water ? world->GetTime() : -1.f);
 
 		ModelRenderer renderer(cam, atmosphere);
