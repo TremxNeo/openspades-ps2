@@ -874,8 +874,7 @@ namespace ps2 {
 	void Game::PrepareAtmosphere(const Camera &cam) {
 		const IntVector3 fogColor = world->GetFogColor();
 		// There is less in a view through the sights, and one looks at what is far away.
-		const int distance =
-		  Settings::Distances[zoomed ? Settings::NumDistances - 1 : settings.distance];
+		const int distance = std::max(GetDistance(), zoomed ? LeastZoomed : 0);
 		Atmosphere::Style wanted;
 		wanted.sunlight = settings.sunlight;
 		wanted.fog = settings.naturalFog;

@@ -33,11 +33,11 @@ namespace ps2 {
 		bool wideScreen = false;
 		bool IsWide() const { return wideScreen || video == Video::Progressive720; }
 
-		enum { NumSmoothings = 4, NumDistances = 3, NumFields = 5 };
+		enum { NumSmoothings = 4, NumDistances = 5, NumOnlineDistances = 3, NumFields = 5 };
 		/** Index into `SmoothingNames`; the first one follows the speed. */
 		int smoothing = 0;
-		/** Index into `Distances`. */
-		int distance = 2;
+		/** Index into `Distances`: online, where nobody sees further than the others, and offline. */
+		int distance = NumOnlineDistances - 1, offlineDistance = NumDistances - 1;
 		/** Index into `Fields`. */
 		int field = 1;
 		/** Things from the desktop version. Without them it is like its software renderer. */
@@ -76,7 +76,7 @@ namespace ps2 {
 		/** How often each picture is drawn, a fraction of a pixel apart, and averaged. */
 		static constexpr int Samples[NumSmoothings] = {0, 1, 2, 4};
 		/** How many blocks away the fog hides everything. */
-		static constexpr int Distances[NumDistances] = {64, 96, 128};
+		static constexpr int Distances[NumDistances] = {64, 96, 128, 160, 192};
 		/** Vertical field of view in degrees. 68 is the desktop game's `cg_fov`. */
 		static constexpr int Fields[NumFields] = {60, 68, 75, 82, 90};
 	};

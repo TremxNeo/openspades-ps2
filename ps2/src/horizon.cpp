@@ -180,7 +180,7 @@ namespace ps2 {
 		}
 	} // namespace
 
-	void Horizon::Follow(const SurfaceMap &surface, const Camera &cam) {
+	void Horizon::Follow(const SurfaceMap &surface, const Camera &cam, float distance) {
 		cosYaw = cam.cosYaw;
 		sinYaw = cam.sinYaw;
 		eyeZ = cam.z;
@@ -199,6 +199,8 @@ namespace ps2 {
 		if (!valid)
 			return;
 		width = cam.tanX * 1.02f / ahead;
+		numRings = std::min(static_cast<int>(ceilf(distance * (1.f / RingSize))) + 1,
+		                    static_cast<int>(NumRings));
 		// lines of sight that go up more than this are over the picture
 		const float highest =
 		  (edge * cam.cosPitch - cam.sinPitch) / (cam.cosPitch + edge * cam.sinPitch);
@@ -268,7 +270,7 @@ namespace ps2 {
 			                                              static_cast<uint8_t>(firstLane + i)};
 			least[i] = fminf(forward[i], forward[i + 1]);
 			most[i] = fmaxf(forward[i], forward[i + 1]);
-			rings[i] = static_cast<uint8_t>(most[i] * (MaxDistance / RingSize)) + 1;
+			rings[i] = static_cast<uint8_t>(most[i] * static_cast<float>(numRings - 1)) + 1;
 			best[i] = slopes[0][firstLane + i] = Nothing;
 		}
 
@@ -280,7 +282,7 @@ namespace ps2 {
 
 		int size = 1; // further away there is no need to look at every row
 		int rows = 0, ring = 0;
-		while (numRuns && ++ring < NumRings) {
+		while (numRuns && ++ring < numRings) {
 			for (; distance <= static_cast<float>(ring * RingSize); rows++) {
 				const uint8_t *const line = ground + along[row];
 				for (const Run *run = runs, *const last = runs + numRuns; run != last; run++)
@@ -310,7 +312,7 @@ namespace ps2 {
 				runs[numRuns - 1].to = static_cast<uint8_t>(last);
 			}
 		}
-		lastRing[way] = std::min(ring, NumRings - 1);
+		lastRing[way] = std::min(ring, numRings - 1);
 	}
 
 	float Horizon::GetHidden(float x, float y, float size) const {

@@ -418,11 +418,9 @@ namespace ps2 {
 				std::memcpy(cursor, tables[kind], Size * 16);
 				cursor += Size * 2;
 				for (int i = 0; i < Kinds; i++) {
-					const FaceSize::Extra more = FaceSize::More(i);
-					if (kind == 2)
-						word(0, 0, 0, scene.waves[i]);
-					else
-						word(FloatBits(more.x), FloatBits(more.y), FloatBits(more.z), 0);
+					const FaceSize::Extra more = kind == 2 ? WaterSize::More(i) : FaceSize::More(i);
+					word(FloatBits(more.x), FloatBits(more.y), FloatBits(more.z),
+					     kind == 2 ? scene.waves[i] : 0);
 				}
 			}
 

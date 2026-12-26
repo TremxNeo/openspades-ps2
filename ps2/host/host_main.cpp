@@ -559,7 +559,7 @@ int main(int argc, char **argv) {
 		s.Idle(12.5f);
 		Check(settings.video == Settings::Video::Progressive720, "cross keeps the video mode");
 		s.Save("menu_wide");
-		select(5);
+		select(6);
 		for (bool Settings::*effect : {&Settings::sunlight, &Settings::naturalFog, &Settings::waves,
 		                               &Settings::grass, &Settings::clouds, &Settings::glow, &Settings::lensFlare}) {
 			s.Tap(ButtonRight);
@@ -579,9 +579,12 @@ int main(int argc, char **argv) {
 		s.Tap(ButtonUp);
 		settings.video = Settings::Video::Progressive480;
 		for (int i = 0; i < Settings::NumDistances; i++) {
-			settings.distance = i;
-			settings.field = i * 2;
-			s.Save(i == 0 ? "short_low" : i == 1 ? "medium" : "far_high");
+			settings.offlineDistance = i;
+			settings.field = std::min(i * 2, Settings::NumFields - 1);
+			static const char *const Names[] = {"short_low", "medium", "far_high", "further", "furthest"};
+			s.Idle(2.f);
+			s.Save(Names[i]);
+			std::printf("     %d blocks: %d faces\n", Settings::Distances[i], s.gfx.faces);
 		}
 		settings = Settings();
 

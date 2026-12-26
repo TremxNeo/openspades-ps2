@@ -44,7 +44,7 @@ namespace ps2 {
 	struct BlockFace {
 		/** The block's place in its chunk. */
 		uint8_t x, y, z;
-		/** Water: which of `BlockScene::waves` it moves with. Others: a `FaceSize`. */
+		/** Water: a `WaterSize`, which of `BlockScene::waves` it moves with. Others: a `FaceSize`. */
 		uint8_t kind;
 		/** Without the fog. */
 		uint8_t r, g, b, glow;
@@ -83,6 +83,14 @@ namespace ps2 {
 			return size < AlongY ? Extra{0, size / OneAlong, size % OneAlong}
 			       : size < Flat ? Extra{(size - AlongY) / OneAlong, 0, (size - AlongY) % OneAlong}
 			                     : Extra{(size - Flat) / OneFlatX, (size - Flat) % OneFlatX, 0};
+		}
+	};
+
+	/** The numbers of water: first those of single blocks, and then the same waves for 2x2. */
+	struct WaterSize {
+		enum { Double = 32 };
+		static constexpr FaceSize::Extra More(int size) {
+			return size < Double ? FaceSize::Extra{0, 0, 0} : FaceSize::Extra{1, 1, 0};
 		}
 	};
 

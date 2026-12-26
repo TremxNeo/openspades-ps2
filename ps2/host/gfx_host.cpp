@@ -137,7 +137,7 @@ namespace ps2 {
 		for (int i = 0; i < batch.count; i++) {
 			const BlockFace &face = batch.faces[i];
 			const bool water = batch.side == BlockSide::Water;
-			const FaceSize::Extra more = water ? FaceSize::Extra{0, 0, 0} : FaceSize::More(face.kind);
+			const FaceSize::Extra more = water ? WaterSize::More(face.kind) : FaceSize::More(face.kind);
 			const float at[2][3] = {
 			  {face.x + c.first[0], face.y + c.first[1], face.z + c.first[2]},
 			  {face.x + c.last[0] + more.x, face.y + c.last[1] + more.y, face.z + c.last[2] + more.z}};

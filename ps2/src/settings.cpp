@@ -28,7 +28,8 @@ namespace ps2 {
 		  {"aim_speed", &Settings::aimSpeed, 1, Settings::MaxSpeed},
 		  {"gun", &Settings::nextGun, 0, Settings::NumGuns},
 		  {"smooth_edges", &Settings::smoothing, 0, Settings::NumSmoothings},
-		  {"distance", &Settings::distance, 0, Settings::NumDistances},
+		  {"distance", &Settings::distance, 0, Settings::NumOnlineDistances},
+		  {"offline_distance", &Settings::offlineDistance, 0, Settings::NumDistances},
 		  {"field_of_view", &Settings::field, 0, Settings::NumFields},
 		  {"language", &Settings::language, 0, NumLanguages},
 		};

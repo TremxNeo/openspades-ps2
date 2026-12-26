@@ -16,6 +16,7 @@ namespace ps2 {
 		void StepWorld(float dt) override;
 		void HandleMenu(Menu::Action) override;
 		void HandleWaiting(uint32_t pressed) override;
+		int GetDistance() const override { return Settings::Distances[settings.offlineDistance]; }
 
 		void PlayerLanded(spades::client::Player &, bool hurt) override;
 		void PlayerReloadedWeapon(spades::client::Player &) override;

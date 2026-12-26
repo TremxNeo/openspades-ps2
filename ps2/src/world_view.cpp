@@ -21,7 +21,7 @@ namespace ps2 {
 				b[i] = sinf(i * 0.785398f - time * 2.3f);
 			}
 			for (int i = 0; i < BlockScene::NumWaves; i++)
-				waves[i] = static_cast<uint8_t>(8.f + (a[i & 7] * 4.f + b[i >> 3] * 3.5f));
+				waves[i] = static_cast<uint8_t>(8.f + (a[i & 7] * 4.f + b[(i >> 3 & 3) * 2] * 3.5f));
 		}
 
 		/** Corners of the faces, for each side: two, and then the two next to those. */
@@ -95,7 +95,7 @@ namespace ps2 {
 		if (grass)
 			grass->Clear();
 		scene.grass = grass.get();
-		horizon.Follow(mesh.GetSurface(), cam);
+		horizon.Follow(mesh.GetSurface(), cam, fogDistance);
 		const float highestZ = static_cast<float>(mesh.GetHighestZ());
 
 		const int ex = static_cast<int>(floorf(cam.x)) >> 4, ey = static_cast<int>(floorf(cam.y)) >> 4;

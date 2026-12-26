@@ -40,6 +40,8 @@ namespace {
 		std::unique_ptr<WorldView> world;
 		/** For the waves. */
 		float time = 0.f;
+		/** How far one can see. */
+		float distance = Distance;
 
 		explicit View(spades::Handle<GameMap> m) : map(std::move(m)) {
 			surface.reset(new SurfaceMap(*map, spades::IntVector3(120, 150, 170)));
@@ -49,8 +51,8 @@ namespace {
 			world->SetAtmosphere(*air);
 		}
 		void SetFog(int blue) {
-			air->Set(Atmosphere::Style(), spades::IntVector3(120, 150, blue), Distance);
-			air->SetWater(Atmosphere::Style(), Distance, 10.f);
+			air->Set(Atmosphere::Style(), spades::IntVector3(120, 150, blue), distance);
+			air->SetWater(Atmosphere::Style(), distance, 10.f);
 		}
 		/** Looks around from above the ground. Returns how many parts were made. */
 		uint32_t Look(float x, float y, float up, float yaw, float pitch, int frames) {
@@ -61,7 +63,7 @@ namespace {
 			               0.55f, 1.4286f);
 			const uint32_t before = world->GetNumMade();
 			for (int i = 0; i < frames; i++)
-				world->Prepare(cam, Distance, time);
+				world->Prepare(cam, distance, time);
 			return world->GetNumMade() - before;
 		}
 	};
@@ -976,6 +978,65 @@ namespace {
 		Check(right > 1000 && wrong == 0 && left == 0, "a shadow is where the sun's rays are stopped");
 	}
 
+	/** With a long view, blocks far away are twice as wide. Nothing may be missing between them. */
+	void CheckLongView(spades::Handle<GameMap> map, HostGfx &gfx, const std::string &name,
+	                   const std::string &out) {
+		View view(map);
+		view.time = -1.f;
+		srand(8);
+		long seen[3] = {}, holes[3] = {}, bulky[3] = {}, faces[3] = {};
+		int needless = 0;
+		const auto any = [] { return rand() * (1.f / RAND_MAX); };
+		for (int i = 0; i < 12; i++) {
+			const float x = any() * 511.f, y = any() * 511.f, yaw = any() * 6.28f;
+			const float up = i % 3 ? 2.25f : 12.f, pitch = any() * .3f - .05f;
+			for (int k = 0; k < 3; k++) {
+				view.distance = 128.f + k * 32.f;
+				view.SetFog(170);
+				view.world->SetAtmosphere(*view.air);
+				view.Look(x, y, up, yaw, pitch, 250);
+				needless += view.Look(x, y, up, yaw, pitch, 5);
+				gfx.Clear();
+				const long before = gfx.faces;
+				gfx.Scene(view.world->GetScene(), Solids());
+				faces[k] += gfx.faces - before;
+				const Camera &cam = view.world->GetScene().cam;
+				for (int v = 3; v < HostGfx::Height; v += 7)
+					for (int u = 3; u < HostGfx::Width; u += 7) {
+						const float right = ((u + .5f) / HostGfx::Width * 2.f - 1.f) * cam.tanX,
+						            down = ((v + .5f) / HostGfx::Height * 2.f - 1.f) * cam.tanY;
+						const float ahead = cam.cosPitch - down * cam.sinPitch;
+						const spades::Vector3 way = MakeVector3(ahead * cam.cosYaw - right * cam.sinYaw,
+						                                        ahead * cam.sinYaw + right * cam.cosYaw,
+						                                        cam.sinPitch + down * cam.cosPitch);
+						const spades::Vector3 eye = MakeVector3(cam.x, cam.y, cam.z);
+						const auto hit = map->CastRay2(eye, way.Normalize(), 400);
+						if (!hit.hit || hit.startSolid)
+							continue;
+						const spades::Vector3 to = hit.hitPos - eye;
+						const float along = std::hypot(to.x, to.y), depth = cam.ToView(hit.hitPos).z;
+						if (along > view.distance - 2.f || depth < 1.f)
+							continue;
+						// what is there is as close as it should be, or closer
+						const float shown = WorldDepth / std::max(gfx.DepthAt(u, v), 1.e-9f);
+						seen[k]++;
+						holes[k] += shown > depth * 1.01f + 1.5f;
+						bulky[k] += shown < depth * .9f - 6.f;
+					}
+			}
+			gfx.Save(out + "/long_" + name + std::to_string(i) + ".ppm");
+		}
+		std::printf("     %s: faces at 128, 160 and 192 blocks: %ld, %ld, %ld\n", name.c_str(),
+		            faces[0] / 12, faces[1] / 12, faces[2] / 12);
+		std::printf("     %ld places, %ld are holes, %ld are far too close (%ld, %ld, %ld at 128)\n",
+		            seen[2], holes[2], bulky[2], seen[0], holes[0], bulky[0]);
+		// some of these lines of sight go exactly along an edge
+		Check(holes[2] <= holes[0] + 3 && seen[2] > 10000,
+		      "there are no holes between blocks of two sizes");
+		Check(bulky[2] * 200 < seen[2], "and they are about where they should be");
+		Check(needless == 0, "nothing is made again and again there");
+	}
+
 	/** Waves, from places on and next to the water of a map. */
 	void CheckWater(spades::Handle<GameMap> map, HostGfx &gfx, const std::string &out) {
 		for (int y = 0; y < 512; y++)
@@ -1114,6 +1175,9 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	}
 	check::freeMemory = memory;
 	CheckEdits(gfx, out);
+	spades::MemoryStream once(reinterpret_cast<const char *>(vxl.data()), vxl.size());
+	CheckLongView(spades::Handle<GameMap>(GameMap::Load(&once), false), gfx, "map", out);
+	CheckLongView(MakeMaze(), gfx, "maze", out);
 	spades::MemoryStream again(reinterpret_cast<const char *>(vxl.data()), vxl.size());
 	CheckWater(spades::Handle<GameMap>(GameMap::Load(&again), false), gfx, out);
 }

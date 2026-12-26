@@ -169,6 +169,8 @@ namespace ps2 {
 		virtual void ToolSelected() {}
 		virtual void ColorSelected() {}
 		virtual void ReloadStarted() {}
+		/** How many blocks far one can see. */
+		virtual int GetDistance() const { return Settings::Distances[settings.distance]; }
 		/** The local player wants the flashlight on or off. */
 		virtual void FlashlightPressed() { SwitchFlashlight(!flashlight, true); }
 
@@ -250,6 +252,8 @@ namespace ps2 {
 		/** What `atmosphere` was made for. */
 		Atmosphere::Style style;
 		int shownDistance = 0;
+		/** How many blocks far one can see at least through the sights. */
+		static constexpr int LeastZoomed = Settings::Distances[Settings::NumOnlineDistances - 1];
 		bool zoomed = false;
 		spades::IntVector3 shownFog;
 		/** Until the light may follow the colour of the sky again. */

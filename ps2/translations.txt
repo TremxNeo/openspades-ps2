@@ -137,10 +137,10 @@ Screen shape
 Smooth edges
   es Bordes suaves
   pt Bordas suaves
-View distance
-  es Distancia de visión
-  pt Distância de visão
-View distance offline
+Distance online
+  es Distancia online
+  pt Distância online
+Distance offline
   es Distancia sin conexión
   pt Distância offline
 Field of view

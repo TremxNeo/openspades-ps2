@@ -14,17 +14,19 @@ using spades::client::GameMap;
 
 namespace ps2 {
 	namespace {
-		/** Two waves cross each other, each with 8 steps. */
+		/** Two waves cross each other: one has 8 steps, and the other one 4. */
 		inline uint8_t WaveOf(int x, int y) {
-			const int a = ((x + 2 * y) >> 1) & 7, b = ((5 * x - 3 * y) >> 1) & 7;
+			const int a = ((x + 2 * y) >> 1) & 7, b = ((5 * x - 3 * y) >> 2) & 3;
 			return static_cast<uint8_t>(a | (b << 3));
 		}
 	} // namespace
 
 	BlockMesh::BlockMesh(const GameMap &map, SurfaceMap &surface) : map(map), surface(surface) {
-		for (int y = -11; y <= 11; y++)
-			for (int x = -11; x <= 11; x++)
-				if (x * x + y * y <= 11 * 11)
+		// enough for the longest view, which is half of the map
+		constexpr int Reach = 15;
+		for (int y = -Reach; y <= Reach; y++)
+			for (int x = -Reach; x <= Reach; x++)
+				if (x * x + y * y <= Reach * Reach)
 					offsets.push_back({static_cast<int8_t>(x), static_cast<int8_t>(y)});
 		std::sort(offsets.begin(), offsets.end(), [](Offset a, Offset b) {
 			return a.x * a.x + a.y * a.y < b.x * b.x + b.y * b.y;
@@ -162,6 +164,13 @@ namespace ps2 {
 		numMade++;
 		for (auto &list : lists)
 			list.clear();
+		chunk.coarse = isLong && GetDistance(cx, cy) > CoarseDistance + 6.f;
+		if (chunk.coarse) {
+			MakeCoarse(cx, cy);
+			chunk.detail = NoDetail;
+			Store(chunk);
+			return;
+		}
 		// a little earlier than it has to be
 		const int detail =
 		  GetDistance(cx, cy) < DetailDistance + 4.f ? static_cast<int>(eye.z) : +NoDetail;
@@ -216,6 +225,136 @@ namespace ps2 {
 		chunk.top = static_cast<uint8_t>(top);
 		chunk.detail = static_cast<int16_t>(detail);
 		Store(chunk);
+	}
+
+	uint32_t BlockMesh::GetColor(int x, int y, int z, BlockSide side) const {
+		x &= 511;
+		y &= 511;
+		const uint32_t cell = surface.At(x, y);
+		const bool isTop = z == SurfaceMap::Top(cell), shaded = (cell & SurfaceMap::Shaded) != 0;
+		const uint32_t color =
+		  isTop ? cell & SurfaceMap::ColorMask : SurfaceMap::ShownColor(map.GetColor(x, y, z));
+		Atmosphere::Level level;
+		if (side == BlockSide::Bottom)
+			level = Atmosphere::Ceiling;
+		else if (side >= BlockSide::Top)
+			level = isTop ? (shaded ? Atmosphere::ShadedTop : Atmosphere::Top)
+			              : (surface.IsSunny(x, y, z) ? Atmosphere::Top : Atmosphere::Foot);
+		else if (isTop)
+			level = shaded ? Atmosphere::ShadedSide
+			               : (side == BlockSide::North ? Atmosphere::SunnySide : Atmosphere::Side);
+		else
+			level = side == BlockSide::North && surface.IsSunny(x, y, z) ? Atmosphere::SunnySide
+			                                                             : Atmosphere::Side;
+		return air->Light(color, level);
+	}
+
+	void BlockMesh::MakeCoarse(int cx, int cy) {
+		constexpr int Half = Size / 2;
+		// Something is solid if any of its four blocks is. So there are no holes, also next to
+		// chunks that are not coarse: from there, the other two rows of blocks count.
+		uint64_t solid[Half][Half];
+		const auto column = [&](int x, int y) {
+			return map.GetSolidMapWrapped(cx * Size + x, cy * Size + y);
+		};
+		Chunk &chunk = chunks[cy * PerSide + cx];
+		uint64_t all = 0;
+		for (int j = 0; j < Half; j++)
+			for (int i = 0; i < Half; i++) {
+				const int x = i * 2, y = j * 2;
+				all |= solid[j][i] =
+				  column(x, y) | column(x + 1, y) | column(x, y + 1) | column(x + 1, y + 1);
+			}
+		chunk.top = static_cast<uint8_t>(all ? CountTrailingZeros(all) : 63);
+
+		const auto add = [&](BlockSide side, int i, int j, int z, int size, uint32_t color) {
+			// a face is one of the block that it belongs to
+			const int x = i * 2 + (side == BlockSide::East), y = j * 2 + (side == BlockSide::South);
+			lists[static_cast<int>(side)].push_back(
+			  {static_cast<uint8_t>(x), static_cast<uint8_t>(y), static_cast<uint8_t>(z),
+			   static_cast<uint8_t>(size), static_cast<uint8_t>(color), static_cast<uint8_t>(color >> 8),
+			   static_cast<uint8_t>(color >> 16), static_cast<uint8_t>(color >> 24)});
+		};
+		// halfway between two colours
+		const auto mix = [](uint32_t a, uint32_t b) {
+			return (a & b) + (((a ^ b) & 0xfefefefeU) >> 1);
+		};
+		for (int j = 0; j < Half; j++)
+			for (int i = 0; i < Half; i++) {
+				const uint64_t own = solid[j][i];
+				const int x = cx * Size + i * 2, y = cy * Size + j * 2;
+				// tops and ceilings: the colour is from two of the blocks that have such a face
+				const auto addFlat = [&](uint64_t faces, BlockSide side) {
+					for (; faces; faces &= faces - 1) {
+						const int z = CountTrailingZeros(faces);
+						uint32_t color = 0;
+						int found = 0;
+						for (int k = 0; k < 4 && found < 2; k++) {
+							// opposite corners first
+							const int kx = x + ((k & 1) ^ (k >> 1)), ky = y + (k & 1);
+							if (!((map.GetSolidMapWrapped(kx, ky) >> z) & 1))
+								continue;
+							const uint32_t one = GetColor(kx, ky, z, side);
+							color = found++ ? mix(color, one) : one;
+						}
+						if (side == BlockSide::Top && z == 63)
+							add(BlockSide::Water, i, j, z, WaterSize::Double + WaveOf(x, y) % WaterSize::Double, color);
+						else
+							add(side, i, j, z, FaceSize::Single(side) + FaceSize::OneFlatX + FaceSize::OneFlatY,
+							    color);
+					}
+				};
+				addFlat(own & ~(own << 1), BlockSide::Top);
+				addFlat(own & ~(own >> 1) & ~(1ULL << 63), BlockSide::Bottom);
+
+				static constexpr int Ways[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+				for (int s = 0; s < 4; s++) {
+					const BlockSide side = static_cast<BlockSide>(s);
+					const int ni = i + Ways[s][0], nj = j + Ways[s][1];
+					// the two blocks on this side
+					const bool alongY = s < 2;
+					const int ax = s == 1 ? 1 : 0, ay = s == 3 ? 1 : 0;
+					const int bx = alongY ? ax : 1, by = alongY ? 1 : ay;
+					const uint64_t next =
+					  ni >= 0 && nj >= 0 && ni < Half && nj < Half
+					    ? solid[nj][ni]
+					    : column(i * 2 + ax + Ways[s][0], j * 2 + ay + Ways[s][1]) &
+					        column(i * 2 + bx + Ways[s][0], j * 2 + by + Ways[s][1]);
+					const uint64_t first = column(i * 2 + ax, j * 2 + ay);
+					for (uint64_t faces = own & ~next; faces;) {
+						const int z = CountTrailingZeros(faces);
+						// as far down as it looks the same
+						const auto colorAt = [&](int at) {
+							const auto isSolid = [&](int bitX, int bitY) {
+								return ((column(i * 2 + bitX, j * 2 + bitY) >> at) & 1) != 0;
+							};
+							if ((first >> at) & 1)
+								return GetColor(x + ax, y + ay, at, side);
+							if (isSolid(bx, by))
+								return GetColor(x + bx, y + by, at, side);
+							// only one of the two behind them is there
+							const int backX = alongY ? 1 - ax : ax, backY = alongY ? ay : 1 - ay;
+							if (isSolid(backX, backY))
+								return GetColor(x + backX, y + backY, at, side);
+							return GetColor(x + (alongY ? 1 - ax : 1), y + (alongY ? 1 : 1 - ay), at, side);
+						};
+						const uint32_t color = colorAt(z);
+						int up = 1;
+						for (; up < FaceSize::MostUp && z + up < 64 && ((faces >> (z + up)) & 1); up++) {
+							const uint32_t other = colorAt(z + up);
+							bool same = true;
+							for (int k = 0; k < 24; k += 8)
+								same &= std::abs(static_cast<int>((color >> k) & 255U) -
+								                 static_cast<int>((other >> k) & 255U)) < 40;
+							if (!same)
+								break;
+						}
+						faces &= ~(((1ULL << up) - 1) << z);
+						add(side, i, j, z,
+						    FaceSize::Single(side) + FaceSize::OneAlong + (up - 1) * FaceSize::OneUp, color);
+					}
+				}
+			}
 	}
 
 	void BlockMesh::Store(Chunk &chunk) {
@@ -282,6 +421,7 @@ namespace ps2 {
 
 	void BlockMesh::Update(spades::Vector3 newEye, float radius) {
 		eye = newEye;
+		isLong = radius > UsualRadius;
 		frame++;
 		for (std::size_t i = 0; i < retired.size();) {
 			if (--retired[i].framesLeft > 0) {
@@ -333,7 +473,7 @@ namespace ps2 {
 				const float distance = sqrtf(x * x + y * y);
 				const bool needed = !HasDetail(chunk, distance, DetailSlack);
 				if (!needed) {
-					const bool wanted = chunk.outdated ||
+					const bool wanted = chunk.outdated || HasWrongSize(chunk, distance) ||
 					                    !HasDetail(chunk, distance - 2.f, DetailSlack - 2) ||
 					                    (chunk.detail != NoDetail && distance > DetailDistance + 12.f);
 					if (!wanted)

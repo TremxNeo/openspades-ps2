@@ -36,6 +36,12 @@ namespace ps2 {
 		};
 		static_assert(DetailHeight - DetailSlack > DetailDistance, "faces would be missing");
 
+		/**
+		 * With a longer view than the usual one, what is further away than this consists of
+		 * blocks that are twice as wide. So there are about as many faces as without it.
+		 */
+		static constexpr float CoarseDistance = 100.f, UsualRadius = 128.f;
+
 		struct Chunk {
 			/** Null if it has not been made yet. */
 			BlockFace *faces = nullptr;
@@ -54,6 +60,8 @@ namespace ps2 {
 			/** z of its highest block. */
 			uint8_t top;
 			bool outdated = false;
+			/** Whether its blocks are twice as wide. */
+			bool coarse = false;
 			uint32_t bytes;
 		};
 
@@ -132,6 +140,8 @@ namespace ps2 {
 		/** For `Make`: the last face at each place that one more block could go on with. */
 		uint16_t open[NumBlockSides][Size][64], openRow[2][64];
 		spades::Vector3 eye;
+		/** Whether there can be coarse chunks. */
+		bool isLong = false;
 		uint32_t frame = 0, numMade = 0;
 		uint32_t totalBytes = 0, retiredBytes = 0;
 		/**
@@ -153,7 +163,17 @@ namespace ps2 {
 		 */
 		bool Forget(int distance);
 
+		/** If it is wrong for the distance. What is only a little wrong can stay. */
+		bool HasWrongSize(const Chunk &chunk, float distance) const {
+			return isLong && distance > CoarseDistance + (chunk.coarse ? 0.f : 12.f) ? !chunk.coarse
+			                                                                         : chunk.coarse;
+		}
+
 		void Make(int cx, int cy);
+		/** The same faces for `Store`, but of blocks that are twice as wide. */
+		void MakeCoarse(int cx, int cy);
+		/** What `ForEachFace` says for one face. */
+		uint32_t GetColor(int x, int y, int z, BlockSide side) const;
 		void JoinColumn(BlockSide side, std::size_t begin, int detail);
 		void JoinRow(BlockSide side, std::size_t begin, int detail);
 		void Store(Chunk &chunk);

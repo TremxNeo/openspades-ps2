@@ -33,6 +33,7 @@ namespace ps2 {
 			Shape,
 			Smoothing,
 			Distance,
+			OfflineDistance,
 			Field,
 			Sunlight,
 			Fog,
@@ -51,7 +52,7 @@ namespace ps2 {
 		};
 		struct Page {
 			const char *name;
-			Item items[18];
+			Item items[20];
 		};
 
 		constexpr Page OfflinePage = {"GAME", {Close, Gun, Respawn, Buttons, Gap, LeaveOffline}};
@@ -60,7 +61,7 @@ namespace ps2 {
 		  "CONTROLS", {LookSpeed, AimSpeed, Assist, LookUpDown, Crouch, Gap,
 		               Tongue, Speed, Damage, Walls, Gap, Save}};
 		constexpr Page GraphicsPage = {"GRAPHICS",
-		                               {VideoMode, Shape, Smoothing, Distance, Field, Gap,
+		                               {VideoMode, Shape, Smoothing, Distance, OfflineDistance, Field, Gap,
 		                                Sunlight, Fog, Water, Plants, Sky, Glow, Flare, Blur, Gap,
 		                                Save}};
 		constexpr Page NetworkPage = {"ONLINE", {Name, JoinMessage, Network, Gap, Save}};
@@ -104,7 +105,8 @@ namespace ps2 {
 				case VideoMode: return "Video mode";
 				case Shape: return "Screen shape";
 				case Smoothing: return "Smooth edges";
-				case Distance: return "View distance";
+				case Distance: return "Distance online";
+				case OfflineDistance: return "Distance offline";
 				case Field: return "Field of view";
 				case Sunlight: return "Sun and shade";
 				case Fog: return "Fog";
@@ -146,7 +148,10 @@ namespace ps2 {
 				case Smoothing: return s.smoothing < 2 ? Tr(Settings::SmoothingNames[s.smoothing])
 					                              : Settings::SmoothingNames[s.smoothing];
 				case Distance: 
-					return Say("{0} blocks", std::to_string(Settings::Distances[s.distance]));
+				case OfflineDistance:
+					return Say("{0} blocks", std::to_string(Settings::Distances[item == Distance
+					                                                              ? s.distance
+					                                                              : s.offlineDistance]));
 				case Field: return std::to_string(Settings::Fields[s.field]);
 				case Sunlight: return Tr(s.sunlight ? "Shadows" : "Simple");
 				case Fog: return Tr(s.naturalFog ? "Natural" : "Simple");
@@ -248,7 +253,8 @@ namespace ps2 {
 				break;
 			case Shape: flip(settings.wideScreen); break;
 			case Smoothing: choose(settings.smoothing, Settings::NumSmoothings); break;
-			case Distance: choose(settings.distance, Settings::NumDistances); break;
+			case Distance: choose(settings.distance, Settings::NumOnlineDistances); break;
+			case OfflineDistance: choose(settings.offlineDistance, Settings::NumDistances); break;
 			case Field: choose(settings.field, Settings::NumFields); break;
 			case Sunlight: flip(settings.sunlight); break;
 			case Fog: flip(settings.naturalFog); break;

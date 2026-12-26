@@ -55,6 +55,7 @@ namespace ps2 {
 		int dots = 0, bricks = 0, waterCorners = 0, blades = 0;
 
 		uint32_t At(int x, int y) const { return color[y * Width + x]; }
+		float DepthAt(int x, int y) const { return depth[y * Width + x]; }
 		bool Save(const std::string &path) const;
 
 	private:

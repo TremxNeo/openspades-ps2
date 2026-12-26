@@ -16,8 +16,8 @@ namespace ps2 {
 	 */
 	class Horizon {
 	public:
-		/** Has to come first. */
-		void Follow(const SurfaceMap &surface, const Camera &cam);
+		/** Has to come first. What is further away than `distance` does not matter. */
+		void Follow(const SurfaceMap &surface, const Camera &cam, float distance);
 
 		/**
 		 * For a square of `size` blocks with its corner at (`x`, `y`) from the eye: the z
@@ -26,7 +26,7 @@ namespace ps2 {
 		float GetHidden(float x, float y, float size) const;
 
 	private:
-		enum { MaxDistance = 128, RingSize = 8, NumRings = MaxDistance / RingSize + 1, NumBeams = 64 };
+		enum { MaxDistance = 192, RingSize = 8, NumRings = MaxDistance / RingSize + 1, NumBeams = 64 };
 		/** The four ways that a beam can go: from one row of columns across it to the next. */
 		enum { TowardsLowX, TowardsHighX, TowardsLowY, TowardsHighY, NumWays };
 
@@ -35,6 +35,8 @@ namespace ps2 {
 		float eyeZ, cosYaw, sinYaw;
 		/** The beams are this far to each side, for each block ahead, together. */
 		float width;
+		/** How many rings there are. */
+		int numRings;
 		struct Beam {
 			uint8_t way, lane;
 		};
