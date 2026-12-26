@@ -104,7 +104,15 @@ namespace ps2 {
 	void Effects::Throw(const Shower &shower, Vector3 origin, uint32_t color, Vector3 towards) {
 		for (int i = 0; i < Some(shower.count); i++) {
 			const Vector3 dir = RandomDirection() + towards * 0.5f;
-			Dot &f = AddFragment(origin + dir * 0.1f, color, shower.glow);
+			Vector3 from = origin + dir * 0.1f;
+			if (shower.apart > 0.f) {
+				const float out = shower.apart / std::max(sqrtf(dir.x * dir.x + dir.y * dir.y), .01f);
+				from += MakeVector3(dir.x * out, dir.y * out, 0.f);
+				const IntVector3 cell = from.Floor();
+				if (map.ClipWorld(cell.x, cell.y, cell.z))
+					continue;
+			}
+			Dot &f = AddFragment(from, color, shower.glow);
 			f.velocityX = dir.x * shower.speed;
 			f.velocityY = dir.y * shower.speed;
 			f.velocityZ = dir.z * shower.speed;
@@ -287,7 +295,7 @@ namespace ps2 {
 		}
 	}
 
-	void Effects::Splash(Vector3 origin, float size) {
+	void Effects::Splash(Vector3 origin, float size, float apart) {
 		if ((origin - lastEye).GetLength() > MaxDistance)
 			return;
 		Smoke s;
@@ -309,15 +317,16 @@ namespace ps2 {
 			AddSmoke(s);
 		}
 		// most of it goes up
-		Throw({8 + static_cast<int>(size * 16.f), 3.5f + size * 1.5f, .04f, .06f, 2.f, 0.f, 1.f},
+		Throw({8 + static_cast<int>(size * 16.f), 3.5f + size * 1.5f, .04f, .06f, 2.f, 0.f, 1.f, 0.f,
+		       0.f, false, apart},
 		      origin + MakeVector3(0, 0, -.2f), WaterColor, MakeVector3(0, 0, -3.4f));
 	}
 
 	void Effects::Ripple(Vector3 origin) {
 		// water comes up, and what falls back into it is gone
 		if ((origin - lastEye).GetLength() < NearDistance)
-			Throw({5, 2.8f, .03f, .04f, 1.f, 0.f, 1.f}, origin + MakeVector3(0, 0, -.2f), WaterColor,
-			      MakeVector3(0, 0, -3.f));
+			Throw({5, 2.8f, .03f, .04f, 1.f, 0.f, 1.f, 0.f, 0.f, false, AroundPlayer},
+			      origin + MakeVector3(0, 0, -.2f), WaterColor, MakeVector3(0, 0, -3.f));
 	}
 
 	bool Effects::IsNear(Vector3 origin) const {

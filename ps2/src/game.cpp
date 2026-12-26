@@ -554,7 +554,7 @@ namespace ps2 {
 
 	void Game::PlayerLanded(Player &p, bool hurt) {
 		if (p.GetWade())
-			effects->Splash(OnWater(p), .5f);
+			effects->Splash(OnWater(p), .5f, Effects::AroundPlayer);
 		audio.Play(hurt          ? SoundId::FallHurt
 		           : p.GetWade() ? SoundId::WaterLand
 		                         : SoundId::Land,

@@ -36,9 +36,14 @@ namespace ps2 {
 		void BlockDestroyFragments(spades::IntVector3 block, uint32_t color,
 		                           spades::Vector3 towards = spades::MakeVector3(0, 0, 0));
 		void Explosion(spades::Vector3 origin);
-		/** Something falls into the water. A bullet has a `size` of about 1/2. */
-		void Splash(spades::Vector3 origin, float size);
-		/** The same for something small. */
+		/** How far from its middle a player's splash starts, so that it does not go past the eyes. */
+		static constexpr float AroundPlayer = 1.f;
+		/**
+		 * Something falls into the water. A bullet has a `size` of about 1/2. The drops start
+		 * `apart` from the middle.
+		 */
+		void Splash(spades::Vector3 origin, float size, float apart = 0.f);
+		/** The same for a player's step. */
 		void Ripple(spades::Vector3 origin);
 		/** Where a bullet hits a block whose side looks to `normal`. */
 		void Sparks(spades::Vector3 origin, spades::Vector3 normal);
@@ -133,6 +138,8 @@ namespace ps2 {
 			/** How much of the speed is lost in a second: a part, and more for large ones. */
 			float drag = 0.f, lessDrag = 0.f;
 			bool glow = false;
+			/** How far from the middle they start. */
+			float apart = 0.f;
 		};
 		void Throw(const Shower &, spades::Vector3 origin, uint32_t color,
 		           spades::Vector3 towards = spades::MakeVector3(0, 0, 0));
