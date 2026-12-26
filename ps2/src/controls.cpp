@@ -19,8 +19,6 @@ namespace ps2 {
 		constexpr float YawBoost = 2.6f, BoostTime = 0.3f;
 		/** The view through the sights, which are for small movements. */
 		constexpr float AimingSpeed = 0.85f;
-		/** How much slower it gets at most while the crosshair is on an enemy. */
-		constexpr float AssistStrength = 0.4f;
 
 		constexpr float JumpMemory = 0.12f;
 
@@ -39,7 +37,8 @@ namespace ps2 {
 		jumpAge = 1.f;
 	}
 
-	Controls::Turn Controls::Look(const PadState &pad, float zoom, float assist, float dt) {
+	Controls::Turn Controls::Look(const PadState &pad, float zoom, const AimAssist::Help &help,
+	                              float dt) {
 		const float tilt = sqrtf(pad.rx * pad.rx + pad.ry * pad.ry);
 		if (tilt <= LookDeadZone) {
 			edgeTime = 0.f;
@@ -56,12 +55,19 @@ namespace ps2 {
 		edgeTime = t >= 1.f && !aiming ? std::min(edgeTime + dt, BoostTime) : 0.f;
 
 		const float scale = SpeedFactor(aiming ? settings.aimSpeed : settings.lookSpeed) *
-		                    (aiming ? AimingSpeed : 1.f) / zoom * (1.f - AssistStrength * assist) * dt;
+		                    (aiming ? AimingSpeed : 1.f) / zoom;
+		// What keeps up with an enemy stays, and what is faster gets slower. So the result is
+		// never faster than the stick, nor in another direction.
+		auto assisted = [&](float wanted, float enemy) {
+			const float along = wanted * enemy > 0.f ? std::min(fabsf(enemy), fabsf(wanted)) : 0.f;
+			const float all = along + (fabsf(wanted) - along) * (1.f - help.slower);
+			return (wanted < 0.f ? -all : all) * dt;
+		};
 		Turn turn;
-		turn.yaw = x * (speed * YawSpeed + edgeTime / BoostTime * YawBoost) * scale;
-		turn.pitch = y * speed * PitchSpeed * scale;
-		if (settings.invertLook)
-			turn.pitch = -turn.pitch;
+		turn.yaw =
+		  assisted(x * (speed * YawSpeed + edgeTime / BoostTime * YawBoost) * scale, help.yaw);
+		turn.pitch =
+		  assisted(y * speed * PitchSpeed * (settings.invertLook ? -scale : scale), help.pitch);
 		return turn;
 	}
 

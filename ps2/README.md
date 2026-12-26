@@ -94,19 +94,25 @@ reference for which extensions there are and how they look.
 | L2 | Block: place. Gun: aim. Spade: dig 3 blocks down |
 | L1 / R1 | Previous / next item |
 | Cross / Circle | Jump / crouch |
-| L3 | Sprint, until you stop or use what you hold |
+| L3 | Sprint, until you stop or use what you hold. While you stand still: a PC's V key, see below |
 | R3 | Online: quick messages, see below |
 | Square | Gun: reload. Block: copy the colour you aim at |
 | Triangle | Spade / block |
 | D-pad up | Map |
 | D-pad left | Small map: near, far or off |
 | D-pad right | Flashlight |
-| D-pad down | Block: next colour. Hold it to choose one with the right stick |
+| D-pad down | Block: next colour. Hold it to choose one with the right stick. Anything else: copy the colour you aim at, a PC's E key, see below |
 | Start | Menu and settings |
 | Select | Offline: the controls, and the time per frame. Online: scores and chat |
 | Select + Square | Hide the display, for pictures and videos, or show it again |
 
 While you watch others online, L1 and R1 choose whom.
+
+**Keys that servers ask for**: some servers have doors, lifts and other things that wait for
+a key of the PC version, such as "Press [E] to open". A server cannot see keys. It sees what
+they do: E copies a colour, and V walks quietly. Here, D-pad down is E, or Square with a
+block in your hands. L3 is V while you stand still. When the server's texts name such a key,
+the game writes the PS2's button there instead.
 
 **Quick messages**: hold R3, point at one with the right stick, and let go of R3. L1 and R1
 turn to the next ring. They go to your team, unless you look at somebody: then it is
@@ -134,11 +140,13 @@ too. Three more switches are there: the FPS counter, the numbers for hits, and "
 walls", which makes sounds echo in rooms and tunnels, and dull when they come from
 behind something.
 
-**Aim assist** is on unless you switch it off, online as well: others there have a mouse.
-The view turns up to 40% more slowly while the crosshair passes over an enemy. That is
-all. It never turns the view, follows anybody or shoots, and it only knows enemies that
-you can see yourself, not those behind walls or in thick fog. A server may have a rule
-against any help with aiming. Ask there, or switch it off.
+**Aim assist** is Off, Light, Medium or Strong. Medium is what you get unless you change it,
+online as well: others there have a mouse. The view turns up to 40, 60 or 75% more slowly
+while the crosshair passes over an enemy, and the stronger ones begin a little further
+beside the enemy. If the enemy walks and you turn along, only what is faster than the enemy
+slows down. That is all. It never turns the view, follows anybody or shoots, and it only
+knows enemies that you can see yourself, not those behind walls or in thick fog. A server
+may have a rule against any help with aiming. Ask there, or switch it off.
 
 The page "Graphics":
 
@@ -262,8 +270,10 @@ Written for the PS2, in `ps2/src/`:
 - `controls_screen.cpp`: the drawing of the controller.
 - `flashlights.cpp`: the flashlights of others. Rays in a cone find what they shine on, and
   the graphics chip adds the light to what is drawn there already.
-- `aim_assist.cpp`: how close the crosshair is to an enemy that one can see. What it does
-  is in `Controls::Look`: the stick turns the view more slowly.
+- `aim_assist.cpp`: how close the crosshair is to an enemy that one can see, and how fast
+  that one passes by. What it does is in `Controls::Look`: the stick turns the view more
+  slowly.
+- `key_names.cpp`: finds a PC's keys in the texts of servers.
 - `pace.cpp`: an emulator that cannot keep up runs in slow motion, together with the
   console's clock. Online, the game compares that clock with the server's. Then it
   moves on by the time that has really passed, and the FPS counter shows how many

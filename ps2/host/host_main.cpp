@@ -532,13 +532,13 @@ int main(int argc, char **argv) {
 		const float still = withEnemy(0.f, 30);
 		const float helped = withEnemy(0.6f, 6);
 		withEnemy(-0.6f, 6);
-		s.settings.aimAssist = false;
+		s.settings.assist = 0;
 		const float alone = withEnemy(0.6f, 6);
-		s.settings.aimAssist = true;
+		s.settings.assist = 2;
 		world.SetPlayer(1, nullptr);
 		std::printf("     on an enemy: %.2f degrees, without help %.2f\n", helped, alone);
 		Check(still < 0.01f, "an enemy does not pull the view");
-		Check(helped > alone * 0.55f && helped < alone * 0.8f, "but slows the stick down");
+		Check(helped > alone * 0.3f && helped < alone * 0.5f, "but slows the stick down");
 		s.Idle(0.6f);
 
 		// the same at every frame rate

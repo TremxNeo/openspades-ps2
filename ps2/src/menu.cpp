@@ -135,7 +135,7 @@ namespace ps2 {
 					return s.nextGun == s.gun ? gun : Say("{0}, next life", gun);
 				}
 				case Tongue: return LanguageNames[s.language];
-				case Assist: return onOff(s.aimAssist);
+				case Assist: return Tr(Settings::AssistNames[s.assist]);
 				case LookUpDown: return Tr(s.invertLook ? "Inverted" : "Normal");
 				case Crouch: return Tr(s.holdToCrouch ? "Hold Circle" : "Press Circle");
 				case Speed: return onOff(s.showSpeed);
@@ -236,7 +236,7 @@ namespace ps2 {
 			case LookSpeed: adjust(settings.lookSpeed); break;
 			case AimSpeed: adjust(settings.aimSpeed); break;
 			case Tongue: choose(settings.language, NumLanguages); break;
-			case Assist: flip(settings.aimAssist); break;
+			case Assist: choose(settings.assist, Settings::NumAssists); break;
 			case LookUpDown: flip(settings.invertLook); break;
 			case Crouch: flip(settings.holdToCrouch); break;
 			case Speed: flip(settings.showSpeed); break;

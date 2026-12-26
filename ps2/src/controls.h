@@ -5,6 +5,7 @@
 
 #include <Client/Player.h>
 
+#include "aim_assist.h"
 #include "settings.h"
 
 namespace ps2 {
@@ -46,8 +47,8 @@ namespace ps2 {
 		struct Turn {
 			float yaw, pitch;
 		};
-		/** `zoom` is above 1 while aiming with a gun. `assist` is from `AimAssist`. */
-		Turn Look(const PadState &pad, float zoom, float assist, float dt);
+		/** `zoom` is above 1 while aiming with a gun. */
+		Turn Look(const PadState &pad, float zoom, const AimAssist::Help &help, float dt);
 
 		spades::client::PlayerInput Move(const PadState &pad, uint32_t pressed,
 		                                 spades::client::Player &player, float dt);

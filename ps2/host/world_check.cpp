@@ -18,6 +18,7 @@
 #include "../src/aim_assist.h"
 #include "../src/effects.h"
 #include "../src/bricks.h"
+#include "../src/controls.h"
 #include "../src/flashes.h"
 #include "../src/flashlights.h"
 #include "../src/pace.h"
@@ -802,8 +803,8 @@ namespace {
 			const Vector3 front = (at + MakeVector3(0, beside, below) - eye).Normalize();
 			float amount = 0.f;
 			for (int i = 0; i < 20; i++)
-				amount = assist.Update(1.f / 60.f, world, *world.GetPlayer(0), front, zoom, *air);
-			return amount;
+				amount = assist.Update(1.f / 60.f, world, *world.GetPlayer(0), front, zoom, *air, 1).slower;
+			return amount / AimAssist::MostFor(1);
 		};
 		const Vector3 at = eye + MakeVector3(20, 0, 0);
 		put(1, 1, at);
@@ -854,6 +855,103 @@ namespace {
 		}
 		std::printf("\n");
 		Check(less && last == 0.f, "nor in the fog");
+	}
+
+	/** What a player gets from the aim assist: the view turns over somebody and past them. */
+	void CheckPassing() {
+		using spades::Vector3;
+		using spades::client::Player;
+		using spades::client::World;
+		auto map = spades::Handle<GameMap>::New();
+		World world(std::make_shared<spades::client::GameProperties>(
+		  spades::ProtocolVersion::v075));
+		world.SetMap(map);
+		const Vector3 eye = MakeVector3(100.5f, 100.5f, 30.5f);
+		auto put = [&](int id, Vector3 at) {
+			world.SetPlayer(id, std::unique_ptr<Player>(new Player(
+			                      world, id, RIFLE_WEAPON, id, at, spades::IntVector3(0, 0, 0))));
+			world.GetPlayer(id)->SetPosition(at);
+		};
+		put(0, eye);
+		std::unique_ptr<Atmosphere> air(new Atmosphere());
+		air->Set(Atmosphere::Style(), spades::IntVector3(120, 150, 170), Distance);
+		Settings settings;
+		constexpr float dt = 1.f / 60.f;
+		/** Seconds for which the crosshair is on a body `far` away. */
+		auto pass = [&](float far, float tilt, float zoom, int strength) {
+			put(1, eye + MakeVector3(far, 0, -1.f));
+			Controls controls(settings);
+			AimAssist assist;
+			PadState pad;
+			pad.rx = tilt;
+			const float half = atanf(.4f / far);
+			float on = 0.f;
+			// several times, because a quick turn has few pictures with somebody in the middle
+			for (int start = 0; start < 8; start++) {
+				float yaw = -.5f - .01f * start;
+				for (int i = 0; i < 2000 && yaw < .5f; i++) {
+					const AimAssist::Help help = assist.Update(dt, world, *world.GetPlayer(0),
+					                                   MakeVector3(cosf(yaw), sinf(yaw), 0.f), zoom,
+					                                   *air, strength);
+					const float last = yaw;
+					yaw += controls.Look(pad, zoom, help, dt).yaw;
+					const float part = std::min(yaw, half) - std::max(last, -half);
+					if (part > 0.f)
+						on += part / (yaw - last) * dt;
+				}
+			}
+			return on / 8.f;
+		};
+		bool more = true, bounded = true;
+		for (float zoom : {1.f, 2.4f})
+			for (float far : {10.f, 30.f, 60.f})
+				for (float tilt : {.4f, .6f, .8f, 1.f}) {
+					const float without = pass(far, tilt, zoom, 0);
+					std::printf("     %s, %2.0f blocks, stick at %.1f: %.3f s on them, longer by",
+					            zoom > 1.f ? "sights" : "hip", far, tilt, without);
+					float last = 1.f;
+					for (int strength = 1; strength < Settings::NumAssists; strength++) {
+						const float times = pass(far, tilt, zoom, strength) / without;
+						std::printf(" %.2f", times);
+						more = more && times > last * 1.02f;
+						bounded = bounded && times < 1.05f / (1.f - AimAssist::MostFor(strength));
+						last = times;
+					}
+					std::printf("\n");
+				}
+		Check(more && bounded, "each strength keeps the crosshair on somebody for longer");
+
+		// somebody walks to the right, and then away from below
+		put(1, eye + MakeVector3(10, 0, -1.f));
+		auto turn = [&](Vector3 velocity, float x, float y, int strength) {
+			world.GetPlayer(1)->SetVelocity(velocity);
+			AimAssist assist;
+			Controls controls(settings);
+			PadState pad;
+			pad.rx = x;
+			pad.ry = y;
+			Controls::Turn turn{0.f, 0.f};
+			for (int i = 0; i < 4; i++)
+				turn = controls.Look(pad, 1.f,
+				                     assist.Update(dt, world, *world.GetPlayer(0),
+				                                   MakeVector3(1, 0, 0), 1.f, *air, strength),
+				                     dt);
+			return turn;
+		};
+		const Vector3 right = MakeVector3(0, 0.2f, 0), still = MakeVector3(0, 0, 0);
+		const Controls::Turn none = turn(right, 0.f, 0.f, 3);
+		Check(none.yaw == 0.f && none.pitch == 0.f, "but never turns the view by itself");
+		Check(turn(right, .5f, 0.f, 3).yaw == turn(right, .5f, 0.f, 0).yaw,
+		      "whoever keeps up with somebody is not held back");
+		const float along = turn(right, .9f, 0.f, 3).yaw, free = turn(right, .9f, 0.f, 0).yaw;
+		const float against = turn(right, -.9f, 0.f, 3).yaw;
+		std::printf("     stick at 0.9: %.2f a second, along with them %.2f, against %.2f\n", free / dt,
+		            along / dt, against / dt);
+		Check(along > 0.f && along < free && against < 0.f && -against < along,
+		      "but turning past them, or the other way, is slower");
+		Check(turn(MakeVector3(0, 0, 0.2f), 0.f, .5f, 3).pitch == turn(still, 0.f, .5f, 0).pitch &&
+		        turn(still, 0.f, .5f, 3).pitch < turn(still, 0.f, .5f, 0).pitch,
+		      "the same up and down");
 	}
 
 	void CheckRooms() {
@@ -1161,6 +1259,7 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	CheckFlashes();
 	CheckTurning();
 	CheckAimAssist();
+	CheckPassing();
 	CheckFlashlights(gfx, out);
 	CheckFaces(gfx);
 

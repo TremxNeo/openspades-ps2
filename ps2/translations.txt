@@ -113,6 +113,15 @@ Aiming speed
 Aim assist
   es Ayuda al apuntar
   pt Ajuda de mira
+Light
+  es Suave
+  pt Leve
+Medium
+  es Media
+  pt Média
+Strong
+  es Fuerte
+  pt Forte
 Look up / down
   es Mirar arriba / abajo
   pt Olhar cima / baixo

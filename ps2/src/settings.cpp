@@ -32,6 +32,7 @@ namespace ps2 {
 		  {"offline_distance", &Settings::offlineDistance, 0, Settings::NumDistances},
 		  {"field_of_view", &Settings::field, 0, Settings::NumFields},
 		  {"language", &Settings::language, 0, NumLanguages},
+		  {"assist", &Settings::assist, 0, Settings::NumAssists},
 		};
 		constexpr Switch Switches[] = {
 		  {"invert_look", &Settings::invertLook},   {"hold_to_crouch", &Settings::holdToCrouch},
@@ -41,8 +42,8 @@ namespace ps2 {
 		  {"motion_blur", &Settings::motionBlur},   {"show_speed", &Settings::showSpeed},
 		  {"join_message", &Settings::joinMessage}, {"card_network", &Settings::cardNetwork},
 		  {"damage_numbers", &Settings::damageNumbers},
-		  {"echo", &Settings::echo},                {"aim_assist", &Settings::aimAssist},
-		  {"clouds", &Settings::clouds},            {"grass", &Settings::grass},
+		  {"echo", &Settings::echo},                {"clouds", &Settings::clouds},
+		  {"grass", &Settings::grass},
 		};
 		constexpr Text Texts[] = {
 		  {"name", &Settings::name, Settings::MaxName},
@@ -93,6 +94,8 @@ namespace ps2 {
 			for (const Switch &s : Switches)
 				if (name == s.name)
 					settings.*s.value = number != 0;
+			if (name == "aim_assist" && number == 0) // a switch until build 12
+				settings.assist = 0;
 			if (name == "video" && number >= 0 && number < Settings::NumVideoModes)
 				settings.video = static_cast<Settings::Video>(number);
 			if (name == "small_map" && number >= 0 && number < 3)

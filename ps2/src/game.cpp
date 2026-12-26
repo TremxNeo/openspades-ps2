@@ -215,9 +215,10 @@ namespace ps2 {
 			look.rx = look.ry = 0.f;
 		}
 		const float zoom = viewWeapon->GetZoom(player);
-		float assist = 0.f;
-		if (settings.aimAssist && player.GetTool() == Player::ToolWeapon)
-			assist = aimAssist.Update(dt, *world, player, player.GetFront(), zoom, atmosphere);
+		AimAssist::Help assist;
+		if (settings.assist && player.GetTool() == Player::ToolWeapon)
+			assist = aimAssist.Update(dt, *world, player, player.GetFront(), zoom, atmosphere,
+			                          settings.assist);
 		else
 			aimAssist.Reset();
 		const Controls::Turn turn = controls.Look(look, zoom, assist, dt);
@@ -342,7 +343,7 @@ namespace ps2 {
 
 	/** As in `Client::UpdateLocalSpectator`, but it goes through walls. */
 	void Game::MoveCamera(float dt, const PadState &pad) {
-		const Controls::Turn turn = controls.Look(pad, 1.f, 0.f, dt);
+		const Controls::Turn turn = controls.Look(pad, 1.f, AimAssist::Help(), dt);
 		yaw += turn.yaw;
 		pitch = std::max(-MaxPitch, std::min(pitch + turn.pitch, MaxPitch));
 		if (GetWatchedPlayer())
