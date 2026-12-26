@@ -2,7 +2,7 @@
 
 What each build of the PlayStation 2 port brought, and what was wrong with it. To play, take the
 newest one. The others are past test builds, for comparing and for finding out when something
-changed.
+changed. [BREAKDOWN.md](BREAKDOWN.md) says how much of the console the newest one uses.
 
 | Build | Date | What it brought | Known faults and tests | Source |
 | --- | --- | --- | --- | --- |

@@ -54,6 +54,10 @@ emulators, all controls and settings, and how the aim assist works.
 The current one is build 14 of 26 December 2026. [All builds](ps2/BUILDS.md) lists what each
 one brought, and what was wrong with it.
 
+[How the game works](ps2/BREAKDOWN.md) goes through its parts, says which chip does what, and
+how much of the console build 14 uses. By estimates from an emulator, that is a quarter of the
+main processor offline, and half of it among 28 players at night.
+
 - Builds up to 4 ran on a real PlayStation 2. Everything since then has only
   been tested in emulators, so reports from consoles are welcome.
 - The aim assist is on unless you change it, online as well. It only slows the stick down

@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 703" width="760" height="703" font-family="Inter, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Resource use of build 14">
+<rect width="760" height="703" fill="#ffffff"/>
+<text x="24" y="38" font-size="19" fill="#141413" font-weight="650" text-anchor="start">Among 28 players at night, build 14 uses half of the main processor</text>
+<text x="24" y="60" font-size="13.5" fill="#6b6a65" font-weight="400" text-anchor="start">How much of each part of the PlayStation 2 the game uses</text>
+<text x="24" y="98" font-size="16" fill="#141413" font-weight="600" text-anchor="start">Processors and graphics</text>
+<text x="24" y="116" font-size="12.5" fill="#6b6a65" font-weight="400" text-anchor="start">Share of the 16.7 ms that one picture may take at 60 FPS, estimates</text>
+<text x="24" y="142" font-size="13" fill="#141413" font-weight="600" text-anchor="start">Main processor (EE)</text>
+<text x="240" y="163" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">Offline, by day</text>
+<line x1="250" y1="149" x2="250" y2="169" stroke="#b9b8b2"/>
+<path d="M250 152h106.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-106.0z" fill="#2a78d6"><title>Offline, by day: 25%</title></path>
+<text x="367.0" y="163.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">25%</text>
+<text x="240" y="184" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">Offline, at night</text>
+<line x1="250" y1="170" x2="250" y2="190" stroke="#b9b8b2"/>
+<path d="M250 173h110.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-110.4z" fill="#2a78d6"><title>Offline, at night: 26%</title></path>
+<text x="371.4" y="184.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">26%</text>
+<text x="240" y="205" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">Dense map, online</text>
+<line x1="250" y1="191" x2="250" y2="211" stroke="#b9b8b2"/>
+<path d="M250 194h62.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-62.0z" fill="#2a78d6"><title>Dense map, online: 15%</title></path>
+<text x="323.0" y="205.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">15%</text>
+<text x="240" y="226" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">28 players, by day</text>
+<line x1="250" y1="212" x2="250" y2="232" stroke="#b9b8b2"/>
+<path d="M250 215h167.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-167.6z" fill="#2a78d6"><title>28 players, by day: 39%</title></path>
+<text x="428.6" y="226.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">39%</text>
+<text x="240" y="247" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">28 players, at night</text>
+<line x1="250" y1="233" x2="250" y2="253" stroke="#b9b8b2"/>
+<path d="M250 236h220.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-220.4z" fill="#2a78d6"><title>28 players, at night: 51%</title></path>
+<text x="481.4" y="247.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">51%</text>
+<text x="24" y="277" font-size="13" fill="#141413" font-weight="600" text-anchor="start">Vector unit VU1, smooth edges 4x</text>
+<text x="240" y="298" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">Offline</text>
+<line x1="250" y1="284" x2="250" y2="304" stroke="#b9b8b2"/>
+<path d="M250 287h211.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-211.6z" fill="#2a78d6"><title>Offline: 49%</title></path>
+<text x="472.6" y="298.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">49%</text>
+<text x="240" y="319" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">Dense map</text>
+<line x1="250" y1="305" x2="250" y2="325" stroke="#b9b8b2"/>
+<path d="M250 308h251.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-251.2z" fill="#2a78d6"><title>Dense map: 58%</title></path>
+<text x="512.2" y="319.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">58%</text>
+<text x="24" y="349" font-size="13" fill="#141413" font-weight="600" text-anchor="start">Graphics chip (GS), smooth edges 4x</text>
+<text x="240" y="370" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">Offline</text>
+<line x1="250" y1="356" x2="250" y2="376" stroke="#b9b8b2"/>
+<path d="M250 359h53.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-53.2z" fill="#2a78d6"><title>Offline: 13%</title></path>
+<text x="314.2" y="370.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">13%</text>
+<text x="240" y="391" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">Dense map</text>
+<line x1="250" y1="377" x2="250" y2="397" stroke="#b9b8b2"/>
+<path d="M250 380h101.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-101.6z" fill="#2a78d6"><title>Dense map: 24%</title></path>
+<text x="362.6" y="391.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">24%</text>
+<text x="24" y="433" font-size="16" fill="#141413" font-weight="600" text-anchor="start">Memory</text>
+<text x="24" y="451" font-size="12.5" fill="#6b6a65" font-weight="400" text-anchor="start">Share of what the console has</text>
+<text x="24" y="477" font-size="13" fill="#141413" font-weight="600" text-anchor="start">Main memory, 32 MB</text>
+<text x="240" y="498" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">Offline</text>
+<line x1="250" y1="484" x2="250" y2="504" stroke="#b9b8b2"/>
+<path d="M250 487h286.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-286.4z" fill="#2a78d6"><title>Offline: 66%</title></path>
+<text x="547.4" y="498.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">66%</text>
+<text x="240" y="519" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">Dense map</text>
+<line x1="250" y1="505" x2="250" y2="525" stroke="#b9b8b2"/>
+<path d="M250 508h326.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-326.0z" fill="#2a78d6"><title>Dense map: 75%</title></path>
+<text x="587.0" y="519.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">75%</text>
+<text x="24" y="549" font-size="13" fill="#141413" font-weight="600" text-anchor="start">Video memory, 4 MB</text>
+<text x="240" y="570" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">480p, everywhere</text>
+<line x1="250" y1="556" x2="250" y2="576" stroke="#b9b8b2"/>
+<path d="M250 559h427.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-427.2z" fill="#2a78d6"><title>480p, everywhere: 98%</title></path>
+<text x="688.2" y="570.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">98%</text>
+<text x="24" y="600" font-size="13" fill="#141413" font-weight="600" text-anchor="start">Sound memory, 2 MB</text>
+<text x="240" y="621" font-size="13" fill="#3d3d3a" font-weight="400" text-anchor="end">Everywhere</text>
+<line x1="250" y1="607" x2="250" y2="627" stroke="#b9b8b2"/>
+<path d="M250 610h356.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-356.8z" fill="#2a78d6"><title>Everywhere: 82%</title></path>
+<text x="617.8" y="621.5" font-size="13" fill="#141413" font-weight="600" text-anchor="start">82%</text>
+<line x1="24" y1="645" x2="736" y2="645" stroke="#e4e3dd"/>
+<text x="24" y="665" font-size="11.5" fill="#6b6a65" font-weight="400" text-anchor="start">Emulator estimates: counted from the running game code, or from faces and pixels. Not timed on a real PlayStation 2.</text>
+<text x="24" y="682" font-size="11.5" fill="#6b6a65" font-weight="400" text-anchor="start">&quot;Smooth edges&quot; uses spare time on purpose. The game picks up to 4x by itself, or 8x through the sights, if there is room.</text>
+</svg>
