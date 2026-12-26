@@ -51,7 +51,8 @@ time. Offline play never needs it.
   the desktop version shows), checkpoint.aos.coffee and notaburner.mooo.com. If
   one of them is down, the others are enough. If all are, the game keeps the last
   list, says what is wrong, and tries again by itself. Select sorts by players,
-  ping or name, and Triangle gets the lists again.
+  ping or name, and Triangle gets the lists again. The last list is kept on a memory
+  card, if there is one, so there is something to choose from at once.
 - **Square** there is for typing an address, such as `aos://1234567890:32887`,
   `10.0.0.2` or a name with a port. It works without a list. L1 chooses the
   version.
@@ -103,6 +104,7 @@ reference for which extensions there are and how they look.
 | D-pad down | Block: next colour. Hold it to choose one with the right stick |
 | Start | Menu and settings |
 | Select | Offline: the controls, and the time per frame. Online: scores and chat |
+| Select + Square | Hide the display, for pictures and videos, or show it again |
 
 While you watch others online, L1 and R1 choose whom.
 
@@ -118,7 +120,12 @@ nearest to you have one.
 ## Settings
 
 L1 and R1 turn the pages of the menu. **Save settings** on each page writes them to
-a memory card, as `SYS-CONF/OPENSPADES.CNF`. Nothing is written without that.
+a memory card, as `SYS-CONF/OPENSPADES.CNF`. The only other thing that the game writes is
+the list of servers, by itself, as `SYS-CONF/OPENSPADES.LST` next to it (up to 16 KB).
+
+**Language** on the page "Controls" switches between English, Spanish and Brazilian
+Portuguese. At first it is the language of the console. What servers and players write
+stays as it is.
 
 The page "Controls" has the speed of looking and aiming, the aim assist, inverted
 looking, and holding or pressing to crouch. As in the desktop version, another gun is for the
@@ -146,11 +153,18 @@ The page "Graphics":
   all, so there it depends on how much is in view, and online on whether the game
   runs in slow motion. 720p has no memory for it. Through the sights of a gun there is
   less to draw, so automatic goes up to 8 times there.
-- **View distance** and **field of view**. Through the sights of a gun, the view
-  distance always is the largest.
+- **Distance online** and **distance offline**: how far you see. Online, 128 blocks are
+  the most, as in the desktop version, so nobody sees further than the others. Offline it
+  can be 192. Through the sights of a gun, it is 128 at least.
+- **Field of view**.
 - **Sun and shade**: shadows, bluish shade and darker corners.
 - **Fog**: the desktop version's fog, clear nearby and bluish far away.
-- **Water**: waves, and the sky's reflection in it.
+- **Water**: waves, and the sky's reflection in it. For 30 blocks around you, they are
+  real waves that go up and down. They only change the look: where one can walk and
+  what a shot hits stays the same.
+- **Grass**: short blades on green ground within 14 blocks, which move in the wind. They
+  never reach up into your view, so nobody can hide in them. When a scene takes much time,
+  there are fewer.
 - **Clouds**: blocky ones that drift and hide the sun.
 - **Glow**, **lens flare** and **motion blur**, which the graphics chip draws. Only
   motion blur is off at first.
@@ -214,7 +228,7 @@ From [ZeroSpades](https://github.com/siecvi/zerospades), which is under the same
 - The pie menu with its rings and messages, Copyright (c) 2026 Francois ND
   (`Sources/Client/PieMenu.*` nearly as it is, `pie_menu.cpp` for a controller).
 - How weapons swing, kick and are reloaded (`view_weapon.cpp`), after PTrooper's
-  animations, and most movements of other players (`bodies.cpp`).
+  animations, and most movements of other players (`bodies.cpp`), also how they turn.
 - How bodies fall (`corpse.cpp`, after its `Corpse`).
 - The items and the health bar (`hud.cpp`) with their pictures
   (`Resources/Gfx/Hotbar/`), and the numbers for hits (`damage_numbers.cpp`).
@@ -225,7 +239,9 @@ Written for the PS2, in `ps2/src/`:
   and `offline_game.cpp` has the server's part of the rules for one player.
 - `world_view.cpp`, `block_mesh.cpp`: which parts of the map are in view, and the
   visible faces of its blocks in chunks of 16x16 columns.
-  Neighbouring blocks of the same colour share a face, except close to the eye.
+  Neighbouring blocks of the same colour share a face, except close to the eye. With more
+  than 128 blocks of view, what is further away than 100 has blocks twice as wide, so
+  there are about as many faces as without that.
 - `horizon.cpp`: leaves out what is behind hills and walls. It goes outwards from the
   eye in 64 directions and remembers how high the ground hides everything behind it.
 - `dots.cpp`: up to 1024 pieces of broken blocks. The vector unit VU0 moves them, works
@@ -237,6 +253,11 @@ Written for the PS2, in `ps2/src/`:
   fall, and burst into bricks and dust where they land.
 - `flashes.cpp`: the light of explosions and shots on the map, players and weapons, in
   the way of the flashlights.
+- `water.cpp`: the waves. VU0 works out where each corner of the water is, how it faces the
+  sky, and its place in the picture.
+- `grass.cpp`: where grass grows, and the blades, which VU0 bends in the wind.
+- `language.cpp`, `translations.txt`: the menus in other languages. To correct one, or to add
+  another, change that file. `tools/make_translations.py` makes a table of it.
 - `clouds.cpp`: the clouds. VU1 draws them like the models of players.
 - `controls_screen.cpp`: the drawing of the controller.
 - `flashlights.cpp`: the flashlights of others. Rays in a cone find what they shine on, and
