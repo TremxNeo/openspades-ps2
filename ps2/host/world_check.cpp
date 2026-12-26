@@ -516,6 +516,29 @@ namespace {
 		for (int i = 0; i < 300; i++)
 			effects->Update(1.f / 60.f);
 		Check(dots().empty(), "and nothing stays forever");
+
+		// a player who lands in water, with an eye above it
+		for (int x = 0; x < 64; x++)
+			for (int y = 0; y < 64; y++)
+				for (int z = 40; z < 63; z++)
+					map->Set(x, y, z, false, 0, true);
+		const Vector3 feet = MakeVector3(30.f, 30.f, 62.7f);
+		cam.z = 60.75f;
+		effects->DrawFalling(renderer, cam);
+		effects->Splash(feet, .5f, Effects::AroundPlayer);
+		const std::size_t drops = dots().size();
+		float closest = 1.e+6f, highest = 64.f;
+		for (int i = 0; i < 90; i++) {
+			effects->Update(1.f / 60.f);
+			for (const Dot &d : dots()) {
+				closest = std::min(closest, std::hypot(d.x - feet.x, d.y - feet.y));
+				highest = std::min(highest, d.z);
+			}
+		}
+		std::printf("     %d drops up to %.2f blocks high, and %.2f away\n", static_cast<int>(drops),
+		            feet.z - highest, closest);
+		Check(drops == 16 && closest > .99f && highest < 62.f && dots().empty(),
+		      "water splashes up around a player, and not in front of the eyes");
 	}
 
 	/** Something that loses its hold, on the same kind of map. */

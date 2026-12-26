@@ -316,8 +316,9 @@ namespace ps2 {
 			s.fadeTime = s.lifeTime;
 			AddSmoke(s);
 		}
-		// most of it goes up
-		Throw({8 + static_cast<int>(size * 16.f), 3.5f + size * 1.5f, .04f, .06f, 2.f, 0.f, 1.f, 0.f,
+		// most of it goes up, in smaller drops if somebody stands in the middle of it
+		const float smallest = apart > 0.f ? .02f : .04f, more = apart > 0.f ? .03f : .06f;
+		Throw({8 + static_cast<int>(size * 16.f), 3.5f + size * 1.5f, smallest, more, 2.f, 0.f, 1.f, 0.f,
 		       0.f, false, apart},
 		      origin + MakeVector3(0, 0, -.2f), WaterColor, MakeVector3(0, 0, -3.4f));
 	}
