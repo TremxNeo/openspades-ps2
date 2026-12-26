@@ -83,6 +83,8 @@ $(EE_LINKFILE): $(PS2SDK)/ee/startup/linkfile Makefile
 	sed 's/^\t\.gcc_except_table .*/\t.gcc_except_table ALIGN(128): { *(.gcc_except_table .gcc_except_table.*) }\n\t.eh_frame ALIGN(16): { KEEP(*crtbegin*.o(.eh_frame)) KEEP(*(EXCLUDE_FILE(*crtend*.o) .eh_frame)) KEEP(*(.eh_frame)) }/' $< > $@
 
 $(EE_BIN): $(EE_LINKFILE)
+# other flags need other objects
+$(EE_OBJS): Makefile
 
 # These have what the compiler itself asks for, which it does not find in files made with
 # -flto. The others are only data.
