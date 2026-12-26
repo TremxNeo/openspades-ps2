@@ -12,10 +12,11 @@ have a PlayStation 2, please try it and [tell us how it runs](../../issues).**
 
 [Manual](ps2/README.md) · [How it works, and what it takes from the console](ps2/BREAKDOWN.md) · [All builds](ps2/BUILDS.md)
 
-[![A match with 32 players, online](ps2/screenshots/gameplay.gif)](ps2/screenshots/gameplay.mp4)
+![A match with 32 players, online](ps2/screenshots/gameplay.gif)
 
-*Click it for a longer clip with sound. Filmed in an emulator with build 13, in slowed time, and
-shown at normal speed. All other players are bots.*
+*Filmed in an emulator with build 13, in slowed time, and shown at normal speed. All other
+players are bots. [A minute of it with sound](ps2/screenshots/gameplay.mp4?raw=true) is a
+download of 4.6 MB.*
 
 ## What is in it
 
