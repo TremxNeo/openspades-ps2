@@ -187,7 +187,7 @@ namespace ps2 {
 		void BlastFragments(spades::IntVector3 center);
 		uint32_t GetBlockColor(spades::IntVector3 block);
 		/** Where a player who wades stands on the map, but on the water. */
-		static spades::Vector3 OnWater(spades::client::Player &player);
+		spades::Vector3 OnWater(spades::client::Player &player);
 		void PlayRandom(SoundId first, int count, spades::Vector3 position,
 		                SoundParam param = SoundParam());
 

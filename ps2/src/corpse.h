@@ -8,6 +8,8 @@
 #include <Client/Player.h>
 #include <Core/Math.h>
 
+#include "water.h"
+
 namespace ps2 {
 	/**
 	 * The body of somebody who has died: `client::Corpse` as it is in ZeroSpades. It falls
@@ -21,7 +23,7 @@ namespace ps2 {
 		/** From 0 to 1, for each colour. */
 		spades::Vector3 GetColor() const { return color; }
 
-		void Update(float dt, const spades::client::GameMap &map, float worldTime);
+		void Update(float dt, const spades::client::GameMap &map, const WaterWaves &waves);
 		/** A body that lies still takes no time until something happens around it. */
 		bool IsResting() const { return resting; }
 
@@ -97,7 +99,7 @@ namespace ps2 {
 		void BendNeck();
 		void Solve();
 		static void Collide(Node &, float radius, const spades::client::GameMap &);
-		void Step(const spades::client::GameMap &, float worldTime);
+		void Step(const spades::client::GameMap &, const WaterWaves &waves);
 		uint32_t FindSupport(const spades::client::GameMap &) const;
 	};
 
@@ -111,7 +113,7 @@ namespace ps2 {
 		void Clear() { corpses.clear(); }
 
 		/** `eye` decides who has to go if there are too many. */
-		void Update(float dt, const spades::client::GameMap &map, float worldTime,
+		void Update(float dt, const spades::client::GameMap &map, const WaterWaves &waves,
 		            spades::Vector3 eye);
 		/** An explosion moves them, too. */
 		void Blast(spades::Vector3 origin);

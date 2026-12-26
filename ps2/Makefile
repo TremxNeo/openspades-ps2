@@ -26,7 +26,7 @@ ENET := callbacks compress host list packet peer protocol
 PORT := aim_assist app assets atmosphere audio block_mesh bodies bricks camera clouds controls controls_screen corpse damage_numbers dots effects flashes flashlights game \
         hittest_stub horizon hud keyboard language lens_flare map_loader map_screen map_wrapper menu messages \
         model network offline_game online_game online_screens pace pie_menu platform_stubs room server_list \
-        settings shadow smoothing surface_map tint title_scene ui view_weapon world_view
+        settings shadow smoothing surface_map tint title_scene ui view_weapon water world_view
 
 DEFS := -DOPENSPADES_PS2 -DNDEBUG
 CXXSTD := -std=gnu++17 -fsingle-precision-constant

@@ -3,6 +3,7 @@
 #include "gfx_host.h"
 #include "../src/bricks.h"
 #include "../src/clip.h"
+#include "../src/water.h"
 
 #include <algorithm>
 #include <cmath>
@@ -92,6 +93,7 @@ namespace ps2 {
 			for (int i = 0; i < scene.count; i++)
 				Batch(scene, scene.batches[i], shiftX, shiftY);
 			Solid(scene.nearFaces, scene.nearCount, shiftX, shiftY, true);
+			Water(scene, shiftX, shiftY);
 			Models(scene.cam, solids, shiftX, shiftY);
 			Solid(solids.vertices, solids.vertexCount, shiftX, shiftY, false);
 			Bricks(scene, solids, shiftX, shiftY);
@@ -302,7 +304,33 @@ namespace ps2 {
 		}
 	}
 
-	/** Reads what the GS gets. */
+	/** Reads what the GS gets: for each strip a head, and then a colour and a place for each corner. */
+	void HostGfx::Water(const BlockScene &scene, float shiftX, float shiftY) {
+		waterCorners = 0;
+		if (!scene.water)
+			return;
+		alignas(16) static uint64_t words[32768];
+		constexpr float Corner = 1000.f, MostDepth = 65535.f;
+		const WaterView view(*scene.water, scene.cam, *scene.atmosphere, Width, Height, Corner,
+		                     WorldDepth * MostDepth);
+		const uint64_t *const end = view.Draw(WaterView::Head(), words, words + 32768);
+		for (const uint64_t *w = words; w < end;) {
+			const int count = static_cast<int>(w[4]);
+			w += 6;
+			SolidVertex corners[3];
+			for (int i = 0; i < count; i++, w += 2) {
+				corners[0] = corners[1];
+				corners[1] = corners[2];
+				corners[2] = {(w[1] & 0xffff) / 16.f - Corner, ((w[1] >> 16) & 0xffff) / 16.f - Corner,
+				              (w[1] >> 32) / MostDepth, static_cast<uint32_t>(w[0])};
+				if (i >= 2)
+					Solid(corners, 3, shiftX, shiftY, false);
+			}
+			waterCorners += count;
+		}
+	}
+
+	/** The same for sprites. */
 	void HostGfx::Dots(const BlockScene &scene, const Solids &solids, float shiftX, float shiftY) {
 		std::vector<uint64_t> words(solids.dotCount * 4);
 		constexpr float Corner = 1000.f, MostDepth = 65535.f;

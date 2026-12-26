@@ -90,15 +90,9 @@ namespace ps2 {
 		/** How much of what is wrong between head and shoulders the head makes up for. */
 		constexpr float HeadShare = HeadMass / (HeadMass + ShoulderMass * .5f);
 
-		constexpr float WaterLevel = 63.f, WaveHeight = 0.15f;
+		constexpr float WaterLevel = 63.f;
 		/** How deep something is when all of it is in the water, and where it floats. */
 		constexpr float WaterBand = 0.6f, FloatDepth = 0.15f;
-
-		float GetWaterHeight(float x, float y, float time) {
-			const float sum = sinf(time * 4.f + (x * .8f + y * .6f) * 1.5f) +
-			                  sinf(time * 6.8f + (x * -.4f + y * .9f) * 1.5f) * .5f;
-			return WaterLevel + WaveHeight / 1.5f * sum;
-		}
 
 		float &Along(Vector3 &v, int axis) { return axis == 0 ? v.x : axis == 1 ? v.y : v.z; }
 
@@ -446,16 +440,16 @@ namespace ps2 {
 		n.last = p - way;
 	}
 
-	void Corpse::Step(const GameMap &map, float worldTime) {
+	void Corpse::Step(const GameMap &map, const WaterWaves &waves) {
 		for (Node &n : nodes) {
 			Vector3 way = n.position - n.last;
 			n.last = n.position;
-			if (n.position.z <= WaterLevel - WaveHeight) {
+			if (n.position.z <= WaterLevel - WaterWaves::Highest) {
 				way *= 1.f - AirDrag * StepTime;
 				way.z += Gravity * StepTime * StepTime;
 			} else {
 				// each rides its own part of the waves
-				const float surface = GetWaterHeight(n.position.x, n.position.y, worldTime);
+				const float surface = WaterLevel - waves.GetHeight(n.position.x, n.position.y);
 				const float under = std::max(0.f, std::min((n.position.z - surface) / WaterBand, 1.f));
 				const float drag = 1.f - Mix(AirDrag, 4.f, under) * StepTime;
 				way.x *= drag;
@@ -499,7 +493,7 @@ namespace ps2 {
 		return found;
 	}
 
-	void Corpse::Update(float dt, const GameMap &map, float worldTime) {
+	void Corpse::Update(float dt, const GameMap &map, const WaterWaves &waves) {
 		if (resting) {
 			if (!(support & ~FindSupport(map)))
 				return;
@@ -509,7 +503,7 @@ namespace ps2 {
 
 		pending = std::min(pending + dt, MaxFrameTime);
 		for (; pending >= StepTime; pending -= StepTime)
-			Step(map, worldTime - pending);
+			Step(map, waves);
 
 		stillTime += dt;
 		if (stillTime < StillTime)
@@ -593,7 +587,7 @@ namespace ps2 {
 		              corpses.end());
 	}
 
-	void Corpses::Update(float dt, const GameMap &map, float worldTime, Vector3 eye) {
+	void Corpses::Update(float dt, const GameMap &map, const WaterWaves &waves, Vector3 eye) {
 		if (corpses.size() > TooMany) {
 			corpses.erase(corpses.begin());
 		} else if (corpses.size() > Many) {
@@ -609,7 +603,7 @@ namespace ps2 {
 			}
 		}
 		for (const auto &c : corpses)
-			c->Update(dt, map, worldTime);
+			c->Update(dt, map, waves);
 	}
 
 	void Corpses::Blast(Vector3 origin) {

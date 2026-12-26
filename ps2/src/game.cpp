@@ -439,7 +439,7 @@ namespace ps2 {
 		}
 
 		bodies.Update(dt, *world);
-		corpses.Update(dt, *world->GetMap(), world->GetTime(),
+		corpses.Update(dt, *world->GetMap(), WaterWaves(world->GetTime(), settings.waves),
 		               MakeVector3(shownFrom.x, shownFrom.y, shownFrom.z));
 		effects->Update(dt);
 		for (const Effects::Noise &noise : effects->GetNoises())
@@ -542,7 +542,8 @@ namespace ps2 {
 
 	Vector3 Game::OnWater(Player &p) {
 		const Vector3 at = p.GetPosition();
-		return MakeVector3(at.x, at.y, 62.9f);
+		const WaterWaves waves(world->GetTime(), settings.waves);
+		return MakeVector3(at.x, at.y, 62.9f - waves.GetHeight(at.x, at.y));
 	}
 
 	void Game::PlayerJumped(Player &p) {

@@ -14,6 +14,7 @@
 #include <timer.h>
 
 #include "bricks.h"
+#include "water.h"
 #include "vu_layout.h"
 #include "vu_program.h"
 
@@ -604,9 +605,25 @@ namespace ps2 {
 		cursor += shown * BrickView::Words;
 	}
 
+	void Ps2Gfx::Water(const BlockScene &scene) {
+		const WaterView view(*scene.water, scene.cam, *scene.atmosphere, ViewW,
+		                     static_cast<float>(gs->Height), 2047.5f, ZMax * WorldDepth);
+		// each one starts a new strip
+		const WaterView::Head head = {{GifTag(1, FormatRegisterList, 2), RegPrim | (RegNop << 4),
+		                               Prim(PrimTriangleStrip, false, true, false), 0,
+		                               GifTag(0, FormatRegisterList, 2), RegRgbaq | (RegXyz2 << 4)}};
+		// at most half of what is left, because other things matter more
+		cursor = view.Draw(head, cursor, cursor + (limit - cursor) / 2);
+	}
+
 	const void *Ps2Gfx::AddSolids(const Solids &solids, const BlockScene *scene) {
 		CloseDma();
 		const void *const list = cursor;
+		if (scene && scene->water) {
+			OpenDma();
+			Water(*scene);
+			CloseDma();
+		}
 		if (solids.batchCount > 0)
 			Models(solids);
 		OpenDma();

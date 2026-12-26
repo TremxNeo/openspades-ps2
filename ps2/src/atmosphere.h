@@ -77,6 +77,7 @@ namespace ps2 {
 		void Set(Style style, spades::IntVector3 fogColor, float fogDistance);
 		/** `height` is how far the eye is above the water. */
 		void SetWater(Style style, float fogDistance, float height);
+		bool HasWaves() const { return waterStyle.water; }
 
 		/**
 		 * The colour of a face in some light, up close. The alpha is how much brighter

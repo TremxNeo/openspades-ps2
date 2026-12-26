@@ -23,6 +23,7 @@
 #include "../src/pace.h"
 #include "../src/shadow.h"
 #include "../src/smoothing.h"
+#include "../src/water.h"
 #include "../src/world_view.h"
 
 using namespace ps2;
@@ -37,6 +38,8 @@ namespace {
 		std::unique_ptr<SurfaceMap> surface;
 		std::unique_ptr<Atmosphere> air{new Atmosphere()};
 		std::unique_ptr<WorldView> world;
+		/** For the waves. */
+		float time = 0.f;
 
 		explicit View(spades::Handle<GameMap> m) : map(std::move(m)) {
 			surface.reset(new SurfaceMap(*map, spades::IntVector3(120, 150, 170)));
@@ -58,7 +61,7 @@ namespace {
 			               0.55f, 1.4286f);
 			const uint32_t before = world->GetNumMade();
 			for (int i = 0; i < frames; i++)
-				world->Prepare(cam, Distance, 0.f);
+				world->Prepare(cam, Distance, time);
 			return world->GetNumMade() - before;
 		}
 	};
@@ -972,6 +975,94 @@ namespace {
 		std::printf("     %d places in the shadow, %d wrong\n", right, wrong);
 		Check(right > 1000 && wrong == 0 && left == 0, "a shadow is where the sun's rays are stopped");
 	}
+
+	/** Waves, from places on and next to the water of a map. */
+	void CheckWater(spades::Handle<GameMap> map, HostGfx &gfx, const std::string &out) {
+		for (int y = 0; y < 512; y++)
+			for (int x = 0; x < 512; x++)
+				map->Set(x, y, 63, true, 0x64704020 + ((x / 32 + y / 32) & 1) * 0x101010, true);
+		View view(std::move(map));
+		const auto water = [&](int x, int y) { return SurfaceMap::Top(view.surface->At(x, y)) == 63; };
+		// where most of what is around is water
+		int bestX = 0, bestY = 0, most = -1;
+		for (int y = 20; y < 492; y += 4)
+			for (int x = 20; x < 492; x += 4) {
+				int sum = 0;
+				for (int j = -20; j <= 20; j += 2)
+					for (int i = -20; i <= 20; i += 2)
+						sum += water(x + i, y + j);
+				if (sum > most && water(x, y)) {
+					most = sum;
+					bestX = x;
+					bestY = y;
+				}
+			}
+		std::printf("     water around %d, %d\n", bestX, bestY);
+		gfx.samples = 4;
+		static constexpr struct {
+			const char *name;
+			float up, yaw, pitch;
+		} Views[] = {{"water_low", 1.75f, 0.6f, .1f}, {"water_high", 9.f, 2.f, .35f}, {"water_down", 2.25f, 4.f, .9f}, {"water_flat", 2.25f, 3.4f, 0.f}};
+		for (const auto &v : Views) {
+			view.time = 1234.5f;
+			view.Look(bestX + .3f, bestY + .6f, v.up, v.yaw, v.pitch, 120);
+			gfx.Clear();
+			gfx.Scene(view.world->GetScene(), Solids());
+			gfx.Save(out + "/" + v.name + ".ppm");
+		}
+		gfx.samples = 1;
+
+		// The still water below gets the colour of the sky, to see whether there are holes.
+		srand(5);
+		const spades::IntVector3 sky = view.air->fogColor;
+		for (Atmosphere::Seen &seen : view.air->water)
+			seen = {};
+		long covered = 0, holes = 0, corners = 0, far = 0;
+		const auto any = [] { return rand() * (1.f / RAND_MAX); };
+		for (int i = 0; i < 60; i++) {
+			// some of them from as close to the water as one can get
+			const float x = bestX + any() * 16.f - 8.f, y = bestY + any() * 16.f - 8.f;
+			const float up = i % 3 ? 1.35f : 2.f + any() * 8.f, yaw = any() * 6.28f, pitch = any() * 1.8f - .3f;
+			view.time = 100.f + i;
+			view.Look(x, y, up, yaw, pitch, i ? 4 : 60);
+			const BlockScene &scene = view.world->GetScene();
+			gfx.Clear();
+			gfx.Scene(scene, Solids());
+			for (int v = 4; v < HostGfx::Height; v += 8)
+				for (int u = 4; u < HostGfx::Width; u += 8) {
+					// where does this look at the water?
+					const Camera &cam = scene.cam;
+					const float right = ((u + .5f) / HostGfx::Width * 2.f - 1.f) * cam.tanX,
+					            down = ((v + .5f) / HostGfx::Height * 2.f - 1.f) * cam.tanY;
+					const float fall = cam.cosPitch * down + cam.sinPitch,
+					            ahead = cam.cosPitch - down * cam.sinPitch;
+					if (fall <= 0.f)
+						continue;
+					const float t = (63.f - cam.z) / fall;
+					if (t * t * (ahead * ahead + right * right) > 20.f * 20.f)
+						continue;
+					const bool hole = (gfx.At(u, v) & 0xffffff) == (RGBA(sky.x, sky.y, sky.z, 0) & 0xffffff);
+					holes += hole;
+					covered += !hole;
+				}
+			// what the GS gets in 720p
+			alignas(16) static uint64_t words[32768];
+			const WaterView large(*scene.water, scene.cam, *view.air, ViewW, 720.f, 2048.f, 32767.f);
+			const uint64_t *const end = large.Draw(WaterView::Head(), words, words + 32768);
+			for (const uint64_t *w = words; w < end;) {
+				const int count = static_cast<int>(w[4]);
+				w += 6;
+				for (int k = 0; k < count; k++, w += 2, corners++) {
+					const float atX = (w[1] & 0xffff) / 16.f - 2048.f - ViewW * .5f,
+					            atY = ((w[1] >> 16) & 0xffff) / 16.f - 2048.f - 360.f;
+					far += fabsf(atX) > GuardBand + 1.f || fabsf(atY) > GuardBand + 1.f || (w[1] >> 32) > 65535;
+				}
+			}
+		}
+		std::printf("     %ld places are water or land, %ld are holes, %ld corners\n", covered, holes, corners);
+		Check(holes == 0 && covered > 50000, "the waves cover all of the water close to the eye");
+		Check(far == 0 && corners > 20000, "the GS can draw them in 720p");
+	}
 } // namespace
 
 void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::string &out) {
@@ -1023,4 +1114,6 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	}
 	check::freeMemory = memory;
 	CheckEdits(gfx, out);
+	spades::MemoryStream again(reinterpret_cast<const char *>(vxl.data()), vxl.size());
+	CheckWater(spades::Handle<GameMap>(GameMap::Load(&again), false), gfx, out);
 }

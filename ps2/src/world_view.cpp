@@ -81,6 +81,7 @@ namespace ps2 {
 		  makePlane(0.f, 0.f, 1.f, -0.5f * Margin), makePlane(0.f, MostLines, Limit, 0.f),
 		  makePlane(0.f, -MostLines, Limit, 0.f)};
 
+		waterArea.Clear();
 		horizon.Follow(mesh.GetSurface(), cam);
 		const float highestZ = static_cast<float>(mesh.GetHighestZ());
 
@@ -174,6 +175,9 @@ namespace ps2 {
 			// VU1 needs another table for each of these
 			add(tops, BlockSide::Top, true);
 			add(water, BlockSide::Water, true);
+			if (chunk.count[static_cast<int>(BlockSide::Water)] &&
+			    dx * dx + dy * dy < WaterArea::Reach * WaterArea::Reach)
+				waterArea.AddPart((ex + o.x) * BlockMesh::Size, (ey + o.y) * BlockMesh::Size);
 		}
 		batches.insert(batches.end(), tops.begin(), tops.end());
 		batches.insert(batches.end(), water.begin(), water.end());
@@ -184,6 +188,10 @@ namespace ps2 {
 		AddNearFaces(cam);
 		scene.nearFaces = nearFaces.data();
 		scene.nearCount = static_cast<int>(nearFaces.size());
+
+		scene.water = waveTime >= 0.f ? &waterArea : nullptr;
+		if (scene.water)
+			waterArea.Find(cam, mesh.GetSurface(), waveTime);
 	}
 
 	void WorldView::AddNearFaces(const Camera &cam) {

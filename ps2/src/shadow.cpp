@@ -7,6 +7,7 @@
 
 #include "bits.h"
 #include "vu0.h"
+#include "water.h"
 
 using spades::MakeVector3;
 using spades::Matrix4;
@@ -220,7 +221,10 @@ namespace ps2 {
 				    (z - z0 + Height + 1) * Pixels > 255)
 					continue;
 
-				const uint8_t zs = static_cast<uint8_t>((z - z0) * Pixels),
+				// on top of the waves, if there are some
+				constexpr int Rise = static_cast<int>(WaterWaves::Highest * Pixels + 1.f);
+				const uint8_t zs = static_cast<uint8_t>((z - z0) * Pixels -
+				                                        (z == 63 && atmosphere.HasWaves() ? Rise : 0)),
 				              ys = static_cast<uint8_t>((y - y0) * Pixels);
 				lowest = std::min(lowest, z - z0);
 				highest = std::max(highest, z - z0);
@@ -270,7 +274,7 @@ namespace ps2 {
 		place.depth = WorldDepth * 1.004f;
 
 		const float low[3] = {0.f, static_cast<float>(lowest * Pixels),
-		                      static_cast<float>(lowest * Pixels)},
+		                      static_cast<float>((lowest - 1) * Pixels)},
 		            high[3] = {static_cast<float>(+Width * +Pixels),
 		                       static_cast<float>((Height + highest) * Pixels),
 		                       static_cast<float>((highest + 1) * Pixels)};

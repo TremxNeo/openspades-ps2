@@ -52,7 +52,7 @@ namespace ps2 {
 		long faces = 0, modelFaces = 0, shadowFaces = 0;
 
 		/** How many of them the last `Scene` showed. */
-		int dots = 0, bricks = 0;
+		int dots = 0, bricks = 0, waterCorners = 0;
 
 		uint32_t At(int x, int y) const { return color[y * Width + x]; }
 		bool Save(const std::string &path) const;
@@ -68,6 +68,7 @@ namespace ps2 {
 		void Batch(const BlockScene &scene, const BlockBatch &batch, float shiftX, float shiftY);
 		void Solid(const SolidVertex *vertices, int count, float shiftX, float shiftY,
 		           bool replace);
+		void Water(const BlockScene &scene, float shiftX, float shiftY);
 		void Dots(const BlockScene &scene, const Solids &solids, float shiftX, float shiftY);
 		void Bricks(const BlockScene &scene, const Solids &solids, float shiftX, float shiftY);
 		void Models(const Camera &cam, const Solids &solids, float shiftX, float shiftY);

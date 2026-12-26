@@ -11,6 +11,7 @@
 #include "gfx.h"
 #include "horizon.h"
 #include "surface_map.h"
+#include "water.h"
 
 namespace ps2 {
 	/** Finds the parts of the map that are in view, for `Gfx::Scene`. */
@@ -40,6 +41,7 @@ namespace ps2 {
 		const Atmosphere *atmosphere = nullptr;
 		BlockScene scene;
 		Horizon horizon;
+		WaterArea waterArea;
 		std::vector<BlockBatch> batches, tops, water;
 		std::vector<SolidVertex> nearFaces;
 
