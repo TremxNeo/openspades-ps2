@@ -27,6 +27,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "vu0.h"
+
 using spades::MakeVector3;
 using spades::Matrix4;
 using spades::Mix;
@@ -79,10 +81,14 @@ namespace ps2 {
 		struct NodeInfo {
 			float radius, inverseMass;
 		};
-		/** In the order of `Corpse::NodeType`. */
+		// in the order of `Corpse::NodeType`
 		constexpr NodeInfo NodeInfos[] = {{.2f, 1.f}, {.2f, 1.f},   {.2f, 1.f},
 		                                  {.2f, 1.f}, {.1f, 2.f},   {.1f, 2.f},
 		                                  {.1f, 1.25f}, {.1f, 1.25f}, {.3f, 1.25f}};
+
+		constexpr float HeadMass = 1.25f, ShoulderMass = 1.f;
+		/** How much of what is wrong between head and shoulders the head makes up for. */
+		constexpr float HeadShare = HeadMass / (HeadMass + ShoulderMass * .5f);
 
 		constexpr float WaterLevel = 63.f, WaveHeight = 0.15f;
 		/** How deep something is when all of it is in the water, and where it floats. */
@@ -99,6 +105,14 @@ namespace ps2 {
 		/** A body rests when nothing has moved further than `StillDistance` in `StillTime`. */
 		constexpr float StillTime = 0.4f, StillDistance = 0.03f;
 	} // namespace
+
+	// Two after another never share a node, which `Solve` relies on.
+	const Corpse::Pair Corpse::Pairs[NumConstraints] = {
+	  {Torso1, Torso2, 0.f}, {Torso3, Torso4, 0.f}, {Torso1, Torso4, 0.f}, {Torso2, Torso3, 0.f},
+	  {Torso1, Torso3, 0.f}, {Torso2, Torso4, 0.f}, {Arm1, Torso1, 0.f},   {Arm2, Torso2, 0.f},
+	  {Leg1, Torso3, 0.f},   {Leg2, Torso4, 0.f},
+	  // arms cannot fold into the chest, or legs into the belly
+	  {Arm1, Torso3, 1.f},   {Arm2, Torso4, 1.f},   {Leg1, Torso2, 1.95f}, {Leg2, Torso1, 1.95f}};
 
 	Corpse::Corpse(Player &p) : playerId(p.GetId()), color(MakeVector3(p.GetColor()) / 255.f) {
 		headSpin = headSpinSpeed = MakeVector3(0, 0, 0);
@@ -134,21 +148,15 @@ namespace ps2 {
 		Set(Head, head, 0, 0, -.9f);
 
 		// The bones have the length that they have in this pose, so nothing jumps.
-		AddBone(Torso1, Torso2);
-		AddBone(Torso3, Torso4);
-		AddBone(Torso1, Torso4);
-		AddBone(Torso2, Torso3);
-		AddBone(Torso1, Torso3);
-		AddBone(Torso2, Torso4);
-		AddBone(Arm1, Torso1);
-		AddBone(Arm2, Torso2);
-		AddBone(Leg1, Torso3);
-		AddBone(Leg2, Torso4);
-		// arms cannot fold into the chest, or legs into the belly
-		AddLimit(Arm1, Torso3, 1.f);
-		AddLimit(Arm2, Torso4, 1.f);
-		AddLimit(Leg1, Torso2, 1.95f);
-		AddLimit(Leg2, Torso1, 1.95f);
+		for (int i = 0; i < NumConstraints; i++) {
+			const Pair &pair = Pairs[i];
+			const float massA = NodeInfos[pair.a].inverseMass, massB = NodeInfos[pair.b].inverseMass;
+			const float distance = (nodes[pair.b].position - nodes[pair.a].position).GetLength();
+			const bool isLimit = pair.least > 0.f;
+			const float share = (isLimit ? LimitStiffness : 1.f) / (massA + massB);
+			constraints[i] = {isLimit ? std::min(pair.least, distance) : distance, share * massA,
+			                  share * massB, isLimit ? 0.f : 1.f};
+		}
 
 		// The neck in particular may not be right yet, and that must not become speed.
 		for (int i = 0; i < 16; i++)
@@ -163,24 +171,6 @@ namespace ps2 {
 
 	void Corpse::Set(NodeType n, const Matrix4 &matrix, float x, float y, float z) {
 		nodes[n].position = nodes[n].last = (matrix * MakeVector3(x, y, z)).GetXYZ();
-	}
-
-	void Corpse::AddBone(NodeType a, NodeType b) {
-		Constraint &c = constraints[numConstraints++];
-		c.a = a;
-		c.b = b;
-		c.isLimit = false;
-		c.rest = (nodes[b].position - nodes[a].position).GetLength();
-		c.share = 1.f / (NodeInfos[a].inverseMass + NodeInfos[b].inverseMass);
-	}
-
-	void Corpse::AddLimit(NodeType a, NodeType b, float least) {
-		AddBone(a, b);
-		Constraint &c = constraints[numConstraints - 1];
-		c.isLimit = true;
-		// no more than the pose has
-		c.rest = std::min(least, c.rest);
-		c.share *= LimitStiffness;
 	}
 
 	void Corpse::AddVelocity(int node, Vector3 velocity) {
@@ -205,30 +195,14 @@ namespace ps2 {
 		  (SampleRandomFloat() - SampleRandomFloat()) * velocity.GetLength() * gain;
 	}
 
-	void Corpse::SolveNeck() {
+	void Corpse::BendNeck() {
 		Vector3 &head = nodes[Head].position, &s1 = nodes[Torso1].position,
 		        &s2 = nodes[Torso2].position;
-		constexpr float HeadMass = NodeInfos[Head].inverseMass,
-		                ShoulderMass = NodeInfos[Torso1].inverseMass;
-		constexpr float HeadShare = HeadMass / (HeadMass + ShoulderMass * .5f);
-
-		// the head is always as far from the middle of the shoulders
-		Vector3 middle = (s1 + s2) * .5f, way = head - middle;
-		float length = way.GetLength();
-		if (length < MinLength)
-			return;
-		const Vector3 shift =
-		  way * ((length - NeckLength) / (length * (HeadMass + ShoulderMass * .5f)));
-		head -= shift * HeadMass;
-		s1 += shift * (ShoulderMass * .5f);
-		s2 += shift * (ShoulderMass * .5f);
-
-		// and the neck only bends so far away from where the torso points
-		middle = (s1 + s2) * .5f;
+		const Vector3 middle = (s1 + s2) * .5f;
 		Vector3 up = middle - (nodes[Torso3].position + nodes[Torso4].position) * .5f;
 		const float upLength = up.GetLength();
-		way = head - middle;
-		length = way.GetLength();
+		Vector3 way = head - middle;
+		const float length = way.GetLength();
 		if (upLength < MinLength || length < MinLength)
 			return;
 		up *= 1.f / upLength;
@@ -254,27 +228,185 @@ namespace ps2 {
 		s2 -= correction * (1.f - HeadShare);
 	}
 
+	/** For the head, which is always as far from the middle of the shoulders. */
+	static constexpr float Neck[8] __attribute__((aligned(16))) = {
+	  NeckLength, HeadShare, 1.f - HeadShare, .5f, NeckMinDot * NeckMinDot, 0.f, 0.f, 0.f};
+
 	void Corpse::Solve() {
+#if PS2_VU0
+		// The nodes are in vf1 to vf9 all the time.
+		asm volatile("lqc2     $vf1, 0x00(%0)\n"
+		             "lqc2     $vf2, 0x20(%0)\n"
+		             "lqc2     $vf3, 0x40(%0)\n"
+		             "lqc2     $vf4, 0x60(%0)\n"
+		             "lqc2     $vf5, 0x80(%0)\n"
+		             "lqc2     $vf6, 0xa0(%0)\n"
+		             "lqc2     $vf7, 0xc0(%0)\n"
+		             "lqc2     $vf8, 0xe0(%0)\n"
+		             "lqc2     $vf9, 0x100(%0)\n"
+		             "lqc2     $vf22, 0x00(%1)\n"
+		             "lqc2     $vf23, 0x10(%1)\n"
+		             :
+		             : "r"(nodes), "r"(Neck)
+		             : "memory");
+// Two constraints, between node A and node B, and between node C and node D.
+#define PS2_SOLVE_TWO(at0, at1, A, B, C, D)                                                       \
+	"lqc2     $vf20, " at0 "(%0)\n"                                                               \
+	"lqc2     $vf21, " at1 "(%0)\n"                                                               \
+	"vsub.xyz $vf10, " B ", " A "\n"                                                              \
+	"vsub.xyz $vf11, " D ", " C "\n"                                                              \
+	"vmul.xyz $vf12, $vf10, $vf10\n"                                                              \
+	"vmul.xyz $vf13, $vf11, $vf11\n"                                                              \
+	"vaddy.x  $vf12, $vf12, $vf12y\n"                                                             \
+	"vaddy.x  $vf13, $vf13, $vf13y\n"                                                             \
+	"vaddz.x  $vf12, $vf12, $vf12z\n"                                                             \
+	"vaddz.x  $vf13, $vf13, $vf13z\n"                                                             \
+	"vrsqrt   $Q, $vf0w, $vf12x\n"                                                                \
+	"vwaitq\n"                                                                                    \
+	"vmulq.x  $vf14, $vf20, $Q\n"                                                                 \
+	"vrsqrt   $Q, $vf0w, $vf13x\n"                                                                \
+	"vsubx.w  $vf14, $vf0, $vf14x\n" /* 1 - rest / length */                                      \
+	"vminiw.w $vf14, $vf14, $vf20w\n"                                                             \
+	"vmulw.yz $vf14, $vf20, $vf14w\n"                                                             \
+	"vmulaw.xyz $ACC, " A ", $vf0w\n"                                                             \
+	"vmaddy.xyz " A ", $vf10, $vf14y\n"                                                           \
+	"vmulaw.xyz $ACC, " B ", $vf0w\n"                                                             \
+	"vmsubz.xyz " B ", $vf10, $vf14z\n"                                                           \
+	"vwaitq\n"                                                                                    \
+	"vmulq.x  $vf15, $vf21, $Q\n"                                                                 \
+	"vsubx.w  $vf15, $vf0, $vf15x\n"                                                              \
+	"vminiw.w $vf15, $vf15, $vf21w\n"                                                             \
+	"vmulw.yz $vf15, $vf21, $vf15w\n"                                                             \
+	"vmulaw.xyz $ACC, " C ", $vf0w\n"                                                             \
+	"vmaddy.xyz " C ", $vf11, $vf15y\n"                                                           \
+	"vmulaw.xyz $ACC, " D ", $vf0w\n"                                                             \
+	"vmsubz.xyz " D ", $vf11, $vf15z\n"
 		for (int i = 0; i < Iterations; i++) {
-			for (int k = 0; k < numConstraints; k++) {
+			int bend;
+			asm volatile(
+			  PS2_SOLVE_TWO("0x00", "0x10", "$vf1", "$vf2", "$vf3", "$vf4")
+			  PS2_SOLVE_TWO("0x20", "0x30", "$vf1", "$vf4", "$vf2", "$vf3")
+			  PS2_SOLVE_TWO("0x40", "0x50", "$vf1", "$vf3", "$vf2", "$vf4")
+			  PS2_SOLVE_TWO("0x60", "0x70", "$vf5", "$vf1", "$vf6", "$vf2")
+			  PS2_SOLVE_TWO("0x80", "0x90", "$vf7", "$vf3", "$vf8", "$vf4")
+			  PS2_SOLVE_TWO("0xa0", "0xb0", "$vf5", "$vf3", "$vf6", "$vf4")
+			  PS2_SOLVE_TWO("0xc0", "0xd0", "$vf7", "$vf2", "$vf8", "$vf1")
+			  :
+			  : "r"(constraints)
+			  : "memory");
+			// the neck
+			asm volatile("vadd.xyz  $vf10, $vf1, $vf2\n"
+			             "vmulw.xyz $vf10, $vf10, $vf22w\n"
+			             "vsub.xyz  $vf11, $vf9, $vf10\n" // from the middle to the head
+			             "vmul.xyz  $vf12, $vf11, $vf11\n"
+			             "vaddy.x   $vf12, $vf12, $vf12y\n"
+			             "vaddz.x   $vf12, $vf12, $vf12z\n"
+			             "vrsqrt    $Q, $vf0w, $vf12x\n"
+			             "vwaitq\n"
+			             "vmulq.x   $vf14, $vf22, $Q\n"
+			             "vsubx.w   $vf14, $vf0, $vf14x\n"
+			             "vmulw.yz  $vf14, $vf22, $vf14w\n"
+			             "vmulaw.xyz $ACC, $vf9, $vf0w\n"
+			             "vmsuby.xyz $vf9, $vf11, $vf14y\n"
+			             "vmulaw.xyz $ACC, $vf1, $vf0w\n"
+			             "vmaddz.xyz $vf1, $vf11, $vf14z\n"
+			             "vmulaw.xyz $ACC, $vf2, $vf0w\n"
+			             "vmaddz.xyz $vf2, $vf11, $vf14z\n"
+			             // twice as long as they are: from the hips to the shoulders, and to the head
+			             "vadd.xyz  $vf15, $vf3, $vf4\n"
+			             "vadd.xyz  $vf10, $vf1, $vf2\n"
+			             "vadd.xyz  $vf11, $vf9, $vf9\n"
+			             "vsub.xyz  $vf12, $vf10, $vf15\n"
+			             "vsub.xyz  $vf13, $vf11, $vf10\n"
+			             "vmul.xyz  $vf15, $vf12, $vf12\n"
+			             "vmul.xyz  $vf16, $vf13, $vf13\n"
+			             "vmul.xyz  $vf17, $vf12, $vf13\n"
+			             "vaddy.x   $vf15, $vf15, $vf15y\n"
+			             "vaddy.x   $vf16, $vf16, $vf16y\n"
+			             "vaddy.x   $vf17, $vf17, $vf17y\n"
+			             "vaddz.x   $vf15, $vf15, $vf15z\n"
+			             "vaddz.x   $vf16, $vf16, $vf16z\n"
+			             "vaddz.x   $vf17, $vf17, $vf17z\n"
+			             "vmulx.x   $vf15, $vf15, $vf23x\n"
+			             "vabs.x    $vf18, $vf17\n"
+			             "vmula.x   $ACC, $vf17, $vf18\n"
+			             "vmsub.x   $vf17, $vf15, $vf16\n"
+			             "qmfc2     %0, $vf17\n"
+			             "sra       %0, %0, 31\n"
+			             : "=r"(bend));
+			if (!bend)
+				continue;
+			asm volatile("sqc2     $vf1, 0x00(%0)\n"
+			             "sqc2     $vf2, 0x20(%0)\n"
+			             "sqc2     $vf3, 0x40(%0)\n"
+			             "sqc2     $vf4, 0x60(%0)\n"
+			             "sqc2     $vf9, 0x100(%0)\n"
+			             :
+			             : "r"(nodes)
+			             : "memory");
+			BendNeck();
+			asm volatile("lqc2     $vf1, 0x00(%0)\n"
+			             "lqc2     $vf2, 0x20(%0)\n"
+			             "lqc2     $vf9, 0x100(%0)\n"
+			             :
+			             : "r"(nodes)
+			             : "memory");
+		}
+#undef PS2_SOLVE_TWO
+		asm volatile("sqc2     $vf1, 0x00(%0)\n"
+		             "sqc2     $vf2, 0x20(%0)\n"
+		             "sqc2     $vf3, 0x40(%0)\n"
+		             "sqc2     $vf4, 0x60(%0)\n"
+		             "sqc2     $vf5, 0x80(%0)\n"
+		             "sqc2     $vf6, 0xa0(%0)\n"
+		             "sqc2     $vf7, 0xc0(%0)\n"
+		             "sqc2     $vf8, 0xe0(%0)\n"
+		             "sqc2     $vf9, 0x100(%0)\n"
+		             :
+		             : "r"(nodes)
+		             : "memory");
+#else
+		for (int i = 0; i < Iterations; i++) {
+			for (int k = 0; k < NumConstraints; k++) {
 				const Constraint &c = constraints[k];
-				Vector3 &a = nodes[c.a].position, &b = nodes[c.b].position;
+				Vector3 &a = nodes[Pairs[k].a].position, &b = nodes[Pairs[k].b].position;
 				const Vector3 way = b - a;
 				const float square = way.GetPoweredLength();
-				if ((c.isLimit && square >= c.rest * c.rest) || square < MinLength * MinLength)
+				if (square == 0.f)
 					continue;
-				const Vector3 correction = way * ((1.f - c.rest / sqrtf(square)) * c.share);
-				a += correction * NodeInfos[c.a].inverseMass;
-				b -= correction * NodeInfos[c.b].inverseMass;
+				const float part = std::min(1.f - c.rest / sqrtf(square), c.most);
+				a += way * (part * c.shareA);
+				b -= way * (part * c.shareB);
 			}
-			SolveNeck();
+			Vector3 &head = nodes[Head].position, &s1 = nodes[Torso1].position,
+			        &s2 = nodes[Torso2].position;
+			const Vector3 way = head - (s1 + s2) * Neck[3];
+			const float square = way.GetPoweredLength();
+			if (square == 0.f)
+				continue;
+			const float part = 1.f - Neck[0] / sqrtf(square);
+			head -= way * (part * Neck[1]);
+			s1 += way * (part * Neck[2]);
+			s2 += way * (part * Neck[2]);
+			BendNeck();
 		}
+#endif
 	}
 
 	void Corpse::Collide(Node &n, float radius, const GameMap &map) {
+		// The block that `p` is in, which is never solid. Most of what is looked at is in the
+		// same one.
+		int cell[3] = {static_cast<int>(floorf(n.last.x)), static_cast<int>(floorf(n.last.y)),
+		               static_cast<int>(floorf(n.last.z))};
 		// one that starts in a block may leave it
-		if (map.ClipBox(n.last.x, n.last.y, n.last.z))
+		if (map.ClipBox(cell[0], cell[1], cell[2]))
 			return;
+		const auto isSolid = [&](int axis, int place) {
+			if (place == cell[axis])
+				return false;
+			return map.ClipBox(axis == 0 ? place : cell[0], axis == 1 ? place : cell[1],
+			                   axis == 2 ? place : cell[2]);
+		};
 
 		Vector3 way = n.position - n.last, p = n.last;
 		bool blocked[3] = {false, false, false};
@@ -285,21 +417,19 @@ namespace ps2 {
 				continue;
 			const bool forward = step > 0.f;
 			const float reach = forward ? radius : -radius;
-			Vector3 probe = p;
-			Along(probe, axis) += step + reach;
-			if (!map.ClipBox(probe.x, probe.y, probe.z)) {
-				Along(p, axis) += step;
+			const float from = Along(p, axis), edge = floorf(from + (step + reach));
+			if (!isSolid(axis, static_cast<int>(edge))) {
+				Along(p, axis) = from + step;
+				cell[axis] = static_cast<int>(floorf(from + step));
 				continue;
 			}
 			// up to the block, not just to where it was
-			const float edge = floorf(Along(probe, axis));
 			const float target =
 			  forward ? edge - radius - ContactSkin : edge + 1.f + radius + ContactSkin;
-			if (forward ? target > Along(p, axis) : target < Along(p, axis)) {
-				Vector3 check = p;
-				Along(check, axis) = target + reach;
-				if (!map.ClipBox(check.x, check.y, check.z))
-					Along(p, axis) = target;
+			if ((forward ? target > from : target < from) &&
+			    !isSolid(axis, static_cast<int>(floorf(target + reach)))) {
+				Along(p, axis) = target;
+				cell[axis] = static_cast<int>(floorf(target));
 			}
 			Along(way, axis) = fabsf(step) < MinBounceSpeed * StepTime ? 0.f : -step * Restitution;
 			blocked[axis] = true;

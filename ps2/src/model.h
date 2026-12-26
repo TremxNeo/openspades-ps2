@@ -57,12 +57,44 @@ namespace ps2 {
 
 		/** Sorts `faces` in as the next direction. */
 		void AddDirection(int direction, const std::vector<ModelFace> &faces);
+		/** To be called after the last one. */
+		void Finish();
+		/**
+		 * The rest of what `ModelRenderer` needs, for VU0: from the origin to the first voxel and
+		 * to the middle of all faces, half of their size, and 1 divided by `brightest`.
+		 */
+		struct alignas(16) Shape {
+			float first[4], middle[4], half[4], perBrightest[4];
+		} shape;
 		spades::Vector3 origin;
 		/** The smallest box around all faces. */
 		uint8_t low[3] = {255, 255, 255}, high[3] = {0, 0, 0};
 		/** The most red, green and blue of any face. More than 255 would not fit into the GS. */
 		uint8_t brightest[3] = {1, 1, 1};
 		std::vector<Part> parts;
+	};
+
+	/** Things that are only for one frame, and keep their memory for the next one. */
+	template <class T> class Pile {
+		std::vector<T> room;
+		int count = 0;
+
+	public:
+		/** Where the next `more` can be put. */
+		T *Reserve(int more) {
+			if (count + more > static_cast<int>(room.size()))
+				room.resize((count + more) * 2);
+			return room.data() + count;
+		}
+		/** So many are there now. */
+		void Add(int more) { count += more; }
+		void Add(const T &one) {
+			*Reserve(1) = one;
+			count++;
+		}
+		void Clear() { count = 0; }
+		int GetCount() const { return count; }
+		const T *Get() const { return room.data(); }
 	};
 
 	/** Collects models, and triangles, for `Gfx`. */
@@ -72,12 +104,19 @@ namespace ps2 {
 
 		/** For what is held right in front of the eye, instead of `WorldDepth`. */
 		static constexpr float HeldDepth = 0.05f;
-		void SetDepth(float d) { depthScale = d; }
+		void SetDepth(float d);
 
 		/** For what is added next, for each colour. */
-		void SetLight(spades::Vector3 l) { light = l; }
+		void SetLight(spades::Vector3 l) {
+			view.light[0] = l.x;
+			view.light[1] = l.y;
+			view.light[2] = l.z;
+		}
 
-		/** `matrix` places the model in the world. */
+		/**
+		 * `matrix` places the model in the world. It may turn it and change its size, but not
+		 * its shape.
+		 */
 		void Add(const Model &model, const spades::Matrix4 &matrix,
 		         spades::Vector3 customColor = spades::MakeVector3(0, 0, 0));
 		/**
@@ -89,7 +128,9 @@ namespace ps2 {
 		enum class Seen { Nothing, Part, All };
 		/** How much one sees of a box, in voxels. `All` also means that the GS can draw it. */
 		Seen CheckBox(const ModelPlace &place, const float (&low)[3], const float (&high)[3]) const;
-		/** For such faces. They stay where they are, see `ModelBatch`. */
+		/** For such faces, which are only for this frame. */
+		void AddBrief(const std::vector<ModelFace> &faces, const ModelPlace &place, ModelBatch batch);
+		/** The same for faces that stay where they are, see `ModelBatch`. */
 		void AddSimple(const ModelFace *faces, int count, const ModelPlace &place,
 		               const ModelBatch &batch);
 		/** Room to put faces together. */
@@ -101,13 +142,13 @@ namespace ps2 {
 
 		/** Everything so far. */
 		Solids Get() const {
-			return {places.data(), batches.data(), static_cast<int>(batches.size()), triangles.data(),
+			return {places.Get(), batches.Get(), batches.GetCount(), triangles.data(),
 			        static_cast<int>(triangles.size()), nullptr, 0, nullptr, 0};
 		}
 		void Clear() {
 			triangles.clear();
-			batches.clear();
-			places.clear();
+			batches.Clear();
+			places.Clear();
 			numBrief = 0;
 		}
 
@@ -122,16 +163,27 @@ namespace ps2 {
 		float depthScale = WorldDepth;
 		const Camera cam;
 		const Atmosphere &atmosphere;
-		spades::Vector3 light = spades::MakeVector3(1.f, 1.f, 1.f);
-		// these keep their memory
+		/** What the axes of the world are in camera space, and the eye: for VU0, as all of this. */
+		struct alignas(16) View {
+			float axes[3][4], eye[4];
+			/**
+			 * How far beside the middle something can be for each block ahead: at the edges of the
+			 * picture, and for the GS. Then a 1 each time, and the least distances for that.
+			 */
+			float picture[4], guard[4], nearest[4], nearestForGuard[4];
+			float fogColor[4], stepsPerBlock, mostSteps, unused[2];
+			float light[4];
+			/** For voxels with a custom colour: that times 255, and 1 divided by that. */
+			float custom[4], perCustom[4];
+		} view;
+		/** The last one, which `view` still has. */
+		spades::Vector3 customColor;
+		void SetCustom(spades::Vector3 color);
 		static std::vector<SolidVertex> triangles;
-		static std::vector<ModelBatch> batches;
-		static std::vector<ModelPlace> places;
+		static Pile<ModelBatch> batches;
+		static Pile<ModelPlace> places;
 		enum { MaxBrief = 512 };
 		static Model::Four brief[MaxBrief];
 		static int numBrief;
-
-		/** Copies them. */
-		void AddBrief(const std::vector<ModelFace> &faces, const ModelPlace &place, ModelBatch batch);
 	};
 } // namespace ps2

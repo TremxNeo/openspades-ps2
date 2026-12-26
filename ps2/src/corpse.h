@@ -51,26 +51,34 @@ namespace ps2 {
 			Head,
 			NumNodes
 		};
-		struct Node {
+		// both as VU0 wants them
+		struct alignas(16) Node {
 			spades::Vector3 position;
+			float unused;
 			/** Where it was one step ago. */
 			spades::Vector3 last;
+			float unused2;
 		};
-		struct Constraint {
-			uint8_t a, b;
-			/** Only pushes them apart if they are closer than `rest`. */
-			bool isLimit;
+		/** Between the two nodes of the same entry of `Pairs`. */
+		struct alignas(16) Constraint {
 			float rest;
-			/** How much of the error goes away at once, divided by what both weigh. */
-			float share;
+			/** How far each of the two goes, for an error of 1. */
+			float shareA, shareB;
+			/** 0 if it only pushes them apart when they are closer than `rest`. */
+			float most;
+		};
+		struct Pair {
+			uint8_t a, b;
+			/** Always, or only when they come closer than this, or than they are at first. */
+			float least;
 		};
 		enum { NumConstraints = 14 };
+		static const Pair Pairs[NumConstraints];
 
 		int playerId;
 		spades::Vector3 color;
 		Node nodes[NumNodes];
 		Constraint constraints[NumConstraints];
-		int numConstraints = 0;
 		/** Time that has not been simulated yet. */
 		float pending = 0.f;
 		/** How the head is turned around the neck by a hit, and how fast it goes on. */
@@ -84,10 +92,9 @@ namespace ps2 {
 		uint32_t support = 0;
 
 		void Set(NodeType, const spades::Matrix4 &, float x, float y, float z);
-		void AddBone(NodeType, NodeType);
-		void AddLimit(NodeType, NodeType, float least);
 		void AddVelocity(int node, spades::Vector3 velocity);
-		void SolveNeck();
+		/** The neck only bends so far away from where the torso points. */
+		void BendNeck();
 		void Solve();
 		static void Collide(Node &, float radius, const spades::client::GameMap &);
 		void Step(const spades::client::GameMap &, float worldTime);

@@ -10,6 +10,7 @@
 #include <Core/MemoryStream.h>
 
 #include "clip.h"
+#include "vu0.h"
 
 using spades::Handle;
 using spades::MakeVector3;
@@ -23,8 +24,8 @@ namespace ps2 {
 	}
 
 	std::vector<SolidVertex> ModelRenderer::triangles;
-	std::vector<ModelBatch> ModelRenderer::batches;
-	std::vector<ModelPlace> ModelRenderer::places;
+	Pile<ModelBatch> ModelRenderer::batches;
+	Pile<ModelPlace> ModelRenderer::places;
 	std::vector<ModelFace> ModelRenderer::scratch[2];
 	Model::Four ModelRenderer::brief[MaxBrief];
 	int ModelRenderer::numBrief = 0;
@@ -187,6 +188,7 @@ namespace ps2 {
 			AddDirection(direction, faces);
 		}
 		fours.shrink_to_fit();
+		Finish();
 	}
 
 	void Model::AddDirection(int direction, const std::vector<ModelFace> &faces) {
@@ -208,6 +210,18 @@ namespace ps2 {
 				h = std::max(h, face.last[i]);
 			}
 		}
+	}
+
+	void Model::Finish() {
+		const float from[3] = {origin.x, origin.y, origin.z};
+		for (int i = 0; i < 3; i++) {
+			const float l = low[i], h = high[i];
+			shape.first[i] = from[i];
+			shape.middle[i] = from[i] + (l + h) * .5f;
+			shape.half[i] = (h - l) * .5f;
+			shape.perBrightest[i] = 1.f / static_cast<float>(brightest[i]);
+		}
+		shape.first[3] = shape.middle[3] = shape.half[3] = shape.perBrightest[3] = 0.f;
 	}
 
 	Model Model::GetBox() const {
@@ -245,121 +259,316 @@ namespace ps2 {
 				side.last[across] = side.first[across];
 			box.AddDirection(direction, {side});
 		}
+		box.Finish();
 		return box;
 	}
 
 	ModelRenderer::ModelRenderer(const Camera &cam, const Atmosphere &atmosphere)
 	    : scaleX(ViewW * 0.5f / cam.tanX), scaleY(ViewH * 0.5f / cam.tanY), cam(cam),
-	      atmosphere(atmosphere) {
+	      atmosphere(atmosphere), view() {
+		for (int i = 0; i < 3; i++) {
+			const Vector3 axis = cam.Turn(MakeVector3(i == 0, i == 1, i == 2));
+			view.axes[i][0] = axis.x;
+			view.axes[i][1] = axis.y;
+			view.axes[i][2] = axis.z;
+		}
+		view.eye[0] = cam.x;
+		view.eye[1] = cam.y;
+		view.eye[2] = cam.z;
+		view.picture[0] = cam.tanX;
+		view.picture[1] = cam.tanY;
+		view.guard[0] = cam.tanX * (GuardBand / (ViewW * 0.5f));
+		view.guard[1] = cam.tanY * (GuardBand / MostLines / (ViewH * 0.5f));
+		view.picture[2] = view.guard[2] = 1.f;
+		view.nearest[2] = NearClip;
+		view.fogColor[0] = static_cast<float>(atmosphere.fogColor.x);
+		view.fogColor[1] = static_cast<float>(atmosphere.fogColor.y);
+		view.fogColor[2] = static_cast<float>(atmosphere.fogColor.z);
+		view.stepsPerBlock = atmosphere.GetStepsPerBlock();
+		view.mostSteps = static_cast<float>(+Atmosphere::Steps);
+		SetDepth(WorldDepth);
+		SetLight(MakeVector3(1.f, 1.f, 1.f));
+		SetCustom(MakeVector3(0.f, 0.f, 0.f));
 		Clear();
 	}
 
-	void ModelRenderer::Add(const Model &model, const Matrix4 &matrix, Vector3 customColor) {
-		// model axes and origin in camera space
-		ModelPlace place;
-		Vector3 worldAxes[3];
-		place.origin = cam.ToView(matrix.GetOrigin());
-		place.depth = depthScale;
-		// half of the box around it, and its middle
-		Vector3 half[3], middle = place.origin;
+	void ModelRenderer::SetDepth(float d) {
+		depthScale = d;
+		// more than the largest depth does not fit into the GS's numbers
+		view.nearestForGuard[2] = std::max(+NearClip, depthScale);
+	}
+
+	void ModelRenderer::SetCustom(Vector3 color) {
+		customColor = color;
+		const float from[3] = {color.x, color.y, color.z};
 		for (int i = 0; i < 3; i++) {
-			worldAxes[i] = matrix.GetAxis(i);
-			const Vector3 axis = place.axes[i] = cam.Turn(worldAxes[i]);
-			const float low = model.low[i], high = model.high[i];
-			const float from = i == 0 ? model.origin.x : i == 1 ? model.origin.y : model.origin.z;
-			place.origin += axis * from;
-			half[i] = axis * ((high - low) * 0.5f);
-			middle += axis * (from + (high + low) * 0.5f);
+			view.custom[i] = from[i] * 255.f;
+			view.perCustom[i] = 1.f / std::max(view.custom[i], 1.f);
 		}
+	}
 
-		// Most models are either wholly in view or not at all.
-		const auto reach = [&](float right, float down, float ahead) {
-			const auto at = [&](const Vector3 &v) {
-				return fabsf(v.x * right + v.y * down + v.z * ahead);
-			};
-			return at(half[0]) + at(half[1]) + at(half[2]);
-		};
-		// how far the box goes past the edges, for twice the picture, and for as much as the
-		// GS can address
-		const float beside[2] = {fabsf(middle.x), fabsf(middle.y)};
-		const float side[2] = {middle.x < 0.f ? -1.f : 1.f, middle.y < 0.f ? -1.f : 1.f};
-		const float depth = reach(0.f, 0.f, 1.f), closest = middle.z - depth;
-		if (middle.z + depth < NearClip ||
-		    beside[0] - reach(side[0], 0.f, -cam.tanX) > middle.z * cam.tanX ||
-		    beside[1] - reach(0.f, side[1], -cam.tanY) > middle.z * cam.tanY)
-			return;
-		const float edgeX = cam.tanX * (GuardBand / (ViewW * 0.5f)),
-		            edgeY = cam.tanY * (GuardBand / MostLines / (ViewH * 0.5f));
-		// more than the largest depth does not fit into the GS's numbers either
-		const bool simple = closest > std::max(+NearClip, depthScale) &&
-		                    beside[0] + reach(1.f, 0.f, 0.f) < closest * edgeX &&
-		                    beside[1] + reach(0.f, 1.f, 0.f) < closest * edgeY;
-
-		const Vector3 away = matrix.GetOrigin() - MakeVector3(cam.x, cam.y, cam.z);
-		const Atmosphere::Seen &seen =
-		  atmosphere.GetFog(sqrtf(away.x * away.x + away.y * away.y));
-		const float *const part = &seen.r;
-		const float fog[3] = {static_cast<float>(atmosphere.fogColor.x),
-		                      static_cast<float>(atmosphere.fogColor.y),
-		                      static_cast<float>(atmosphere.fogColor.z)};
-		const float lights[3] = {light.x, light.y, light.z},
-		            customs[3] = {customColor.x, customColor.y, customColor.z};
+	void ModelRenderer::Add(const Model &model, const Matrix4 &matrix, Vector3 color) {
+		if (color.x != customColor.x || color.y != customColor.y || color.z != customColor.z)
+			SetCustom(color);
+		ModelPlace &place = *places.Reserve(1);
+		// A face is seen from its front if the eye is on that side of its plane. For each axis,
+		// this is the voxel that the eye is in.
+		int eyes[4] __attribute__((aligned(16)));
+		/** Added to them, so that they can be rounded down in the quick way. */
+		constexpr int Bias = 8192;
 		// brightness as in SWModelRenderer: light from above and one side
-		const Vector3 sun = MakeVector3(0.f, -0.707f, -0.707f);
+		constexpr float Middle = 192.f / 256.f, Sides = 62.f / 256.f, Sun = -0.707f;
+		bool simple;
 
-		ModelBatch batch;
-		batch.brief = false;
-		batch.place = static_cast<uint16_t>(places.size());
-		// a hair larger, to cover the cracks between merged faces of different sizes
-		batch.spread = 0.02f;
-		batch.alpha = 0x80;
-		float most[3];
-		for (int i = 0; i < 3; i++) {
-			batch.fog[i] = fog[i] * (1.f - part[i]);
-			most[i] = (255.f - batch.fog[i]) /
-			          std::max(static_cast<float>(model.brightest[i]), customs[i] * 255.f);
-		}
+#if PS2_VU0
+		static const float numbers[2][4] __attribute__((aligned(16))) = {
+		  {Middle, Sides * Sun, 0.f, 0x80}, {Bias, Bias, Bias, 255.f}};
+		// The axes and the origin in camera space (vf12 to vf15), where the first voxel is
+		// (vf16), the middle of the box around it (vf17), and how far that goes from there along
+		// each axis of the camera (vf18).
+		uint64_t outside;
+		int step;
+		asm volatile("lqc2     $vf1, 0x00(%[matrix])\n"
+		             "lqc2     $vf4, 0x30(%[matrix])\n"
+		             "lqc2     $vf8, 0x30(%[view])\n"
+		             "lqc2     $vf2, 0x10(%[matrix])\n"
+		             "lqc2     $vf5, 0x00(%[view])\n"
+		             "vsub.xyz $vf4, $vf4, $vf8\n"
+		             "lqc2     $vf3, 0x20(%[matrix])\n"
+		             "lqc2     $vf6, 0x10(%[view])\n"
+		             "lqc2     $vf7, 0x20(%[view])\n"
+		             "vmul.xy  $vf26, $vf4, $vf4\n"
+		             "vmulax.xyzw  $ACC, $vf5, $vf1x\n"
+		             "vmadday.xyzw $ACC, $vf6, $vf1y\n"
+		             "vmaddz.xyzw  $vf12, $vf7, $vf1z\n"
+		             "vaddy.x  $vf26, $vf26, $vf26y\n" // the distance along the ground, for the fog
+		             "vmulax.xyzw  $ACC, $vf5, $vf2x\n"
+		             "vmadday.xyzw $ACC, $vf6, $vf2y\n"
+		             "vmaddz.xyzw  $vf13, $vf7, $vf2z\n"
+		             "vsqrt    $Q, $vf26x\n"
+		             "vmulax.xyzw  $ACC, $vf5, $vf3x\n"
+		             "vmadday.xyzw $ACC, $vf6, $vf3y\n"
+		             "vmaddz.xyzw  $vf14, $vf7, $vf3z\n"
+		             "vmulax.xyzw  $ACC, $vf5, $vf4x\n"
+		             "vmadday.xyzw $ACC, $vf6, $vf4y\n"
+		             "vmaddz.xyzw  $vf15, $vf7, $vf4z\n"
+		             "lqc2     $vf9, 0x00(%[shape])\n"
+		             "lqc2     $vf10, 0x10(%[shape])\n"
+		             "lqc2     $vf11, 0x20(%[shape])\n"
+		             "sqc2     $vf12, 0x00(%[place])\n"
+		             "vmulaw.xyz  $ACC, $vf15, $vf0w\n"
+		             "vmaddax.xyz $ACC, $vf12, $vf9x\n"
+		             "vmadday.xyz $ACC, $vf13, $vf9y\n"
+		             "vmaddz.xyz  $vf16, $vf14, $vf9z\n"
+		             "sqc2     $vf13, 0x10(%[place])\n"
+		             "vmulaw.xyz  $ACC, $vf15, $vf0w\n"
+		             "vmaddax.xyz $ACC, $vf12, $vf10x\n"
+		             "vmadday.xyz $ACC, $vf13, $vf10y\n"
+		             "vmaddz.xyz  $vf17, $vf14, $vf10z\n"
+		             "sqc2     $vf14, 0x20(%[place])\n"
+		             "vmulx.xyz   $vf18, $vf12, $vf11x\n"
+		             "vmuly.xyz   $vf19, $vf13, $vf11y\n"
+		             "vmulz.xyz   $vf20, $vf14, $vf11z\n"
+		             "vabs.xyz    $vf21, $vf17\n"
+		             "vabs.xyz    $vf18, $vf18\n"
+		             "vabs.xyz    $vf19, $vf19\n"
+		             "vabs.xyz    $vf20, $vf20\n"
+		             "sqc2     $vf16, 0x30(%[place])\n"
+		             "lqc2     $vf22, 0x40(%[view])\n"
+		             "vadd.xyz    $vf18, $vf18, $vf19\n"
+		             "lqc2     $vf23, 0x50(%[view])\n"
+		             "lqc2     $vf24, 0x60(%[view])\n"
+		             "lqc2     $vf25, 0x70(%[view])\n"
+		             "vadd.xyz    $vf18, $vf18, $vf20\n"
+		             "lqc2     $vf27, 0x90(%[view])\n"
+		             "vwaitq\n"
+		             "vaddq.x     $vf26, $vf0, $Q\n"
+		             // Less than 0 if all of it is past an edge of the picture, or behind the eye.
+		             "vsub.xy     $vf24, $vf21, $vf18\n"
+		             "vadd.xy     $vf25, $vf21, $vf18\n"
+		             "vmulaz.xyz  $ACC, $vf22, $vf17z\n"
+		             "vmulx.x     $vf26, $vf26, $vf27x\n"
+		             "vmaddaz.xyz $ACC, $vf22, $vf18z\n"
+		             "vmsubw.xyz  $vf24, $vf24, $vf0w\n"
+		             // And if any of it is past what the GS can address.
+		             "vmulaz.xyz  $ACC, $vf23, $vf17z\n"
+		             "vminiy.x    $vf26, $vf26, $vf27y\n"
+		             "vmsubaz.xyz $ACC, $vf23, $vf18z\n"
+		             "vmsubw.xyz  $vf25, $vf25, $vf0w\n"
+		             "qmfc2    $8, $vf24\n"
+		             "vftoi0.x    $vf26, $vf26\n"
+		             "qmfc2    $9, $vf25\n"
+		             "pcgtw    $8, $0, $8\n"
+		             "pcgtw    $9, $0, $9\n"
+		             "ppach    $8, $9, $8\n"
+		             "qmfc2    %[step], $vf26\n"
+		             "ppacb    %[outside], $0, $8\n"
+		             "sll      %[step], %[step], 0\n"
+		             : [outside] "=&r"(outside), [step] "=&r"(step)
+		             : [matrix] "r"(matrix.m), [view] "r"(&view), [shape] "r"(&model.shape),
+		               [place] "r"(&place)
+		             : "$8", "$9", "memory");
+		place.depth = depthScale;
+		if (static_cast<uint32_t>(outside))
+			return;
+		simple = !(outside >> 32);
 
-		for (int direction = 0; direction < 6; direction++) {
-			const int axis = direction >> 1;
-			// A face is seen from its front if the eye is on that side of its plane.
-			const Vector3 &normal = place.axes[axis];
-			const float square = Vector3::Dot(normal, normal);
-			const float eye = -Vector3::Dot(place.origin, normal) / square;
-			const int across = Model::Across(axis);
-			const Model::Four *first = model.fours.data() + model.first[direction],
-			                  *end = model.fours.data() + model.first[direction + 1];
-			if (first == end)
-				continue;
-			if (direction & 1) {
-				if (first->faces[0].first[across] >= eye)
-					continue;
-				while (end[-1].faces[0].first[across] >= eye)
-					end--;
-			} else {
-				if (end[-1].faces[3].first[across] <= eye)
-					continue;
-				while (first->faces[3].first[across] <= eye)
-					first++;
-			}
-
-			const float bright =
-			  (192.f + ((direction & 1) ? 62.f : -62.f) * Vector3::Dot(worldAxes[axis], sun) /
-			             sqrtf(square)) / 256.f;
-			for (int i = 0; i < 3; i++) {
-				batch.light[i] = std::min(bright * lights[i] * part[i], most[i]);
-				batch.custom[i] = customs[i] * 255.f * batch.light[i];
-			}
-			batch.axis = static_cast<uint8_t>(axis);
-			batch.faces = first->faces;
-			batch.count = static_cast<int>(end - first) * 4;
-			if (simple)
-				batches.push_back(batch);
+		// Then the light times what the fog leaves of it (vf20), the most that fits (vf21), the
+		// fog (vf22), the custom colour (vf23), and for each axis how bright both sides are
+		// (vf24 and vf25).
+		asm volatile("vmul.xyz    $vf5, $vf1, $vf1\n"
+		             "vmul.xyz    $vf6, $vf1, $vf4\n"
+		             "vmul.xyz    $vf7, $vf2, $vf4\n"
+		             "vmul.xyz    $vf8, $vf3, $vf4\n"
+		             "vaddy.x     $vf5, $vf5, $vf5y\n"
+		             "vaddy.x     $vf10, $vf6, $vf6y\n"
+		             "vaddx.y     $vf10, $vf7, $vf7x\n"
+		             "vaddx.z     $vf10, $vf8, $vf8x\n"
+		             "vaddz.x     $vf5, $vf5, $vf5z\n"
+		             "vaddz.x     $vf10, $vf10, $vf6z\n"
+		             "vaddz.y     $vf10, $vf10, $vf7z\n"
+		             "vaddy.z     $vf10, $vf10, $vf8y\n"
+		             "vrsqrt      $Q, $vf0w, $vf5x\n"
+		             "vaddy.x     $vf11, $vf0, $vf1y\n"
+		             "vaddz.y     $vf11, $vf2, $vf2z\n"
+		             "vaddy.z     $vf11, $vf3, $vf3y\n"
+		             "lqc2     $vf5, 0(%[seen])\n"
+		             "lqc2     $vf26, 0x80(%[view])\n"
+		             "lqc2     $vf20, 0xa0(%[view])\n"
+		             "vaddz.x     $vf11, $vf11, $vf1z\n"
+		             "lqc2     $vf23, 0xb0(%[view])\n"
+		             "lqc2     $vf21, 0xc0(%[view])\n"
+		             "lqc2     $vf6, 0x30(%[shape])\n"
+		             "lqc2     $vf7, 0x00(%[numbers])\n"
+		             "lqc2     $vf8, 0x10(%[numbers])\n"
+		             "vmul.xyzw   $vf20, $vf20, $vf5\n"
+		             "vmulaw.xyz  $ACC, $vf26, $vf0w\n"
+		             "vmsub.xyz   $vf22, $vf26, $vf5\n"
+		             "vmini.xyzw  $vf21, $vf21, $vf6\n"
+		             "vmove.w     $vf22, $vf7\n" // alpha
+		             "vwaitq\n"
+		             "vmulq.xyz   $vf10, $vf10, $Q\n"
+		             "vmulq.xyz   $vf11, $vf11, $Q\n"
+		             "vsubw.xyz   $vf6, $vf22, $vf8w\n" // the fog - 255
+		             "vsub.xyz    $vf9, $vf8, $vf9\n"
+		             "vmulq.xyz   $vf10, $vf10, $Q\n"
+		             "vaddax.xyz  $ACC, $vf0, $vf7x\n"
+		             "vmsuby.xyz  $vf24, $vf11, $vf7y\n"
+		             "vmaddy.xyz  $vf25, $vf11, $vf7y\n"
+		             "vsub.xyz    $vf9, $vf9, $vf10\n"
+		             "vmul.xyz    $vf21, $vf21, $vf6\n"
+		             "vftoi0.xyz  $vf9, $vf9\n"
+		             "vsub.xyz    $vf21, $vf0, $vf21\n"
+		             "sqc2     $vf9, 0(%[eyes])\n"
+		             :
+		             : [seen] "r"(atmosphere.GetFogTable() + step), [view] "r"(&view),
+		               [shape] "r"(&model.shape), [numbers] "r"(numbers), [eyes] "r"(eyes)
+		             : "memory");
+		const auto shade = [](ModelBatch *batch, int side) {
+			if (side)
+				asm volatile("vmulx.xyzw  $vf10, $vf20, $vf25x\n" : :);
 			else
-				AddFaces(batch.faces, batch.count, place, batch);
+				asm volatile("vmulx.xyzw  $vf10, $vf20, $vf24x\n" : :);
+			asm volatile("sqc2     $vf22, 0x20(%0)\n"
+			             "vmini.xyzw  $vf10, $vf10, $vf21\n"
+			             "vmul.xyzw   $vf11, $vf10, $vf23\n"
+			             "sqc2     $vf10, 0x00(%0)\n"
+			             "sqc2     $vf11, 0x10(%0)\n"
+			             :
+			             : "r"(batch)
+			             : "memory");
+		};
+		const auto nextAxis = [] {
+			asm volatile("vmr32.xyzw  $vf24, $vf24\n"
+			             "vmr32.xyzw  $vf25, $vf25\n"
+			             : :);
+		};
+#else
+		const Vector3 start = matrix.GetOrigin() - MakeVector3(cam.x, cam.y, cam.z);
+		place.origin = cam.Turn(start);
+		place.depth = depthScale;
+		Vector3 middle = place.origin, reach = MakeVector3(0.f, 0.f, 0.f);
+		float both[2][3];
+		const float perLength = 1.f / matrix.GetAxis(0).GetLength();
+		for (int i = 0; i < 3; i++) {
+			const Vector3 axis = matrix.GetAxis(i);
+			place.axes[i] = cam.Turn(axis);
+			place.origin += place.axes[i] * model.shape.first[i];
+			middle += place.axes[i] * model.shape.middle[i];
+			const Vector3 half = place.axes[i] * model.shape.half[i];
+			reach += MakeVector3(fabsf(half.x), fabsf(half.y), fabsf(half.z));
+			eyes[i] = static_cast<int>(Bias - model.shape.first[i] -
+			                           Vector3::Dot(axis, start) * perLength * perLength);
+			const float light = (axis.y + axis.z) * perLength * (Sides * Sun);
+			both[0][i] = Middle - light;
+			both[1][i] = Middle + light;
 		}
-		if (simple)
-			places.push_back(place);
+		const float besideX = fabsf(middle.x), besideY = fabsf(middle.y);
+		const float furthest = middle.z + reach.z, closest = middle.z - reach.z;
+		if (furthest < NearClip || besideX - reach.x > furthest * view.picture[0] ||
+		    besideY - reach.y > furthest * view.picture[1])
+			return;
+		simple = closest >= view.nearestForGuard[2] && besideX + reach.x <= closest * view.guard[0] &&
+		         besideY + reach.y <= closest * view.guard[1];
+
+		const Atmosphere::Seen &seen =
+		  atmosphere.GetFog(sqrtf(start.x * start.x + start.y * start.y));
+		int axis = 0;
+		const auto shade = [&](ModelBatch *batch, int side) {
+			const float *const part = &seen.r;
+			for (int i = 0; i < 3; i++) {
+				batch->fog[i] = view.fogColor[i] - view.fogColor[i] * part[i];
+				batch->light[i] =
+				  std::min(both[side][axis] * view.light[i] * part[i],
+				           (255.f - batch->fog[i]) *
+				             std::min(view.perCustom[i], model.shape.perBrightest[i]));
+				batch->custom[i] = view.custom[i] * batch->light[i];
+			}
+			batch->alpha = 0x80;
+		};
+		const auto nextAxis = [&] { axis++; };
+#endif
+
+		ModelBatch clipped[6];
+		ModelBatch *const first = simple ? batches.Reserve(6) : clipped, *batch = first;
+		for (int i = 0; i < 3; i++, nextAxis()) {
+			const int across = Model::Across(i), eye = eyes[i] - Bias;
+			for (int side = 0; side < 2; side++) {
+				const Model::Four *from = model.fours.data() + model.first[i * 2 + side],
+				                  *to = model.fours.data() + model.first[i * 2 + side + 1];
+				if (from == to)
+					continue;
+				if (side) {
+					if (from->faces[0].first[across] > eye)
+						continue;
+					while (to[-1].faces[0].first[across] > eye)
+						to--;
+				} else {
+					if (to[-1].faces[3].first[across] <= eye)
+						continue;
+					while (from->faces[3].first[across] <= eye)
+						from++;
+				}
+				shade(batch, side);
+				batch->faces = from->faces;
+				batch->count = static_cast<int>(to - from) * 4;
+				// a hair larger, to cover the cracks between merged faces of different sizes
+				batch->spread = 0.02f;
+				batch->place = static_cast<uint16_t>(places.GetCount());
+				batch->axis = static_cast<uint8_t>(i);
+				batch->brief = false;
+				batch++;
+			}
+		}
+		if (simple) {
+			batches.Add(static_cast<int>(batch - first));
+			places.Add(1);
+			return;
+		}
+		// `AddFaces` makes places, too
+		const ModelPlace here = place;
+		for (const ModelBatch *b = first; b != batch; b++)
+			AddFaces(b->faces, b->count, here, *b);
 	}
 
 	void ModelRenderer::AddBrief(const std::vector<ModelFace> &faces, const ModelPlace &place,
@@ -382,9 +591,9 @@ namespace ps2 {
 		batch.faces = to;
 		batch.count = fours * 4;
 		batch.brief = true;
-		batch.place = static_cast<uint16_t>(places.size());
-		places.push_back(place);
-		batches.push_back(batch);
+		batch.place = static_cast<uint16_t>(places.GetCount());
+		places.Add(place);
+		batches.Add(batch);
 	}
 
 	ModelRenderer::Seen ModelRenderer::CheckBox(const ModelPlace &place, const float (&low)[3],
@@ -411,12 +620,15 @@ namespace ps2 {
 
 	void ModelRenderer::AddSimple(const ModelFace *faces, int count, const ModelPlace &place,
 	                              const ModelBatch &batch) {
-		if (places.empty() || std::memcmp(&places.back(), &place, sizeof(place)))
-			places.push_back(place);
-		batches.push_back(batch);
-		batches.back().faces = faces;
-		batches.back().count = count;
-		batches.back().place = static_cast<uint16_t>(places.size() - 1);
+		const int last = places.GetCount() - 1;
+		if (last < 0 || std::memcmp(places.Get() + last, &place, sizeof(place)))
+			places.Add(place);
+		ModelBatch &added = *batches.Reserve(1);
+		added = batch;
+		added.faces = faces;
+		added.count = count;
+		added.place = static_cast<uint16_t>(places.GetCount() - 1);
+		batches.Add(1);
 	}
 
 	void ModelRenderer::AddFaces(const ModelFace *face, int count, const ModelPlace &place,
@@ -482,9 +694,9 @@ namespace ps2 {
 		const float w = std::max(size * 0.5f * q * (ViewW * 0.5f) / cam.tanX, 1.f);
 		const float h = std::max(size * 0.5f * q * (ViewH * 0.5f) / cam.tanY, 1.f);
 		const float depth = std::min(q * depthScale, 1.f);
-		color = atmosphere.Fog(RGBA(static_cast<uint32_t>((color & 0xff) * light.x),
-		                            static_cast<uint32_t>(((color >> 8) & 0xff) * light.y),
-		                            static_cast<uint32_t>(((color >> 16) & 0xff) * light.z),
+		color = atmosphere.Fog(RGBA(static_cast<uint32_t>((color & 0xff) * view.light[0]),
+		                            static_cast<uint32_t>(((color >> 8) & 0xff) * view.light[1]),
+		                            static_cast<uint32_t>(((color >> 16) & 0xff) * view.light[2]),
 		                            color >> 24),
 		                       sqrtf(v.x * v.x + v.z * v.z));
 		const SolidVertex corners[4] = {{x - w, y - h, depth, color},

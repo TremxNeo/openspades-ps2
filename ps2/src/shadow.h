@@ -45,6 +45,16 @@ namespace ps2 {
 		int x0, ray0;
 		uint64_t rows[NumRows] = {};
 
+		/** Where a line crosses the rows, in pixels. */
+		struct Line {
+			float start, slope;
+			/** For four rows. */
+			float step, unused;
+		};
+		/** What is between the lines. More rows than `end` says can change, up to a multiple of 4. */
+		static void Fill(const Line (&left)[3], const Line (&right)[3], uint64_t *row,
+		                 const uint64_t *end);
+
 		/** A box, as the sun sees it: its first corner, and its edges, in pixels. */
 		void Add(float u0, float t0, float (&u)[3], float (&t)[3]);
 	};

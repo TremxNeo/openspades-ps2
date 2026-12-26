@@ -5,13 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-// The console's CPU can use VU0 like a part of itself, for four numbers at a time. No other
-// part of the program may do that: the system would not keep the registers for two threads.
-#if defined(_EE) && !defined(PS2_DOTS_WITHOUT_VU0)
-#define PS2_VU0 1
-#else
-#define PS2_VU0 0
-#endif
+#include "vu0.h"
 
 namespace ps2 {
 	bool MoveDot(Dot &dot, const DotStep &step) {

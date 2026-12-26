@@ -5,12 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-// see dots.cpp
-#if defined(_EE) && !defined(PS2_DOTS_WITHOUT_VU0)
-#define PS2_VU0 1
-#else
-#define PS2_VU0 0
-#endif
+#include "vu0.h"
 
 using spades::MakeVector3;
 using spades::SampleRandomFloat;

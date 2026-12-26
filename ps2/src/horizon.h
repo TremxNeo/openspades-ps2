@@ -27,42 +27,30 @@ namespace ps2 {
 
 	private:
 		enum { MaxDistance = 128, RingSize = 8, NumRings = MaxDistance / RingSize + 1, NumBeams = 64 };
-		/** More than the number of rows that a beam looks at. */
-		enum { NumRows = 88 };
-
-		/** A row of columns across the way that a beam goes. */
-		struct Row {
-			float distance, perDistance;
-			uint32_t index;
-			/** The next one is 1 << `shift` blocks further. */
-			int shift;
-		};
+		/** The four ways that a beam can go: from one row of columns across it to the next. */
+		enum { TowardsLowX, TowardsHighX, TowardsLowY, TowardsHighY, NumWays };
 
 		/** False if the picture has too much of the ground around the eye in it. */
 		bool valid = false;
 		float eyeZ, cosYaw, sinYaw;
 		/** The beams are this far to each side, for each block ahead, together. */
 		float width;
-		/** Lines of sight that go up more than this for each block ahead are over the picture. */
-		float highest;
+		struct Beam {
+			uint8_t way, lane;
+		};
+		Beam beams[NumBeams];
+		/** The beams of each way start with a multiple of 4, for VU0. */
+		enum { NumLanes = NumBeams + 3 * NumWays };
 		/**
-		 * By the distance ahead: how far up a line of sight can go for each block ahead and
-		 * still hit something closer than that.
+		 * How far up a line of sight can go for each block ahead, and still hit something in
+		 * one of the first `RingSize` * i blocks of the way that the beam goes.
 		 */
-		float slopes[NumRings][NumBeams];
-		/** For the four ways that a beam can go, and how high each z is above the eye. */
-		Row rows[4][NumRows];
-		bool hasRows[4];
-		float heights[64];
+		alignas(16) float slopes[NumRings][NumLanes];
+		/** Further rings would be like this one. */
+		int lastRing[NumWays];
 
-		void MakeRows(int way, const Camera &cam);
-		void FollowBeam(const uint8_t *ground, const Camera &cam, int beam);
-		/**
-		 * `closest` and `furthest` are the blocks ahead for each row, at the two edges of the
-		 * beam, and `move0` and `move1` the way across, from `place` on.
-		 */
+		/** Beams that go the same way, from `first` to `end`. */
 		template <bool AlongX>
-		void FollowRows(const uint8_t *ground, const Row *row, float place, float move0, float move1,
-		                float closest, float furthest, int beam);
+		void FollowBeams(const uint8_t *ground, const Camera &cam, float highest, int first, int end);
 	};
 } // namespace ps2

@@ -158,16 +158,30 @@ namespace ps2 {
 	};
 	static_assert(sizeof(ModelFace) == 12, "VU1 needs it like that");
 
-	/** Where a model is. */
-	struct ModelPlace {
+	/** Where a model is. VU0 reads and writes this and `ModelBatch` in fours of numbers. */
+	struct alignas(16) ModelPlace {
+		struct alignas(16) Axis : spades::Vector3 {
+			float unused;
+			Axis &operator=(const spades::Vector3 &v) {
+				static_cast<spades::Vector3 &>(*this) = v;
+				unused = 0.f;
+				return *this;
+			}
+		};
 		/** In camera space, for one voxel. */
-		spades::Vector3 axes[3], origin;
+		Axis axes[3];
+		spades::Vector3 origin;
 		/** The depth of something is this divided by its distance. */
 		float depth;
 	};
+	static_assert(sizeof(ModelPlace) == 64, "VU0 needs it like that");
 
 	/** Faces of a model that look the same way. The GS can draw all of them as they are. */
-	struct ModelBatch {
+	struct alignas(16) ModelBatch {
+		/** What to multiply colours with, the custom colour, and what to add to both. */
+		float light[3], unused, custom[3], unused2, fog[3];
+		/** Less than 0x80 mixes it with what is behind. */
+		float alpha;
 		/**
 		 * Aligned to 16 bytes, and has to stay as it is until the next frame is complete,
 		 * except if `brief`.
@@ -175,17 +189,13 @@ namespace ps2 {
 		const ModelFace *faces;
 		/** DMA takes four at a time. */
 		int count;
-		bool brief;
-		/** Which axis they look along. */
-		uint8_t axis;
-		/** The number of its `ModelPlace`. */
-		uint16_t place;
 		/** The rectangles are drawn this much larger on every side, in voxels. */
 		float spread;
-		/** What to multiply colours with, the custom colour, and what to add to both. */
-		float light[3], custom[3], fog[3];
-		/** Less than 0x80 mixes it with what is behind. */
-		uint8_t alpha;
+		/** The number of its `ModelPlace`. */
+		uint16_t place;
+		/** Which axis they look along. */
+		uint8_t axis;
+		bool brief;
 	};
 
 	/**

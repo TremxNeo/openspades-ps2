@@ -93,6 +93,9 @@ namespace ps2 {
 		}
 		/** What fog does to things that are not part of the map. Any distance will do. */
 		const Seen &GetFog(float t) const { return sides[Step(t)]; }
+		/** All of them, for `Steps` steps and more. */
+		const Seen *GetFogTable() const { return sides; }
+		float GetStepsPerBlock() const { return stepsPerBlock; }
 		/** Mixes in the fog. Any distance will do. */
 		uint32_t Fog(uint32_t color, float t) const { return Apply(color, sides, t) | (color & 0xff000000U); }
 		/** The same as VU1 does for a face of the map. */

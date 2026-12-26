@@ -599,7 +599,12 @@ namespace spades {
 
 	void Matrix4Multiply(const float a[16], const float b[16], float out[16]);
 
+#if defined(OPENSPADES_PS2) && defined(_EE)
+	// four numbers at a time, for VU0
+	struct alignas(16) Matrix4 {
+#else
 	struct Matrix4 {
+#endif
 		// column major matrix
 		float m[16];
 		Matrix4() = default;
@@ -623,8 +628,10 @@ namespace spades {
 		/** inverses perpendicular matrix */
 		Matrix4 InversedFast() const;
 
-		Vector3 GetAxis(int) const;
-		Vector3 GetOrigin() const;
+		Vector3 GetAxis(int axis) const {
+			return MakeVector3(m[axis * 4], m[axis * 4 + 1], m[axis * 4 + 2]);
+		}
+		Vector3 GetOrigin() const { return MakeVector3(m[12], m[13], m[14]); }
 
 		static Matrix4 FromAxis(Vector3 a1, Vector3 a2, Vector3 a3, Vector3 origin);
 

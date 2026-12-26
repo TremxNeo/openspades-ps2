@@ -162,6 +162,36 @@ namespace spades {
 			bool ClipBox(float x, float y, float z) const;
 			bool ClipWorld(float x, float y, float z) const;
 
+			/**
+			 * What `ClipBox` says about one column of blocks, or about several of them at once.
+			 * Players ask for many heights in the same few columns whenever they move.
+			 */
+			class ClipColumn {
+				uint64_t solid;
+				bool outside;
+
+			public:
+				ClipColumn(uint64_t solid, bool outside) : solid(solid), outside(outside) {}
+				ClipColumn operator|(const ClipColumn &o) const {
+					return {solid | o.solid, outside || o.outside};
+				}
+				bool ClipBox(float z) const {
+					const int block = static_cast<int>(floorf(z));
+					if (outside || block >= DefaultDepth)
+						return true;
+					return block >= 0 && ((solid >> block) & 1ULL) != 0;
+				}
+			};
+			ClipColumn GetClipColumn(float x, float y) const {
+				const int column = static_cast<int>(floorf(x)), row = static_cast<int>(floorf(y));
+				if (column < 0 || column >= Width() || row < 0 || row >= Height())
+					return {0, true};
+				// the bottom block counts as solid where the one above it is
+				constexpr uint64_t Bottom = 1ULL << (DefaultDepth - 1);
+				const uint64_t solid = solidMap[column][row];
+				return {(solid & ~Bottom) | ((solid << 1) & Bottom), false};
+			}
+
 			// vanila compat
 			bool CastRay(Vector3 v0, Vector3 v1, float length, IntVector3 &vOut) const;
 

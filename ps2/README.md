@@ -253,8 +253,15 @@ Written for the PS2, in `ps2/src/`:
 - `tools/make_vu_program.py`: writes the programs for the vector unit VU1, which turns
   those faces, and players and what they hold, into polygons while the CPU does
   something else.
-- `math_ps2.cpp`: a few functions such as `floorf`, which take several times as long
-  in the C library, and are called thousands of times per picture.
+- `math_ps2.cpp`, `fast_math.h`: a few functions such as `floorf`, which take several
+  times as long in the C library, and are called thousands of times per picture.
+- `vu0.h`: which code uses the vector unit VU0. Besides debris it moves falling bodies
+  (`corpse.cpp`), places players and what they hold (`model.cpp`, `gfx_ps2.cpp`, the
+  products of matrices in `Sources/Core/Math.cpp`), draws the shadows of players into
+  their pictures (`shadow.cpp`) and compares how high hills reach (`horizon.cpp`). It
+  takes orders from the main processor for that, one after the other, so it is a quicker
+  way to calculate and not a second worker. Only the main thread may use it. With
+  `-DPS2_WITHOUT_VU0` nearly all of that is done in plain C++, with the same results.
 - `gfx_ps2.cpp`: graphics chip packets, built while the last one is drawn.
 - `surface_map.cpp`: one word per map column, with sunlight and shade worked out
   ahead of time.

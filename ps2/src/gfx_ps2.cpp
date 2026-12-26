@@ -471,53 +471,95 @@ namespace ps2 {
 	}
 
 	void Ps2Gfx::Models(const Solids &solids) {
-		constexpr int Size = VuLayout::ModelHeaderSize;
-		// matrix, corners, light, custom colour, fog, tag
-		float header[Size][4] __attribute__((aligned(16))) = {};
-		int place = -1, axis = -1;
-		float matrix[4][4];
+		// As in `Project`: what right, down and ahead become, and then the depth.
+		const float picture[4][4] __attribute__((aligned(16))) = {
+		  {sceneScaleX, 0.f, 0.f, 0.f},
+		  {0.f, sceneScaleY, 0.f, 0.f},
+		  {2048.f + ViewW * 0.5f - 0.5f, 2048.f + gs->Height * 0.5f - 0.5f, 0.f, 1.f},
+		  {0.f, 0.f, ZMax, 0.f}};
+		// VU0 has this in vf5 to vf8, and the last place like that in vf1 to vf4.
+		asm volatile("lqc2     $vf5, 0x00(%0)\n"
+		             "lqc2     $vf6, 0x10(%0)\n"
+		             "lqc2     $vf7, 0x20(%0)\n"
+		             "lqc2     $vf8, 0x30(%0)\n"
+		             :
+		             : "r"(picture)
+		             : "memory");
+		constexpr u64 Registers =
+		  RegRgbaq | (RegXyzf2 << 4) | (RegXyzf2 << 8) | (RegXyzf2 << 12) | (RegXyzf2 << 16);
+		int place = -1;
 		u32 pending = VifNop;
 		for (const ModelBatch *batch = solids.batches, *end = batch + solids.batchCount; batch != end;
 		     batch++) {
 			if (batch->place != place) {
 				place = batch->place;
-				axis = -1;
-				const ModelPlace &p = solids.places[place];
-				for (int i = 0; i < 3; i++)
-					Project(p.axes[i].x, p.axes[i].y, p.axes[i].z, 0.f, matrix[i]);
-				Project(p.origin.x, p.origin.y, p.origin.z, ZMax * p.depth, matrix[3]);
+				asm volatile("lqc2     $vf1, 0x00(%0)\n"
+				             "lqc2     $vf2, 0x10(%0)\n"
+				             "lqc2     $vf3, 0x20(%0)\n"
+				             "lqc2     $vf4, 0x30(%0)\n"
+				             "vmulax.xyzw  $ACC, $vf5, $vf1x\n"
+				             "vmadday.xyzw $ACC, $vf6, $vf1y\n"
+				             "vmaddz.xyzw  $vf1, $vf7, $vf1z\n"
+				             "vmulax.xyzw  $ACC, $vf5, $vf2x\n"
+				             "vmadday.xyzw $ACC, $vf6, $vf2y\n"
+				             "vmaddz.xyzw  $vf2, $vf7, $vf2z\n"
+				             "vmulax.xyzw  $ACC, $vf5, $vf3x\n"
+				             "vmadday.xyzw $ACC, $vf6, $vf3y\n"
+				             "vmaddz.xyzw  $vf3, $vf7, $vf3z\n"
+				             "vmulax.xyzw  $ACC, $vf5, $vf4x\n"
+				             "vmadday.xyzw $ACC, $vf6, $vf4y\n"
+				             "vmaddaz.xyzw $ACC, $vf7, $vf4z\n"
+				             "vmaddw.xyzw  $vf4, $vf8, $vf4w\n"
+				             :
+				             : "r"(&solids.places[place])
+				             : "memory");
 			}
-			if (batch->axis != axis) {
-				axis = batch->axis;
-				std::memcpy(header[0], matrix[axis == 1 ? 1 : 0], 16);
-				std::memcpy(header[1], matrix[axis == 1 ? 0 : 1], 16);
-				std::memcpy(header[2], matrix[2], 32);
-			}
-			header[5][0] = axis == 2 ? batch->spread : 0.f;
-			header[5][1] = batch->spread;
-			header[5][2] = axis == 2 ? 0.f : batch->spread;
-			for (int i = 0; i < 3; i++) {
-				header[4][i] = -header[5][i];
-				header[6][i] = batch->light[i];
-				header[7][i] = batch->custom[i];
-				header[8][i] = batch->fog[i];
-			}
-			header[8][3] = batch->alpha;
-			const u64 tag[2] = {
-			  GifTag(0, FormatPacked, 5) | (1ULL << 46) |
-			    (Prim(PrimTriangleStrip, false, batch->alpha < 0x80, false) << 47),
-			  RegRgbaq | (RegXyzf2 << 4) | (RegXyzf2 << 8) | (RegXyzf2 << 12) | (RegXyzf2 << 16)};
-			std::memcpy(header[9], tag, 16);
+			const bool flat = batch->axis == 2;
+			u32 bits;
+			std::memcpy(&bits, &batch->spread, 4);
+			const u64 spreadX = flat ? bits : 0, spreadZ = flat ? 0 : bits, spreadY = bits;
+			constexpr u64 Minus = 0x80000000U;
+			const u64 tag = GifTag(0, FormatPacked, 5) | (1ULL << 46) |
+			                (Prim(PrimTriangleStrip, false, batch->alpha < 128.f, false) << 47);
 
 			for (int first = 0; first < batch->count; first += VuLayout::MaxModelFaces) {
 				if (!HasRoom(256))
 					break;
 				const int count = std::min<int>(batch->count - first, VuLayout::MaxModelFaces);
-				std::memcpy(&header[4][3], &count, 4);
+				// matrix, corners, light, custom colour, fog, tag
+				constexpr int Size = VuLayout::ModelHeaderSize;
 				Tag(DmaContinue, Size, nullptr, pending,
 				    VifUnpack(VuLayout::ModelHeader, Size) | InBuffer);
-				std::memcpy(cursor, header, sizeof(header));
-				cursor += sizeof(header) / 8;
+				if (batch->axis == 1)
+					asm volatile("sqc2     $vf2, 0x00(%0)\n"
+					             "sqc2     $vf1, 0x10(%0)\n"
+					             :
+					             : "r"(cursor)
+					             : "memory");
+				else
+					asm volatile("sqc2     $vf1, 0x00(%0)\n"
+					             "sqc2     $vf2, 0x10(%0)\n"
+					             :
+					             : "r"(cursor)
+					             : "memory");
+				asm volatile("lq       $8, 0x00(%1)\n"
+				             "sqc2     $vf3, 0x20(%0)\n"
+				             "lq       $9, 0x10(%1)\n"
+				             "sqc2     $vf4, 0x30(%0)\n"
+				             "lq       $10, 0x20(%1)\n"
+				             "sq       $8, 0x60(%0)\n"
+				             "sq       $9, 0x70(%0)\n"
+				             "sq       $10, 0x80(%0)\n"
+				             :
+				             : "r"(cursor), "r"(batch)
+				             : "$8", "$9", "$10", "memory");
+				cursor[8] = (spreadX ^ Minus) | ((spreadY ^ Minus) << 32);
+				cursor[9] = (spreadZ ^ Minus) | (static_cast<u64>(count) << 32);
+				cursor[10] = spreadX | (spreadY << 32);
+				cursor[11] = spreadZ;
+				cursor[18] = tag;
+				cursor[19] = Registers;
+				cursor += Size * 2;
 				const int quadwords = count * 3 / 4;
 				const u32 unpack = VifUnpackBytes(VuLayout::ModelInput, count * 3) | InBuffer;
 				if (batch->brief) {

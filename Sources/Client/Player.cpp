@@ -830,7 +830,7 @@ namespace spades {
 				vertModifier /= 2;
 			}
 
-			horzModifier *= sqrt(1 - pow(o.z, 4));
+			horzModifier *= sqrtf(1.f - o.z * o.z * o.z * o.z);
 
 			if (this->IsLocalPlayer()) {
 				o += GetRight() * rec.x * triWave * horzModifier;
@@ -1091,15 +1091,15 @@ namespace spades {
 
 			z = m;
 
-			while (z >= -1.36f && !map->ClipBox(nx + f, position.y - .45f, nz + z) &&
-			       !map->ClipBox(nx + f, position.y + .45f, nz + z))
+			const GameMap::ClipColumn aheadX = map->GetClipColumn(nx + f, position.y - .45f) |
+			                                   map->GetClipColumn(nx + f, position.y + .45f);
+			while (z >= -1.36f && !aheadX.ClipBox(nz + z))
 				z -= 0.9f;
 			if (z < -1.36f)
 				position.x = nx;
 			else if (!(input.crouch) && orientation.z < 0.5f && !input.sprint) {
 				z = 0.35f;
-				while (z >= -2.36f && !map->ClipBox(nx + f, position.y - .45f, nz + z) &&
-				       !map->ClipBox(nx + f, position.y + .45f, nz + z))
+				while (z >= -2.36f && !aheadX.ClipBox(nz + z))
 					z -= 0.9f;
 				if (z < -2.36f) {
 					position.x = nx;
@@ -1118,15 +1118,15 @@ namespace spades {
 
 			z = m;
 
-			while (z >= -1.36f && !map->ClipBox(position.x - .45f, ny + f, nz + z) &&
-			       !map->ClipBox(position.x + .45f, ny + f, nz + z))
+			const GameMap::ClipColumn aheadY = map->GetClipColumn(position.x - .45f, ny + f) |
+			                                   map->GetClipColumn(position.x + .45f, ny + f);
+			while (z >= -1.36f && !aheadY.ClipBox(nz + z))
 				z -= 0.9f;
 			if (z < -1.36f)
 				position.y = ny;
 			else if (!(input.crouch) && orientation.z < 0.5f && !input.sprint && !climb) {
 				z = 0.35f;
-				while (z >= -2.36f && !map->ClipBox(position.x - .45f, ny + f, nz + z) &&
-				       !map->ClipBox(position.x + .45f, ny + f, nz + z))
+				while (z >= -2.36f && !aheadY.ClipBox(nz + z))
 					z -= 0.9f;
 				if (z < -2.36f) {
 					position.y = ny;
@@ -1398,8 +1398,8 @@ namespace spades {
 
 			Vector3 front = GetSmoothFront();
 
-			float yaw = atan2(front.y, front.x) + static_cast<float>(M_PI) * .5f;
-			float pitch = -atan2(front.z, sqrt(front.x * front.x + front.y * front.y));
+			float yaw = atan2f(front.y, front.x) + static_cast<float>(M_PI) * .5f;
+			float pitch = -atan2f(front.z, sqrtf(front.x * front.x + front.y * front.y));
 
 			// lower axis
 			Matrix4 lower = Matrix4::Translate(GetOrigin());

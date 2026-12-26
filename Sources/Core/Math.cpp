@@ -160,8 +160,43 @@ namespace spades {
 
 	Matrix4 Matrix4::operator*(const spades::Matrix4 &other) const {
 		Matrix4 out;
+#if defined(OPENSPADES_PS2) && defined(_EE) && !defined(PS2_WITHOUT_VU0)
+		// only the main thread may use VU0, see ps2/src/vu0.h
+		asm volatile("lqc2     $vf1, 0x00(%1)\n"
+		             "lqc2     $vf2, 0x10(%1)\n"
+		             "lqc2     $vf3, 0x20(%1)\n"
+		             "lqc2     $vf4, 0x30(%1)\n"
+		             "lqc2     $vf5, 0x00(%2)\n"
+		             "lqc2     $vf6, 0x10(%2)\n"
+		             "lqc2     $vf7, 0x20(%2)\n"
+		             "lqc2     $vf8, 0x30(%2)\n"
+		             "vmulax.xyzw  $ACC, $vf1, $vf5x\n"
+		             "vmadday.xyzw $ACC, $vf2, $vf5y\n"
+		             "vmaddaz.xyzw $ACC, $vf3, $vf5z\n"
+		             "vmaddw.xyzw  $vf5, $vf4, $vf5w\n"
+		             "vmulax.xyzw  $ACC, $vf1, $vf6x\n"
+		             "vmadday.xyzw $ACC, $vf2, $vf6y\n"
+		             "vmaddaz.xyzw $ACC, $vf3, $vf6z\n"
+		             "vmaddw.xyzw  $vf6, $vf4, $vf6w\n"
+		             "vmulax.xyzw  $ACC, $vf1, $vf7x\n"
+		             "vmadday.xyzw $ACC, $vf2, $vf7y\n"
+		             "vmaddaz.xyzw $ACC, $vf3, $vf7z\n"
+		             "vmaddw.xyzw  $vf7, $vf4, $vf7w\n"
+		             "vmulax.xyzw  $ACC, $vf1, $vf8x\n"
+		             "vmadday.xyzw $ACC, $vf2, $vf8y\n"
+		             "vmaddaz.xyzw $ACC, $vf3, $vf8z\n"
+		             "vmaddw.xyzw  $vf8, $vf4, $vf8w\n"
+		             "sqc2     $vf5, 0x00(%0)\n"
+		             "sqc2     $vf6, 0x10(%0)\n"
+		             "sqc2     $vf7, 0x20(%0)\n"
+		             "sqc2     $vf8, 0x30(%0)\n"
+		             :
+		             : "r"(out.m), "r"(m), "r"(other.m)
+		             : "memory");
+#else
 		Matrix4Multiply(m, other.m, out.m);
-		return Matrix4(out);
+#endif
+		return out;
 	}
 
 	Vector4 operator*(const Matrix4 &mat, const Vector4 &v) {
@@ -187,17 +222,6 @@ namespace spades {
 
 	Vector4 operator*(const Matrix4 &mat, const Vector3 &v) {
 		return mat * MakeVector4(v.x, v.y, v.z, 1.f);
-	}
-
-	Vector3 Matrix4::GetOrigin() const { return MakeVector3(m[12], m[13], m[14]); }
-
-	Vector3 Matrix4::GetAxis(int axis) const {
-		switch (axis) {
-			case 0: return MakeVector3(m[0], m[1], m[2]);
-			case 1: return MakeVector3(m[4], m[5], m[6]);
-			default: SPAssert(false);
-			case 2: return MakeVector3(m[8], m[9], m[10]);
-		}
 	}
 
 	Matrix4 Matrix4::FromAxis(spades::Vector3 a1, spades::Vector3 a2, spades::Vector3 a3,
