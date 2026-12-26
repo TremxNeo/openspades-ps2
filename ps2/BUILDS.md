@@ -25,7 +25,8 @@ changed. [BREAKDOWN.md](BREAKDOWN.md) says how much of the console the newest on
 | 12 | 2026-12-26 | Hiding the display, smoother movement of others, real waves, grass, 192 blocks of view offline, menus in Spanish and Brazilian Portuguese, the server list on the memory card. | The aim assist comes a moment too late, so one hardly notices it. | [c520aae](https://github.com/TremxNeo/openspades-ps2/tree/c520aae1199f3759d8363de14fb92aaca184a0f9) |
 | 12.1 | 2026-12-26 | Buttons for the E and V keys that some servers ask for. Aim assist in three strengths. |  | [dc00f4b](https://github.com/TremxNeo/openspades-ps2/tree/dc00f4b2f6c1a07491a5ba61ddd18bb45101b35c) |
 | 13 | 2026-12-26 | Night, a compass, names of teammates and pings on servers that have them, a chat log. | At night, one's own body is missing when one looks down. Markers that server scripts draw are all black. | [d3ddefc](https://github.com/TremxNeo/openspades-ps2/tree/d3ddefcb5afbc8ad4c300b51b4504d67d8e23fa5) |
-| **14** | 2026-12-26 | One's own body at night, the lines of all shots on both maps, a switch for name tags, markers of server scripts in their colours. | Only tested in emulators, like everything since build 5. | `build-14` |
+| 14 | 2026-12-26 | One's own body at night, the lines of all shots on both maps, a switch for name tags, markers of server scripts in their colours. | Dead bodies slide on, probably as in every build since 11. The left stick can mark places on the team's maps by accident on some servers. | [87a78c2](https://github.com/TremxNeo/openspades-ps2/tree/87a78c27c9d4c3cf3cffadbc9f8aa2d3b79ed0b4) |
+| **14.1** | 2026-12-26 | Dead bodies come to rest. The V key that some servers ask for is Select + R1 now, and the left stick no longer presses it. | Only tested in emulators, like everything since build 5. | `build-14.1` |
 
 All builds up to 9.1 freeze when anything goes wrong, for example when a server ends the
 connection or throws one out, instead of saying so.
