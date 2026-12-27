@@ -1,6 +1,6 @@
 # How the game works, and what it takes from the console
 
-This is about build 14; 14.1 only fixes two of its faults. [README.md](README.md) is the manual
+This is about build 14; 14.1 and 14.2 only fix some of its faults. [README.md](README.md) is the manual
 and says what is in which file. [BUILDS.md](BUILDS.md) lists all builds.
 
 1. [Resource use](#resource-use)

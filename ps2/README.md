@@ -69,8 +69,7 @@ time. Offline play never needs it.
 - After joining a team, the game says "Joined from a PS2" in the chat once.
   "When joining" on the same page turns that off.
 
-Servers that ask which program this is get the answer OpenSpades, "PlayStation 2
-port". Maps, players, blocks and shots follow the server's rules, as on the
+Servers that ask which program this is get the answer OpenSpades on "PlayStation 2". Maps, players, blocks and shots follow the server's rules, as on the
 desktop.
 
 Of the protocol extensions that newer servers offer, this version has:
@@ -316,7 +315,9 @@ Written for the PS2, in `ps2/src/`:
   pictures there really are in a second. It works the other way, too: an emulator's
   fast-forward does not make anybody faster online. For the first moment after it has
   been switched on, the game can get a few seconds ahead of the server, and then waits
-  for it. Lost and late packets change next to nothing.
+  for it. When the emulator gets slower and faster again all the time, the game only makes
+  up for time that is gone for sure, so nobody sees the player run too fast. Lost and late
+  packets change next to nothing.
 - `tools/make_vu_program.py`: writes the programs for the vector unit VU1, which turns
   those faces, and players and what they hold, into polygons while the CPU does
   something else.

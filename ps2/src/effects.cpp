@@ -78,11 +78,12 @@ namespace ps2 {
 	}
 
 	Dot &Effects::AddFragment(Vector3 position, uint32_t color, bool glow) {
+		int place = numFragments;
 		if (numFragments < MaxFragments)
 			numFragments++;
 		else
-			oldestFragment = (oldestFragment + 1) % MaxFragments;
-		Dot &f = fragments[numFragments < MaxFragments ? numFragments - 1 : oldestFragment];
+			place = oldestFragment = (oldestFragment + 1) % MaxFragments;
+		Dot &f = fragments[place];
 		f.x = position.x;
 		f.y = position.y;
 		f.z = position.z;

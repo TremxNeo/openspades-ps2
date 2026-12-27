@@ -21,7 +21,7 @@
 #include "platform.h"
 
 /** Servers show this to players who ask what somebody plays with. */
-std::string VersionInfo::GetVersionInfo() { return "PlayStation 2 port"; }
+std::string VersionInfo::GetVersionInfo() { return "PlayStation 2"; }
 
 namespace spades {
 	// --- the two string conversions `Core/Exception.cpp` formats with ------------

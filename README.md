@@ -96,7 +96,7 @@ emulators, all controls and settings, and how the aim assist works.
 
 ## State
 
-The current one is build 14.1 of 26 December 2026. [All builds](ps2/BUILDS.md) lists what each
+The current one is build 14.2 of 27 December 2026. [All builds](ps2/BUILDS.md) lists what each
 one brought, and what was wrong with it.
 
 [How the game works](ps2/BREAKDOWN.md) goes through its parts, says which chip does what, and
