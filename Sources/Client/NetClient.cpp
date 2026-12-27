@@ -49,6 +49,10 @@
 #include <Core/Strings.h>
 #include <Core/TMPUtils.h>
 
+#ifdef OPENSPADES_WEBRTC
+#include <webrtc/net_client.h>
+#endif
+
 DEFINE_SPADES_SETTING(cg_unicode, "1");
 
 namespace spades {
@@ -521,6 +525,10 @@ namespace spades {
 					peer = NULL;
 					status = NetClientStatusNotConnected;
 
+#ifdef OPENSPADES_WEBRTC
+					if (kickReason.empty())
+						kickReason = ps2::GetRoomProblem();
+#endif
 					SPLog("Disconnected (data = 0x%08x)", (unsigned int)event.data);
 					statusString = "Disconnected: " + DisconnectReasonString(event.data);
 					SPRaise("Disconnected: %s", DisconnectReasonString(event.data).c_str());

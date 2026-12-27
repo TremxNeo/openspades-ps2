@@ -481,3 +481,51 @@ void CheckAppOnline(const std::vector<unsigned char> &vxl, const Assets &assets,
 	c.Tap(ButtonCircle);
 	Check(!c.app->GetGame(), "circle stops waiting for a server");
 }
+
+#ifdef OPENSPADES_WEBRTC
+void CheckRoom(const std::vector<unsigned char> &vxl, const Assets &assets, HostGfx &gfx,
+               const std::string &out, const std::string &code) {
+	Console c(vxl, assets, gfx, out);
+	c.network.state = Network::State::Ready;
+	c.Idle(0.1f);
+	c.Tap(ButtonCross);
+	const auto join = [&](const std::string &text) {
+		c.settings.address = text;
+		c.Tap(ButtonSquare);
+		c.Tap(ButtonStart);
+		c.Idle(0.1f);
+	};
+	const auto wait = [&](float seconds) {
+		for (float t = 0.f; t < seconds && c.app->GetGame() && !c.app->GetGame()->HasWorld(); t += 0.1f)
+			c.Idle(0.1f, true);
+		return c.app->GetGame() && c.app->GetGame()->HasWorld();
+	};
+	join(code.substr(0, code.find(' ')) + " not this");
+	Check(c.app->GetGame() != nullptr, "a code is as good as an address");
+	c.Save("room_connecting");
+	Check(!wait(45.f) && !c.app->GetGame(), "the wrong password ends that");
+	c.Save("room_wrong");
+	c.Tap(ButtonCross);
+
+	join(code);
+	Check(wait(45.f), "the map arrives from the room");
+	if (!c.app->GetGame()) {
+		c.Save("room_not_joined");
+		return;
+	}
+	c.Idle(0.5f, true);
+	c.Tap(ButtonCross);
+	c.Idle(2.f, true);
+	c.Save("room_joined");
+	Check(c.app->GetGame() && c.app->GetGame()->HasWorld() &&
+	        c.app->GetGame()->GetWorld().GetLocalPlayer(),
+	      "and the player gets into a team");
+	c.Tap(ButtonStart);
+	c.Tap(ButtonUp);
+	c.Tap(ButtonCross);
+	Check(!c.app->GetGame(), "the menu leaves the room");
+
+	join(code);
+	Check(wait(45.f), "one can come back at once");
+}
+#endif

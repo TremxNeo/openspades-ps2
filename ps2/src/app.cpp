@@ -10,6 +10,9 @@
 #include "language.h"
 #include "offline_game.h"
 #include "online_game.h"
+#ifdef OPENSPADES_WEBRTC
+#include "../webrtc/system.h"
+#endif
 
 namespace ps2 {
 	using namespace colors;
@@ -95,6 +98,10 @@ namespace ps2 {
 		SetLanguage(settings.language);
 		const MenuInput::Buttons buttons = menuInput.Update(dt, pad);
 		padConnected = pad.connected;
+#ifdef OPENSPADES_WEBRTC
+		if (buttons.pressed)
+			webrtc_stir(&pad, sizeof(pad));
+#endif
 		if (!message.empty()) {
 			if (buttons.pressed & (ButtonCross | ButtonCircle | ButtonStart))
 				message.clear();
@@ -182,7 +189,12 @@ namespace ps2 {
 					case ServerList::Result::Join: Join(servers.GetChosen()); break;
 					case ServerList::Result::TypeAddress:
 						typing = Typing::Address;
+#ifdef OPENSPADES_WEBRTC
+						keyboard.Open(Tr("Address of a server, or a friend's code (and password)"),
+						              settings.address, 60, {"0.75", "0.76"});
+#else
 						keyboard.Open(Tr("Address of a server"), settings.address, 60, {"0.75", "0.76"});
+#endif
 						break;
 					case ServerList::Result::Close:
 						KeepServers(false);

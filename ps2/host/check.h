@@ -54,6 +54,12 @@ void CheckServerParts(ps2::HostGfx &gfx, const ps2::Assets &assets, const std::s
 void CheckNight(const std::vector<unsigned char> &vxl, ps2::HostGfx &gfx, const ps2::Assets &assets,
                 const std::string &out);
 void CheckWorld(const std::vector<unsigned char> &vxl, ps2::HostGfx &gfx, const std::string &out);
+#ifdef OPENSPADES_WEBRTC
+void CheckWebRtc();
+/** This needs a friend's room: its code, and the password after a blank. */
+void CheckRoom(const std::vector<unsigned char> &vxl, const ps2::Assets &assets, ps2::HostGfx &gfx,
+               const std::string &out, const std::string &code);
+#endif
 /** These need a private test server. */
 void CheckAppOnline(const std::vector<unsigned char> &vxl, const ps2::Assets &assets,
                     ps2::HostGfx &gfx, const std::string &out);

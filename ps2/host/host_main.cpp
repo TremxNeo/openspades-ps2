@@ -149,7 +149,7 @@ namespace {
 int main(int argc, char **argv) {
 	if (argc < 4 || argc > 6) {
 		std::fprintf(stderr, "usage: host <map.vxl> <assets.bin> <out-dir> [night, or the address of a "
-		                     "private test server]\n");
+		                     "private test server, or room and \"<code> <password>\"]\n");
 		return 2;
 	}
 	const std::vector<unsigned char> vxl = ReadFile(argv[1]), pack = ReadFile(argv[2]);
@@ -166,6 +166,14 @@ int main(int argc, char **argv) {
 			pixels[i] = palette[sheet.data[i]];
 		s.gfx.SetSheet(pixels, SheetSize, SheetSize);
 	}
+#ifdef OPENSPADES_WEBRTC
+	if (argc == 6 && !std::strcmp(argv[4], "room")) {
+		CheckRoom(vxl, assets, s.gfx, s.out, argv[5]);
+		CheckTexts();
+		std::printf("%d failure(s)\n", failures);
+		return failures ? 1 : 0;
+	}
+#endif
 	if (argc == 6)
 		return (std::strcmp(argv[5], "markers") ? CheckExtensions : CheckMarkers)(argv[4], assets,
 		                                                                          s.gfx, s.out)
@@ -183,6 +191,9 @@ int main(int argc, char **argv) {
 		return failures ? 1 : 0;
 	}
 	CheckNetwork();
+#ifdef OPENSPADES_WEBRTC
+	CheckWebRtc();
+#endif
 	CheckKeyNames();
 	CheckPieMenu();
 	CheckServerParts(s.gfx, assets, s.out);

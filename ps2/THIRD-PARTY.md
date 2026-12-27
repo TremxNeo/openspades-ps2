@@ -16,5 +16,16 @@ port, which is under the GPL, version 3 or later (`LICENSE` at the top of the re
 | newlib | [ps2dev/newlib](https://github.com/ps2dev/newlib) | [several, all free](licenses/newlib.txt) |
 | libgcc and libstdc++ | [GCC](https://gcc.gnu.org) | GPL 3 with the [GCC Runtime Library Exception](https://www.gnu.org/licenses/gcc-exception-3.1.html) |
 
+A build with `WEBRTC=1` also contains these, which `webrtc/get.sh` downloads:
+
+| What | From | Licence |
+| --- | --- | --- |
+| ngnet and Atyha, copyright (c) 2026 ngspades contributors | [ngspades/ngnet](https://github.com/ngspades/ngnet), [ngspades/atyha](https://github.com/ngspades/atyha) | [MIT](licenses/ngnet-atyha.txt) |
+| libjuice 1.7.6, copyright (c) Paul-Louis Ageneau | [paullouisageneau/libjuice](https://github.com/paullouisageneau/libjuice) | [Mozilla Public License 2.0](licenses/MPL-2.0.txt) |
+| Mbed TLS 3.6.8, copyright The Mbed TLS Contributors | [Mbed-TLS/mbedtls](https://github.com/Mbed-TLS/mbedtls) | Apache 2.0 or GPL 2 or later, used here [under the GPL](../LICENSE) |
+| libsodium 1.0.23, copyright (c) 2013-2026 Frank Denis | [jedisct1/libsodium](https://github.com/jedisct1/libsodium) | [ISC](licenses/libsodium.txt) |
+| libsecp256k1 0.8.0, copyright (c) 2013 Pieter Wuille | [bitcoin-core/secp256k1](https://github.com/bitcoin-core/secp256k1) | [MIT](licenses/secp256k1.txt) |
+| Certificates of ISRG (Let's Encrypt) and Google Trust Services | [letsencrypt.org](https://letsencrypt.org/certificates/), [pki.goog](https://pki.goog/repository/) | |
+
 The libraries come with ps2dev, the compiler and system libraries for this console, and are
 used as they are.

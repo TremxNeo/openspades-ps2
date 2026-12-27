@@ -19,6 +19,9 @@ extern "C" {
 #include "iop/adapter_probe.h"
 #include "memory_card.h"
 #include "platform.h"
+#ifdef OPENSPADES_WEBRTC
+#include "../webrtc/system.h"
+#endif
 
 extern "C" {
 extern unsigned char ps2dev9_irx[], netman_irx[], smap_irx[], adapter_probe_irx[];
@@ -261,6 +264,9 @@ namespace ps2 {
 			if (state != State::Ready)
 				return;
 		}
+#ifdef OPENSPADES_WEBRTC
+		webrtc_stir(result, std::max(size, 0));
+#endif
 		resultSize = size;
 		asm volatile("" ::: "memory");
 		finished = current;
