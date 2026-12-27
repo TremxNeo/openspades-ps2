@@ -55,6 +55,19 @@ namespace spades {
 					}
 					return total;
 				}
+				/** Whether the 4 bytes of `magic` come next. */
+				bool StartsWith(const char *magic) const {
+					std::size_t at = position, matching = 0;
+					for (const std::vector<char> &chunk : chunks) {
+						for (; at < chunk.size() && matching < 4; at++)
+							if (chunk[at] != magic[matching++])
+								return false;
+						if (matching == 4)
+							return true;
+						at = 0;
+					}
+					return false;
+				}
 				int ReadByte() override {
 					unsigned char c;
 					return Read(&c, 1) ? c : -1;
@@ -86,12 +99,19 @@ namespace spades {
 		void GameMapLoader::WaitComplete() {
 			auto result = stmp::make_unique<Result>();
 			try {
-				DeflateStream inflate(rawDataWriter.get(), CompressModeDecompress, false);
-				GameMap *const map = GameMap::Load(&inflate, [this](int columns) {
+				auto onProgress = [this](int columns) {
 					progressCell.store(columns);
 					if (ps2::onMapProgress && (columns & 1023) == 0)
 						ps2::onMapProgress(GetProgress());
-				});
+				};
+				GameMap *map;
+				// zlib's streams never begin like this
+				if (static_cast<ChunkStream &>(*rawDataWriter).StartsWith("\x28\xb5\x2f\xfd")) {
+					map = GameMap::LoadNGMap(rawDataWriter.get(), onProgress);
+				} else {
+					DeflateStream inflate(rawDataWriter.get(), CompressModeDecompress, false);
+					map = GameMap::Load(&inflate, onProgress);
+				}
 				result->gameMap = Handle<GameMap>{map, false};
 			} catch (...) {
 				result->exceptionThrown = std::current_exception();

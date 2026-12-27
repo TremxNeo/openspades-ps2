@@ -62,6 +62,7 @@ namespace spades {
 			ExtensionType128Player = 192,
 			ExtensionTypeMessageTypes = 193,
 			ExtensionTypeKickReason = 194,
+			ExtensionTypeNGMap = 195, // a map may come as an ngmap (`GameMapLoader`)
 		};
 
 		class World;
@@ -110,6 +111,7 @@ namespace spades {
 			  {ExtensionTypeMessageTypes, 1},
 			  {ExtensionTypeKickReason, 1},
 #ifdef OPENSPADES_PS2
+			  {ExtensionTypeNGMap, 1},
 			  {ExtensionTypeDamageMarkers, 1},
 			  {ExtensionTypeTeamplay, 1},
 			  {ExtensionTypePieMenu, 1},

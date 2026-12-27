@@ -79,6 +79,9 @@ Of the protocol extensions that newer servers offer, this version has:
 - **Kick Reason**: the server list says why a server has thrown you out.
 - **Flashlight**: everybody sees who has one switched on, and what it shines on. The server
   can give each its own colour, width and reach.
+- **NGMap**: a server can send the map in about two thirds of the bytes, so one waits less
+  for it when the map changes. The blocks are the same, and a colour is at most one step
+  of 255 from the original.
 - **Pie Menu**: a server can replace the quick messages with its own.
 - **Damage Markers**: the server says how much a hit has hurt. The number goes up from
   where you have hit. For servers without it, the game shows what the gun should do.
@@ -219,6 +222,7 @@ Changed in `Sources/`, nearly always only when `OPENSPADES_PS2` is defined:
 
 - `Client/GameMap.*`: colours are stored for surface voxels only
   (`Client/PS2ColorStore.h`). The desktop array is 64 MiB; the PS2 has 32.
+  `LoadNGMap` is new, and its code is in `ps2/src/ngmap_reader.cpp`.
 - `Client/NetClient.*`: answers the server while a map is unpacked, and gives up
   cleanly if the map does not fit into the memory.
 - `Core/RandomAccessAdaptor.*`: frees the part of the unpacked map that has been

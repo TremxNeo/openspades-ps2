@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -96,6 +97,18 @@ namespace spades {
 				uint64_t below = m & (bit - 1);
 				// the top voxel of a column is the common case
 				return At(offset[x][y])[below ? CountBits(below) : 0];
+			}
+
+			/** Room for a colour at each bit of `voxels`, in a column that has none yet. */
+			void Reserve(int x, int y, uint64_t voxels) {
+				if (!voxels)
+					return;
+				const int count = CountBits(voxels);
+				const uint32_t position = Allocate(count);
+				std::fill_n(At(position), count, 0U);
+				offset[x][y] = position;
+				capacity[x][y] = static_cast<uint8_t>(count);
+				mask[x][y] = voxels;
 			}
 
 			void Set(int x, int y, int z, uint32_t color) {
