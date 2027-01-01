@@ -7,8 +7,8 @@ homebrew ELF for consoles and emulators.
 
 ### [⬇ Download the latest build](../../releases/latest)
 
-Builds up to 4 ran on a real console, and the newer ones only in emulators so far. **If you
-have a PlayStation 2, please try it and [tell us how it runs](../../issues).**
+**Build 14.2 runs at around 50 to 60 FPS on a real PlayStation 2.** If you have one, please
+try it and [tell us how it runs](../../issues).
 
 [Manual](ps2/README.md) · [How it works, and what it takes from the console](ps2/BREAKDOWN.md) · [All builds](ps2/BUILDS.md)
 
@@ -75,9 +75,9 @@ that. The player in the clip is Claude as well.
 
 The first build could walk, dig, build and fire a rifle, without sound, at 15 to 30 FPS on a
 real PlayStation 2. The fourth ran at more than 50 on the same console, with sound and all
-weapons. Online play came after that, when no console was at hand. So everything since then
-has been tested in an emulator on an Android phone, also on public servers with people on PCs.
-The next step is a real console again.
+weapons. Online play came after that, when no console was at hand. So builds 5 to 14.1 were
+only tested in emulators, mostly on an Android phone, also on public servers with people on
+PCs. Build 14.2 is the first one since then that ran on a real console, at around 50 to 60 FPS.
 
 ## Run it
 
@@ -103,7 +103,8 @@ one brought, and what was wrong with it.
 how much of the console build 14 uses. By estimates from an emulator, that is a quarter of the
 main processor offline, and half of it among 28 players at night.
 
-- Not tested on a real PlayStation 2 since build 4.
+- On a real PlayStation 2, build 14.2 ran at around 50 to 60 FPS. That is one report, without
+  the map, the number of players, the resolution, or whether it was online.
 - The aim assist is on unless you change it, online as well. It only slows the stick down
   while the crosshair passes over an enemy that you can see. A server may have a rule
   against it.

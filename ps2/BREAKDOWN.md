@@ -98,14 +98,17 @@ few points up or down mean nothing there.
   bus is, and VU1 and the graphics chip among many players.
 
 The same method says 15.8 ms per picture for build 4, which is just enough for 60 FPS. On a
-real console that build ran at more than 50. So the estimates seem to fit roughly, but that is
-one comparison, and a build that worked very differently.
+real console that build ran at more than 50. So the estimates seemed to fit roughly, but that
+build worked very differently. For build 14 they leave much room at 60 FPS, and build 14.2 ran
+at around 50 to 60 on a console. So something takes longer there at times than the estimates
+say, or they leave it out. What it is has not been measured yet.
 
 ## Results on real devices
 
-- **A real PlayStation 2** (slim, 480p): build 4 ran at more than 50 FPS. **No newer build has
-  been tested on a console.** Build 3 ran at nearly 60 in 720p, and builds 1 and 2 at 15 to 30
-  and about 47.
+- **A real PlayStation 2**: **build 14.2 ran at around 50 to 60 FPS.** The report does not say
+  on which map, with how many players, in which resolution, or whether it was online. Builds
+  5 to 14.1 were not tested on a console. Before that, on a slim one, build 4 ran at more than
+  50 in 480p, build 3 at nearly 60 in 720p, and builds 1 and 2 at 15 to 30 and about 47.
 - **An Android phone with ARMSX2**: a full public server, 16 against 16, stayed at 60 FPS
   with a build around number 12. An emulator is a different machine, so this says little
   about the console.
