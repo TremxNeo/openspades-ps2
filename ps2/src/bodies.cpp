@@ -226,18 +226,10 @@ namespace ps2 {
 		}
 	}
 
-	void Bodies::DrawObjects(ModelRenderer &renderer, const Camera &cam, World &world,
-	                         const SurfaceMap &surface, float distance) const {
+	template <class Fn> void Bodies::ForEachObject(World &world, Fn draw) const {
 		auto mode = world.GetMode();
 		if (!mode)
 			return;
-		auto draw = [&](const Model &model, Vector3 position, float scale, IntVector3 color) {
-			if (!IsInView(cam, position, 4.f, distance))
-				return;
-			renderer.LightLike(surface, position - MakeVector3(0.f, 0.f, 0.5f));
-			renderer.Add(model, Matrix4::Translate(position) * Matrix4::Scale(scale),
-			             ToColor(color));
-		};
 		if (mode->ModeType() == IGameMode::m_CTF) {
 			CTFGameMode &ctf = static_cast<CTFGameMode &>(*mode);
 			for (int i = 0; i < 2; i++) {
@@ -255,6 +247,74 @@ namespace ps2 {
 				                        : world.GetTeam(t.ownerTeamId).color);
 			}
 		}
+	}
+
+	void Bodies::DrawObjects(ModelRenderer &renderer, const Camera &cam, World &world,
+	                         const SurfaceMap &surface, float distance) const {
+		ForEachObject(world, [&](const Model &model, Vector3 position, float scale, IntVector3 color) {
+			if (!IsInView(cam, position, 4.f, distance))
+				return;
+			renderer.LightLike(surface, position - MakeVector3(0.f, 0.f, 0.5f));
+			renderer.Add(model, Matrix4::Translate(position) * Matrix4::Scale(scale),
+			             ToColor(color));
+		});
+	}
+
+	bool Bodies::IsInWay(World &world, const Corpses &corpses, Vector3 from, Vector3 to, int viewer,
+	                     int other) const {
+		const Vector3 way = to - from;
+		for (std::size_t i = 0; i < world.GetNumPlayerSlots(); i++) {
+			const int id = static_cast<int>(i);
+			auto player = world.GetPlayer(static_cast<unsigned int>(i));
+			if (!player || id == viewer || id == other || player->IsSpectator() || !player->IsAlive())
+				continue;
+			// all of somebody is less than 2 blocks from their middle
+			if (PoweredDistanceToLine(player->GetEye() + MakeVector3(0.f, 0.f, .9f), from, way) > 4.f)
+				continue;
+			// what a bullet can hit
+			Player::HitBoxes boxes = player->GetHitBoxes();
+			for (spades::OBB3 *box : {&boxes.head, &boxes.torso, &boxes.limbs[0], &boxes.limbs[1],
+			                          &boxes.limbs[2]}) {
+				Vector3 hit;
+				if (box->RayCast(from, way, &hit) &&
+				    (hit - from).GetPoweredLength() < way.GetPoweredLength())
+					return true;
+			}
+		}
+		for (const auto &corpse : corpses.GetAll())
+			if (corpse->IsInWay(from, way))
+				return true;
+		// Tents and intel have rough shapes of a few boxes, for their shadows.
+		bool inWay = false;
+		ForEachObject(world, [&](const Model &model, Vector3 position, float scale, IntVector3) {
+			if (inWay || PoweredDistanceToLine(position, from, way) > 64.f)
+				return;
+			// the line as the model sees it
+			const Vector3 start = (from - position) * (1.f / scale), step = way * (1.f / scale);
+			const float starts[3] = {start.x, start.y, start.z}, steps[3] = {step.x, step.y, step.z};
+			for (const Model::Part &part : model.GetParts()) {
+				const float low[3] = {part.low.x, part.low.y, part.low.z},
+				            size[3] = {part.size.x, part.size.y, part.size.z};
+				// the piece of the line that is between the sides of the box on every axis
+				float enter = 0.f, leave = 1.f;
+				for (int k = 0; k < 3; k++) {
+					if (fabsf(steps[k]) < 1e-4f) {
+						if (starts[k] < low[k] || starts[k] > low[k] + size[k])
+							leave = -1.f;
+						continue;
+					}
+					const float a = (low[k] - starts[k]) / steps[k],
+					            b = (low[k] + size[k] - starts[k]) / steps[k];
+					enter = std::max(enter, std::min(a, b));
+					leave = std::min(leave, std::max(a, b));
+				}
+				if (enter <= leave) {
+					inWay = true;
+					return;
+				}
+			}
+		});
+		return inWay;
 	}
 
 	void Bodies::DrawBody(ModelRenderer &renderer, const Camera &cam, World &world,

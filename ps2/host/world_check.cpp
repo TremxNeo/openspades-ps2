@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <memory>
 
+#include <Client/CTFGameMode.h>
 #include <Client/GameMap.h>
 #include <Client/GameProperties.h>
 #include <Client/Player.h>
@@ -306,7 +307,7 @@ namespace {
 	}
 
 	/** The light has to fall where it should, and nowhere else. */
-	void CheckFlashlights(HostGfx &gfx, const std::string &out) {
+	void CheckFlashlights(HostGfx &gfx, const Assets &assets, const std::string &out) {
 		using spades::Vector3;
 		using spades::client::Player;
 		using spades::client::World;
@@ -334,6 +335,8 @@ namespace {
 		               0.55f, 1.4286f);
 		for (int i = 0; i < 200; i++)
 			view.world->Prepare(cam, Distance, 0.f);
+		const Bodies bodies(assets);
+		Corpses corpses;
 		// how much brighter the picture is at a place on the map
 		std::vector<uint32_t> before;
 		auto shot = [&](Flashlights &lights, const char *name) {
@@ -348,7 +351,7 @@ namespace {
 			std::vector<SolidVertex> lit;
 			lights.AddTriangles(lit, cam, world, *view.air, -1, gfx.CanHideLight());
 			gfx.Shine(lit.data(), static_cast<int>(lit.size()));
-			lights.DrawLamps(gfx, cam, world, *view.air);
+			lights.DrawLamps(gfx, cam, {world, bodies, corpses, -1}, *view.air);
 			gfx.Save(out + "/" + name + ".ppm");
 		};
 		auto gain = [&](Vector3 at) {
@@ -390,6 +393,44 @@ namespace {
 		shot(lights, "flashlight_lamp");
 		const float lamp = gain(MakeVector3(109.6f, 101.f, 55.5f));
 		Check(lamp > 0.3f, "and one sees the lamp");
+		// somebody halfway between that lamp and the eye, and then beside that line
+		const Vector3 between = MakeVector3(101.f, 100.f, 54.3f);
+		put(5, between, MakeVector3(1, 0, 0));
+		shot(lights, "flashlight_behind_player");
+		const float behindPlayer = gain(MakeVector3(109.6f, 101.f, 55.5f));
+		put(5, between + MakeVector3(0.f, 4.f, 0.f), MakeVector3(1, 0, 0));
+		shot(lights, "flashlight_beside_player");
+		const float besidePlayer = gain(MakeVector3(109.6f, 101.f, 55.5f));
+		world.SetPlayer(5, nullptr);
+		std::printf("     the lamp behind a player: %.2f, beside one: %.2f\n", behindPlayer,
+		            besidePlayer);
+		Check(behindPlayer < 0.05f && besidePlayer > 0.3f, "a player in front of the lamp hides it");
+		// the same for a dead body and for a tent, by the lines that cross them or pass above
+		{
+			put(5, between, MakeVector3(1, 0, 0));
+			corpses.Add(*world.GetPlayer(5));
+			world.SetPlayer(5, nullptr);
+			const auto across = [&](Vector3 middle) {
+				return bodies.IsInWay(world, corpses, middle - MakeVector3(0.f, 5.f, 0.f),
+				                      middle + MakeVector3(0.f, 5.f, 0.f), -1, -1);
+			};
+			const Vector3 body = corpses.Find(5)->GetCenter();
+			Check(across(body) && !across(body - MakeVector3(0.f, 0.f, 4.f)),
+			      "so does a dead body");
+			corpses.Clear();
+			std::unique_ptr<spades::client::CTFGameMode> ctf(new spades::client::CTFGameMode());
+			const Vector3 base = MakeVector3(60.f, 100.f, 58.f);
+			for (int i = 0; i < 2; i++) {
+				ctf->GetTeam(i).basePos = base + MakeVector3(20.f * i, 0.f, 0.f);
+				ctf->GetTeam(i).flagPos = MakeVector3(20.f * i, 20.f, 58.f);
+				ctf->GetTeam(i).hasIntel = false;
+			}
+			world.SetMode(std::move(ctf));
+			const bool through = across(base - MakeVector3(0.f, 0.f, 0.5f)),
+			           over = across(base - MakeVector3(0.f, 0.f, 6.f));
+			Check(through && !over, "and a tent");
+			world.SetMode(nullptr);
+		}
 		lights.Switch(3, false);
 		shot(lights, "flashlight_off");
 		Check(gain(MakeVector3(109.6f, 101.f, 55.5f)) == 0.f && lights.CountLit() == 0,
@@ -1263,7 +1304,8 @@ namespace {
 	}
 } // namespace
 
-void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::string &out) {
+void CheckWorld(const std::vector<unsigned char> &vxl, const Assets &assets, HostGfx &gfx,
+                const std::string &out) {
 	CheckPace();
 	CheckSmoothing();
 	CheckShadow();
@@ -1276,7 +1318,7 @@ void CheckWorld(const std::vector<unsigned char> &vxl, HostGfx &gfx, const std::
 	CheckTurning();
 	CheckAimAssist();
 	CheckPassing();
-	CheckFlashlights(gfx, out);
+	CheckFlashlights(gfx, assets, out);
 	CheckFaces(gfx);
 
 	spades::MemoryStream stream(reinterpret_cast<const char *>(vxl.data()), vxl.size());

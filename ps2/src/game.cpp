@@ -998,7 +998,8 @@ namespace ps2 {
 		} else if (!lit.empty()) {
 			gfx.Shine(lit.data(), static_cast<int>(lit.size()));
 		}
-		flashlights.DrawLamps(gfx, cam, *world, atmosphere);
+		flashlights.DrawLamps(gfx, cam, {*world, bodies, corpses, local ? local->GetId() : -1},
+		                      atmosphere);
 		effects->DrawSmoke(gfx, cam, atmosphere);
 		DrawInWorld(gfx, cam, atmosphere);
 

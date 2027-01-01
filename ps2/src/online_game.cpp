@@ -679,7 +679,13 @@ namespace ps2 {
 
 	void OnlineGame::MarkReceived(Teamplay::Mark mark) { marks.state.SetMark(std::move(mark)); }
 
-	void OnlineGame::PlayerSpawned(Player &p) { marks.state.PlayerSpawned(p.GetId()); }
+	void OnlineGame::PlayerSpawned(Player &p) {
+		marks.state.PlayerSpawned(p.GetId());
+		// A new life starts without the light, whether or not the last one ended, and the server
+		// does not say so.
+		if (net->ServerSwitchesFlashlights())
+			PlayerSwitchedFlashlight(p, false, false);
+	}
 
 	void OnlineGame::AnnounceIntel(Player &p, const char *what) {
 		const int other = 1 - p.GetTeamId();

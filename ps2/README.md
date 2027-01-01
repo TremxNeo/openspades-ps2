@@ -91,7 +91,7 @@ Of the protocol extensions that newer servers offer, this version has:
   has marked, and pings: marks on a place or a player that your team sees for a while. A
   server chooses which of these there are, and without its permission there are none.
   "Compass and team" on the page "Online" hides them, and "Name tags" only the names, or
-  the names and the arrows.
+  the names and the arrows. A name that the server asks for on a marked player stays.
 - **Daytime and Weather**: a server can make it night. It is then dark except where a lamp,
   a shot or an explosion lights the map, and D-pad right is your flashlight. The first
   version of this extension has no weather yet, only the time, so neither has the game.

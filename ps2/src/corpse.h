@@ -11,6 +11,16 @@
 #include "water.h"
 
 namespace ps2 {
+	/** The square of how far `point` is from the line that goes from `from` to `from + way`. */
+	inline float PoweredDistanceToLine(spades::Vector3 point, spades::Vector3 from,
+	                                   spades::Vector3 way) {
+		const spades::Vector3 to = point - from;
+		const float length = way.GetPoweredLength();
+		float along = length > 0.f ? spades::Vector3::Dot(to, way) / length : 0.f;
+		along = along < 0.f ? 0.f : along > 1.f ? 1.f : along;
+		return (to - way * along).GetPoweredLength();
+	}
+
 	/**
 	 * The body of somebody who has died: `client::Corpse` as it is in ZeroSpades. It falls
 	 * as nine points, with bones between them that keep their length.
@@ -32,6 +42,9 @@ namespace ps2 {
 		void AddHeadImpulse(spades::Vector3 velocity, float spin);
 
 		spades::Vector3 GetCenter() const;
+
+		/** Whether it is on the line that goes from `from` to `from + way`. */
+		bool IsInWay(spades::Vector3 from, spades::Vector3 way) const;
 
 		/** Where the parts of a player are. Each still has to be made as small as they are. */
 		struct Pose {

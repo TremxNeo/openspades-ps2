@@ -53,6 +53,11 @@ def apply_script(protocol, connection, config):
                 for p in self.protocol.players.values():
                     if 0x32 in p.proto_extensions:
                         p.raw(data)
+                # the second time that Somebody's light goes on, they get a new life
+                if data[3] and self.name == 'Somebody':
+                    self.lights_on = getattr(self, 'lights_on', 0) + 1
+                    if self.lights_on == 2:
+                        reactor.callLater(0.5, self.spawn)
 
         def raw(self, data):
             self.peer.send(0, enet.Packet(data, enet.PACKET_FLAG_RELIABLE))
@@ -74,6 +79,7 @@ def apply_script(protocol, connection, config):
                 self.raw(struct.pack('<BBBff', 0x70, 0, 7, 0, -1))
             if 0x32 in extensions:
                 self.raw(struct.pack('<9B', 114, 2, 255, 60, 128, 255, 255, 255, 0))
+                self.raw(struct.pack('<9B', 114, 2, 31, 11, 128, 255, 255, 255, 0))  # kept?
 
         def show_team(self, other):
             """Marks and pings, and what no client should fall for."""
@@ -135,6 +141,8 @@ def apply_script(protocol, connection, config):
                 self.raw(b'\x72' + bytes.fromhex(wrong))
             self.send_menus()
             self.raw(struct.pack('<BBB', 29, self.player_id, self.team.id))  # Change Team
+            self.raw(struct.pack('<BBB', 29, other, 255))  # as a client asks to watch
+            self.raw(struct.pack('<BBB', 29, 250, 1))  # nobody
             self.raw(struct.pack('<BBB', 30, self.player_id, 77))  # Change Weapon
             self.raw(struct.pack('<Bfff', 1, 0, 0, 0))  # Orientation Data
             self.raw(struct.pack('<Bfff', 1, 0, 3, 0))

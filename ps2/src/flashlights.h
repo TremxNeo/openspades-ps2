@@ -9,6 +9,7 @@
 #include <Core/Math.h>
 
 #include "atmosphere.h"
+#include "bodies.h"
 #include "camera.h"
 #include "gfx.h"
 #include "net_events.h"
@@ -57,8 +58,16 @@ namespace ps2 {
 		void AddTriangles(std::vector<SolidVertex> &triangles, const Camera &cam,
 		                  spades::client::World &world, const Atmosphere &atmosphere, int hidden,
 		                  bool canHideLight);
+		/** What can stand in front of a lamp. */
+		struct Standing {
+			spades::client::World &world;
+			const Bodies &bodies;
+			const Corpses &corpses;
+			/** The player whose eyes these are, or -1: what they hold hides nothing. */
+			int viewer;
+		};
 		/** The lamps themselves, for the same players as the last time. */
-		void DrawLamps(Gfx &gfx, const Camera &cam, spades::client::World &world,
+		void DrawLamps(Gfx &gfx, const Camera &cam, const Standing &standing,
 		               const Atmosphere &atmosphere);
 
 		/**
@@ -131,7 +140,7 @@ namespace ps2 {
 		                         const Beam &beam, const Camera &cam, const Atmosphere &atmosphere,
 		                         float strength);
 		static void DrawLamp(Gfx &gfx, const Camera &cam, Light &light, const Beam &beam,
-		                     const spades::client::GameMap &map, const Atmosphere &atmosphere,
+		                     const Standing &standing, const Atmosphere &atmosphere,
 		                     spades::Vector3 lamp, spades::Vector3 front, float dt);
 	};
 } // namespace ps2

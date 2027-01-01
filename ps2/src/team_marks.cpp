@@ -139,7 +139,8 @@ namespace ps2 {
 			opacity *= std::max(Smooth((20.f - v.z) / 6.f), Smooth((90.f - fromMiddle) / 40.f));
 		if (opacity < .03f)
 			return;
-		if (named && viewer.nameTags == Settings::NamesOn) {
+		// For a player that the server has marked, it decides about the name, not our settings.
+		if (named && (alwaysNamed || viewer.nameTags == Settings::NamesOn)) {
 			y -= TextHeight - 2.f;
 			DrawLabel(gfx, x, y, FitText(PlainText(player.GetName()), 160.f), Lighter(color), opacity);
 		}

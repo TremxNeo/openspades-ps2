@@ -29,8 +29,16 @@ changed. [BREAKDOWN.md](BREAKDOWN.md) says how much of the console the newest on
 | 14.1 | 2026-12-26 | Dead bodies come to rest. The V key that some servers ask for is Select + R1 now, and the left stick no longer presses it. | Online, in an emulator that is slower at times, the player runs and shoots too fast for a moment when it gets faster again, probably as in all builds since 10.2. Others may take that for cheating. | [cd61be4](https://github.com/TremxNeo/openspades-ps2/tree/cd61be417b056d8e9f03ee1ae60f76db13e82092) |
 | **14.2** | 2026-12-27 | Online, an emulator with uneven speed no longer makes the player too fast for moments. Servers see the platform as "PlayStation 2". | **Ran on a real PS2 at around 50 to 60 FPS**, the first one since build 4. The builds between were only tested in emulators. | [343342d](https://github.com/TremxNeo/openspades-ps2/tree/343342d3b8cd240ab4cdf5a6bc64a3a05fb15a9f) |
 
-The code on `main` is newer than build 14.2: it can also load maps that a server sends as
-ngmap. That is in no build yet, and was not in the one that ran on the console.
+The code on `main` is newer than build 14.2. It can also load maps that a server sends as
+ngmap, and it follows the protocol standard better:
+
+- A flashlight goes out when its player gets a new life.
+- Players, dead bodies, tents and the intel hide the glare of a lamp, as blocks already did.
+- A name that the server asks for on a marked player shows even with "Name tags" off.
+- A change of team that a server should not send no longer ends the game.
+- A beam that a server sends before the first map is kept.
+
+None of this is in a build yet, or was in the one that ran on the console.
 
 All builds up to 9.1 freeze when anything goes wrong, for example when a server ends the
 connection or throws one out, instead of saying so.

@@ -41,6 +41,13 @@ namespace ps2 {
 		          const Corpses &corpses, const SurfaceMap &surface, const Atmosphere &atmosphere,
 		          int hidden, float distance) const;
 
+		/**
+		 * Whether a player, a dead body, a tent or the intel is on the way from `from` to `to`.
+		 * @param viewer and @param other are players who do not count, or -1.
+		 */
+		bool IsInWay(spades::client::World &world, const Corpses &corpses, spades::Vector3 from,
+		             spades::Vector3 to, int viewer, int other) const;
+
 		/** One player, wherever they are. */
 		void DrawBody(ModelRenderer &renderer, const Camera &cam, spades::client::World &world,
 		              spades::client::Player &player) const;
@@ -66,5 +73,7 @@ namespace ps2 {
 		                 const Parts &parts, Fn draw) const;
 		void DrawObjects(ModelRenderer &renderer, const Camera &cam, spades::client::World &world,
 		                 const SurfaceMap &surface, float distance) const;
+		/** Calls `draw` with each flag and base: its model, place, size and colour. */
+		template <class Fn> void ForEachObject(spades::client::World &world, Fn draw) const;
 	};
 } // namespace ps2

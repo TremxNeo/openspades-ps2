@@ -1540,11 +1540,20 @@ namespace spades {
 					// FIXME: use of "clip ammo" and "reserve ammo"?
 				} break;
 				case PacketTypeChangeTeam: {
+#ifdef OPENSPADES_PS2
+					// A server is not meant to send this. If one does, say with 255 as a client
+					// asks to watch, it must not end the game: ZeroSpades ignores all of it.
+					stmp::optional<Player &> p = GetPlayerOrNull(reader.ReadByte());
+					const int team = reader.ReadByte();
+					if (p && team <= 2)
+						p->SetTeam(team);
+#else
 					Player &p = GetPlayer(reader.ReadByte());
 					int team = reader.ReadByte();
 					if (team < 0 || team > 2)
 						SPRaise("Received invalid team: %d", team);
 					p.SetTeam(team);
+#endif
 				} break;
 				case PacketTypeChangeWeapon:
 					// Servers send this with any number. The next life comes with Create Player,
@@ -1970,9 +1979,14 @@ namespace spades {
 		void NetClient::HandleFlashlightPacket(NetPacketReader &reader) {
 			SPADES_MARK_FUNCTION();
 			const std::size_t length = reader.GetData().size();
-			if (!ServerSwitchesFlashlights() || length < 2 || !GetWorld())
+			if (!ServerSwitchesFlashlights() || length < 2)
 				return;
-			switch (reader.ReadByte()) {
+			const int kind = reader.ReadByte();
+			// A beam holds for the whole connection, and may come before the first map does. All
+			// else is about players in a world.
+			if (kind != FlashlightPacketTypeLightConfig && !GetWorld())
+				return;
+			switch (kind) {
 				case FlashlightPacketTypeLight: {
 					if (length < 4)
 						break;

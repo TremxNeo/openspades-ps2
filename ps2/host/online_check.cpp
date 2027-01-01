@@ -397,10 +397,26 @@ int CheckExtensions(const char *address, const Assets &assets, HostGfx &gfx,
 	};
 	start(b, "Somebody");
 	Check(join(b), "one player joins");
+	if (b.IsIn()) {
+		// A server can give somebody a new life without killing them first, and then says
+		// nothing about their light. exttest.py does that when it goes on for the second time.
+		for (int i = 0; i < 3; i++) {
+			b.pad.buttons = ButtonRight;
+			wait(0.02f, [] { return false; });
+			b.pad.buttons = 0;
+			wait(0.2f, [] { return false; });
+		}
+		Check(b.game->HasFlashlight(), "the light is on");
+		Check(wait(3.f, [&] { return !b.game->HasFlashlight(); }) &&
+		        b.game->GetFlashlights().CountLit() == 0 && b.P().IsAlive(),
+		      "and off with a new life");
+	}
 	start(a, "Extensions");
 	Check(join(a), "and the one who gets everything");
 	if (!a.IsIn() || !b.IsIn())
 		return failures;
+	Check(a.game->GetFlashlights().GetBeam(31).reach == 11,
+	      "a beam that the server sent before the map is kept");
 
 	const auto tap = [&](Person &p, uint32_t button) {
 		p.pad.buttons = button;

@@ -298,7 +298,7 @@ namespace ps2 {
 
 	/** `FlashlightGlare`, for daylight. */
 	void Flashlights::DrawLamp(Gfx &gfx, const Camera &cam, Light &light, const Beam &beam,
-	                           const GameMap &map, const Atmosphere &atmosphere, Vector3 lamp,
+	                           const Standing &standing, const Atmosphere &atmosphere, Vector3 lamp,
 	                           Vector3 front, float dt) {
 		const Vector3 v = cam.ToView(lamp);
 		const Vector3 way = MakeVector3(cam.x, cam.y, cam.z) - lamp;
@@ -307,8 +307,12 @@ namespace ps2 {
 		if (v.z < 0.2f || facing <= 0.f || !beam.reach || !beam.cone)
 			return;
 
-		const GameMap::RayCastResult wall = FindWall(map, lamp, way);
-		const bool visible = !wall.hit || (wall.hitPos - lamp).GetPoweredLength() >= way.GetPoweredLength();
+		const GameMap::RayCastResult wall = FindWall(*standing.world.GetMap(), lamp, way);
+		// Nobody may be given away by a lamp that one cannot see.
+		const bool visible =
+		  (!wall.hit || (wall.hitPos - lamp).GetPoweredLength() >= way.GetPoweredLength()) &&
+		  !standing.bodies.IsInWay(standing.world, standing.corpses, lamp,
+		                           MakeVector3(cam.x, cam.y, cam.z), standing.viewer, light.player);
 		light.shown += ((visible ? 1.f : 0.f) - light.shown) * (1.f - expf(dt * -30.f));
 
 		const float reaches = distance / beam.reach;
@@ -450,14 +454,14 @@ namespace ps2 {
 		return sum;
 	}
 
-	void Flashlights::DrawLamps(Gfx &gfx, const Camera &cam, World &world,
+	void Flashlights::DrawLamps(Gfx &gfx, const Camera &cam, const Standing &standing,
 	                            const Atmosphere &atmosphere) {
 		const float dt = sinceDrawn;
 		sinceDrawn = 0.f;
 		for (const Place &place : places) {
 			Light &light = lights[place.light];
-			DrawLamp(gfx, cam, light, GetBeam(light.player), *world.GetMap(), atmosphere, place.lamp, place.front,
-			         dt);
+			DrawLamp(gfx, cam, light, GetBeam(light.player), standing, atmosphere, place.lamp,
+			         place.front, dt);
 		}
 	}
 } // namespace ps2

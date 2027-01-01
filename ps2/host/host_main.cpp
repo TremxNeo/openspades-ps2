@@ -188,7 +188,7 @@ int main(int argc, char **argv) {
 	CheckNGMap(vxl);
 	CheckServerParts(s.gfx, assets, s.out);
 	CheckNight(vxl, s.gfx, assets, s.out);
-	CheckWorld(vxl, s.gfx, s.out);
+	CheckWorld(vxl, assets, s.gfx, s.out);
 	CheckApp(vxl, assets, s.gfx, s.out);
 
 	s.game.reset(new OfflineGame(vxl.data(), vxl.size(), s.settings, assets, s.audio));

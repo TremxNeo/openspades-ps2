@@ -592,6 +592,28 @@ namespace ps2 {
 		return pose;
 	}
 
+	bool Corpse::IsInWay(Vector3 from, Vector3 way) const {
+		/** More than any part of it is from its middle, and about how thick it is. */
+		constexpr float Reach = 2.5f, Thick = 0.25f;
+		if (PoweredDistanceToLine(GetCenter(), from, way) > Reach * Reach)
+			return false;
+		const Vector3 start = from - MakeVector3(origin);
+		const auto at = [&](NodeType n) { return nodes[n].position; };
+		const Vector3 shoulders = (at(Torso1) + at(Torso2)) * .5f,
+		              hips = (at(Torso3) + at(Torso4)) * .5f;
+		const Vector3 bones[][2] = {
+		  {at(Torso1), at(Torso4)}, {at(Torso2), at(Torso3)}, {shoulders, hips},
+		  {at(Torso1), at(Arm1)},   {at(Torso2), at(Arm2)},   {at(Torso3), at(Leg1)},
+		  {at(Torso4), at(Leg2)},   {shoulders, at(Head)}};
+		// along each bone, in steps that are shorter than it is thick
+		for (const auto &bone : bones)
+			for (int i = 0; i <= 4; i++)
+				if (PoweredDistanceToLine(bone[0] + (bone[1] - bone[0]) * (i * .25f), start, way) <
+				    Thick * Thick)
+					return true;
+		return false;
+	}
+
 	Corpse &Corpses::Add(Player &player) {
 		corpses.emplace_back(new Corpse(player));
 		return *corpses.back();
