@@ -22,6 +22,8 @@ import zipfile
 import numpy
 from PIL import Image, ImageDraw, ImageFont
 
+import button_icons
+
 MODELS = [
     ("Arm", "Models/Player/Arm.kv6"),
     ("UpperArm", "Models/Player/UpperArm.kv6"),
@@ -179,16 +181,20 @@ class Sheet:
 
     def __init__(self):
         self.image = Image.new("RGBA", (SHEET_SIZE, SHEET_SIZE), (255, 255, 255, 0))
-        # for each column, the first line below everything that is in it
-        self.filled = [0] * SHEET_SIZE
+        self.taken = numpy.zeros((SHEET_SIZE, SHEET_SIZE), dtype=numpy.int32)
 
     def add(self, picture):
-        # a clear pixel all around, because the GS filters across the border
+        # A clear pixel all around, because the GS filters across the border. Neighbours
+        # share it.
         w, h = picture.size
-        y, x = min((max(self.filled[x:x + w + 2]), x) for x in range(SHEET_SIZE - w - 1))
-        if y + h + 2 > SHEET_SIZE:
+        # how much is taken above and left of each corner, and so in each possible place
+        sums = numpy.pad(self.taken.cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0)))
+        full, tall, wide = sums[h + 2:, w + 2:], sums[:-h - 2, w + 2:], sums[h + 2:, :-w - 2]
+        free = numpy.argwhere(full - tall - wide + sums[:-h - 2, :-w - 2] == 0)
+        if not len(free):
             raise SystemExit("the picture sheet is full")
-        self.filled[x:x + w + 2] = [y + h + 2] * (w + 2)
+        y, x = map(int, free[0])  # the highest one
+        self.taken[y + 1:y + h + 1, x + 1:x + w + 1] = 1
         self.image.paste(picture, (x + 1, y + 1))
         return x + 1, y + 1, w, h
 
@@ -219,7 +225,7 @@ def crop(picture, threshold=8):
     return picture.crop(box), box
 
 
-def make_sheet(sources):
+def make_sheet(sources, buttons):
     sheet = Sheet()
     out = []
 
@@ -228,7 +234,8 @@ def make_sheet(sources):
 
     # the text font (OpenSpades uses it at 16 pixels; a TV needs a little more)
     size, ascent = 18, 15
-    font = ImageFont.truetype(io.BytesIO(sources.read("Gfx/Fonts/AlteDIN1451.ttf")), size)
+    font_data = sources.read("Gfx/Fonts/AlteDIN1451.ttf")
+    font = ImageFont.truetype(io.BytesIO(font_data), size)
     glyphs = []
     # ASCII, and then what Western European languages need
     codes = [*range(32, 127), *range(0xa1, 0x100)]
@@ -322,6 +329,12 @@ def make_sheet(sources):
     rect("WhiteRect", sheet.add(Image.new("RGBA", (4, 4), (255, 255, 255, 255))))
     rect("BaseRect", sheet.add(sources.image("Gfx/Map/CommandPost.png")))
     rect("IntelRect", sheet.add(sources.image("Gfx/Map/Intel.png")))
+    names = button_icons.read_names(buttons)
+    out.append("\t/** From U+E000, in the order of button_icons.h. */")
+    out.append(f"\tconstexpr SheetRect ButtonIcons[{len(names)}] = {{")
+    out += [f"\t\t{{{', '.join(map(str, sheet.add(button_icons.draw(name, font_data))))}}},"
+            for name in names]
+    out.append("\t};")
     return sheet, out
 
 
@@ -337,11 +350,12 @@ def main():
     parser.add_argument("--resources", required=True)
     parser.add_argument("--pak", required=True)
     parser.add_argument("--adpenc", required=True)
+    parser.add_argument("--buttons", required=True, help="src/button_icons.h")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
     sources = Sources(args.resources, args.pak)
-    sheet, layout = make_sheet(sources)
+    sheet, layout = make_sheet(sources, args.buttons)
     blobs = [sheet.pack(), make_logo(sources)]
     blobs += [sources.read(path) for _, path in MODELS]
     with tempfile.TemporaryDirectory() as folder:
@@ -381,7 +395,7 @@ def main():
         f.write("\n".join(lines))
 
     print(f"assets: {len(blobs)} files, sounds {sounds // 1024} KiB, "
-          f"sheet filled to line {max(sheet.filled)}")
+          f"sheet filled by {100 * sheet.taken.mean():.0f}%")
 
 
 if __name__ == "__main__":

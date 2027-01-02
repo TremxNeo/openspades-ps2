@@ -6,6 +6,7 @@
 #include <exception>
 #include <vector>
 
+#include "button_icons.h"
 #include "controls_screen.h"
 #include "language.h"
 #include "offline_game.h"
@@ -236,7 +237,8 @@ namespace ps2 {
 				case Screen::Settings: menu.Draw(gfx, settings); break;
 				case Screen::Controls:
 					DrawControls(gfx, settings.IsWide(), true);
-					DrawTextCentered(gfx, center, ControlsEnd + 22.f, Tr("Circle: back"), Grey);
+					DrawTextCentered(gfx, center, ControlsEnd + 22.f, Tr(ICON_CIRCLE " back"),
+					                 Grey);
 					break;
 				case Screen::Credits: DrawCredits(gfx); break;
 			}
@@ -292,7 +294,7 @@ namespace ps2 {
 		y += 14.f;
 		for (int i = 0; i < Count; i++, y += RowHeight)
 			DrawTextCentered(gfx, center, y, lines[i], i == 0 ? Yellow : White);
-		DrawTextCentered(gfx, center, y + 8.f, Tr("Circle: back"), Grey);
+		DrawTextCentered(gfx, center, y + 8.f, Tr(ICON_CIRCLE " back"), Grey);
 	}
 
 	void App::DrawMessage(Gfx &gfx) {
@@ -325,6 +327,6 @@ namespace ps2 {
 			DrawTextCentered(gfx, center, y, FitText(line, W - 24.f).c_str(), White);
 			y += RowHeight;
 		}
-		DrawTextCentered(gfx, center, y + 8.f, Tr("Cross: go on"), Grey);
+		DrawTextCentered(gfx, center, y + 8.f, Tr(ICON_CROSS " go on"), Grey);
 	}
 } // namespace ps2

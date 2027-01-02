@@ -13,6 +13,7 @@
 #include <Client/Weapon.h>
 #include <Core/MemoryStream.h>
 
+#include "button_icons.h"
 #include "tint.h"
 
 using spades::Handle;
@@ -37,7 +38,7 @@ namespace ps2 {
 	                         const Assets &assets, Audio &audio)
 	    : Game(Menu::Context::Offline, settings, assets, audio),
 	      blastPosition(MakeVector3(0, 0, 0)) {
-		hudState.hint = "Select: controls   Start: menu";
+		hudState.hint = ICON_SELECT " controls   " ICON_START " menu";
 		auto properties =
 		  std::make_shared<spades::client::GameProperties>(spades::ProtocolVersion::v075);
 		std::unique_ptr<World> world(new World(properties));

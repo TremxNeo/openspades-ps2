@@ -6,6 +6,7 @@
 #include <cmath>
 #include <vector>
 
+#include "button_icons.h"
 #include "language.h"
 #include "ui.h"
 
@@ -149,42 +150,34 @@ namespace ps2 {
 
 		struct Label {
 			float y;
-			/** The second part of the line follows the button's name. */
 			const char *button, *use;
 		};
 		constexpr float LeftX = 34.f, RightX = 446.f;
-		constexpr Label LeftLabels[] = {{96, "L2", "Place, aim, dig down"},
-		                                {136, "L1", "Previous item"},
-		                                {162, "D-pad", ""},
-		                                {179, "Up", "Map"},
-		                                {196, "Left", "Small map size"},
-		                                {213, "Right", "Flashlight"},
-		                                {230, "Down", "Block colour"},
-		                                {262, "Left stick", "Move"},
-		                                {279, "Lightly", "Walk quietly"},
-		                                {296, "Press (L3)", "Sprint"}};
-		constexpr Label RightLabels[] = {{96, "R2", "Shoot, dig, throw"},
-		                                 {136, "R1", "Next item"},
-		                                 {170, "Triangle", "Spade / block"},
-		                                 {187, "Circle", "Crouch"},
-		                                 {204, "Cross", "Jump"},
-		                                 {221, "Square", "Reload, copy"},
-		                                 {238, "", "a block's colour"},
-		                                 {262, "Right stick", "Look"},
-		                                 {279, "Press (R3)", "Quick"},
-		                                 {296, "", "messages (hold it)"}};
-
-		/** What is printed on the controller stays as it is. */
-		const char *Translated(const char *button) {
-			return (button[0] == 'L' || button[0] == 'R') && button[1] >= '0' && button[1] <= '9'
-			         ? button
-			         : Tr(button);
-		}
+		constexpr Label LeftLabels[] = {{96, ICON_L2, "Place, aim, dig down"},
+		                                {136, ICON_L1, "Previous item"},
+		                                {166, ICON_DPAD_UP, "Map"},
+		                                {186, ICON_DPAD_LEFT, "Small map size"},
+		                                {206, ICON_DPAD_RIGHT, "Flashlight"},
+		                                {226, ICON_DPAD_DOWN, "Block colour"},
+		                                {260, ICON_LSTICK, "Move"},
+		                                {278, "", "Lightly: sneak"},
+		                                {298, ICON_L3, "Sprint"}};
+		constexpr Label RightLabels[] = {{96, ICON_R2, "Shoot, dig, throw"},
+		                                 {136, ICON_R1, "Next item"},
+		                                 {166, ICON_TRIANGLE, "Spade / block"},
+		                                 {186, ICON_CIRCLE, "Crouch"},
+		                                 {206, ICON_CROSS, "Jump"},
+		                                 {226, ICON_SQUARE, "Reload, copy"},
+		                                 {243, "", "a block's colour"},
+		                                 {264, ICON_RSTICK, "Look"},
+		                                 {284, ICON_R3, "Quick messages"},
+		                                 {301, "", "(hold it)"}};
 
 		void DrawLabel(Gfx &gfx, float x, const Label &label) {
-			using namespace colors;
-			const float width = DrawText(gfx, x, label.y, Translated(label.button), Yellow);
-			DrawText(gfx, width > 0.f ? x + width + 7.f : x, label.y, Tr(label.use), White);
+			// the texts begin below each other
+			constexpr float TextX = 30.f;
+			DrawText(gfx, x, label.y, label.button, colors::White);
+			DrawText(gfx, x + TextX, label.y, Tr(label.use), colors::White);
 		}
 
 		/** From (x0, y0) sideways to x1, and then to y1. The ends have a dot. */
@@ -208,32 +201,37 @@ namespace ps2 {
 		for (const Label &label : RightLabels)
 			DrawLabel(gfx, RightX, label);
 		// the front buttons, the crosses, and the sticks
-		Point(gfx, 217.f, 104.f, 258.f, 133.f);
+		Point(gfx, 222.f, 104.f, 258.f, 133.f);
 		Point(gfx, 440.f, 104.f, 382.f, 133.f);
-		Point(gfx, 166.f, 144.f, 236.f, 144.f);
+		Point(gfx, 174.f, 144.f, 236.f, 144.f);
 		Point(gfx, 440.f, 144.f, 404.f, 144.f);
-		Point(gfx, 150.f, 186.f, 232.f, 186.f);
+		Point(gfx, 186.f, 186.f, 232.f, 186.f);
 		Point(gfx, 440.f, 186.f, 412.f, 186.f);
 		Point(gfx, 165.f, 270.f, 288.f, 226.f);
 		Point(gfx, 440.f, 270.f, 352.f, 226.f);
 
 		const char *const select = Tr(online ? "Scores, chat" : "This page");
-		DrawTextRight(gfx, MiddleX - 8.f, 59.f, "Select", Yellow);
+		DrawTextRight(gfx, MiddleX - 8.f, 59.f, ICON_SELECT, White);
 		DrawTextRight(gfx, MiddleX - 8.f, 59.f + LineHeight, select, White);
-		DrawText(gfx, MiddleX + 8.f, 59.f, "Start", Yellow);
+		DrawText(gfx, MiddleX + 8.f, 59.f, ICON_START, White);
 		DrawText(gfx, MiddleX + 8.f, 59.f + LineHeight, Tr("Menu"), White);
 		Point(gfx, MiddleX - 15.f, 95.f, MiddleX - 15.f, 186.f);
 		Point(gfx, MiddleX + 15.f, 95.f, MiddleX + 15.f, 186.f);
 
 		DrawTextCentered(gfx, MiddleX, 326.f,
-		                 Tr("With a block in your hands, hold R2 and move to build a line."), White);
+		                 Tr("With a block in your hands, hold " ICON_R2 " and move to build a line."),
+		                 White);
 		DrawTextCentered(gfx, MiddleX, 326.f + LineHeight,
-		                 Tr("Quick messages on a touch screen: tap R3, right stick, then Cross."), White);
+		                 Tr("Quick messages on a touch screen: tap " ICON_R3 ", " ICON_RSTICK
+		                    ", then " ICON_CROSS),
+		                 White);
 		DrawTextCentered(gfx, MiddleX, 326.f + 2.f * LineHeight,
-		                 Tr("Select + Square: hide the display, for pictures and videos."), White);
+		                 Tr(ICON_SELECT " + " ICON_SQUARE " hide the display, for pictures and videos."),
+		                 White);
 		if (online)
 			DrawTextCentered(gfx, MiddleX, 326.f + 3.f * LineHeight,
-			                 Tr("For servers: D-pad down is a PC's E key, Select + R1 is V."),
+			                 Tr("For servers: " ICON_DPAD_DOWN " is a PC's E key, " ICON_SELECT
+			                    " + " ICON_R1 " is V."),
 			                 White);
 	}
 } // namespace ps2

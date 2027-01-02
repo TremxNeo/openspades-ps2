@@ -10,7 +10,10 @@
 #include "gfx.h"
 
 namespace ps2 {
-	/** Draws a line of text (UTF-8) with its shadow and returns its width. */
+	/**
+	 * Draws a line of text (UTF-8) and returns its width. The buttons of button_icons.h may be
+	 * in it. They keep their own colours, and only a black text makes them black, as a shadow.
+	 */
 	float DrawText(Gfx &gfx, float x, float y, const char *text, uint32_t color);
 	float TextWidth(const char *text);
 	void DrawTextCentered(Gfx &gfx, float centerX, float y, const char *text, uint32_t color);
@@ -18,7 +21,7 @@ namespace ps2 {
 	/** Cuts off what would be wider than `width`. */
 	std::string FitText(const std::string &text, float width);
 	/**
-	 * The font has the letters of Western Europe. Others lose their accents or become "?".
+	 * The font has the letters of Western Europe. Others become "?". Buttons stay.
 	 * A text that went through here does not change if it does so again.
 	 */
 	std::string PlainText(const std::string &text);

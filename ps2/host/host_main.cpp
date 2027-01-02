@@ -16,6 +16,7 @@
 #include <Client/Weapon.h>
 #include <Core/MemoryStream.h>
 
+#include "../src/button_icons.h"
 #include "../src/key_names.h"
 #include "../src/language.h"
 #include "../src/offline_game.h"
@@ -45,15 +46,19 @@ static void CheckTexts() {
 /** Servers name the keys of a PC; most of these are from scripts that servers use. */
 static void CheckKeyNames() {
 	static const char *const lines[][2] = {
-	  {"Press [E] to open", "Press [D-pad down] to open"},
-	  {"[e] open  [V] lock", "[D-pad down] open  [Select + R1] lock"},
-	  {"Press E to open, or press 'v'", "Press D-pad down to open, or press 'Select + R1'"},
-	  {"Use the E key", "Use the D-pad down key"},
-	  {"SCOPE and HOLD <V> (sneak) to launch", "SCOPE and HOLD <Select + R1> (sneak) to launch"},
-	  {"* Press V twice to SPOT an enemy", "* Press Select + R1 twice to SPOT an enemy"},
-	  {"Press V(sneak) to move up", "Press Select + R1(sneak) to move up"},
-	  {"Press the SNEAK key (V)", "Press the SNEAK key (Select + R1)"},
-	  {"Hold CTRL, press R, M and [SPACE]", "Hold Circle, press Square, M and [SPACE]"},
+	  {"Press [E] to open", "Press " ICON_DPAD_DOWN " to open"},
+	  {"[e] open  [V] lock", ICON_DPAD_DOWN " open  " ICON_SELECT " + " ICON_R1 " lock"},
+	  {"Press E to open, or press 'v'",
+	   "Press " ICON_DPAD_DOWN " to open, or press " ICON_SELECT " + " ICON_R1},
+	  {"Use the E key", "Use the " ICON_DPAD_DOWN " key"},
+	  {"SCOPE and HOLD <V> (sneak) to launch",
+	   "SCOPE and HOLD " ICON_SELECT " + " ICON_R1 " (sneak) to launch"},
+	  {"* Press V twice to SPOT an enemy",
+	   "* Press " ICON_SELECT " + " ICON_R1 " twice to SPOT an enemy"},
+	  {"Press V(sneak) to move up", "Press " ICON_SELECT " + " ICON_R1 "(sneak) to move up"},
+	  {"Press the SNEAK key (V)", "Press the SNEAK key (" ICON_SELECT " + " ICON_R1 ")"},
+	  {"Hold CTRL, press R, M and [SPACE]",
+	   "Hold " ICON_CIRCLE ", press " ICON_SQUARE ", M and [SPACE]"},
 	  // these are not about keys
 	  {"Sector E3 is claimed (E)", "Sector E3 is claimed (E)"},
 	  {"[F] Eve pressed on, vs. R", "[F] Eve pressed on, vs. R"},
@@ -71,8 +76,8 @@ static void CheckKeyNames() {
 			std::printf("     \"%s\" became \"%s\"\n", line[0], shown.c_str());
 		right = right && shown == line[1];
 	}
-	Check(right, "servers' texts name the buttons instead of a PC's keys");
-	Check(WithButtons("Press [E] to open", true) == "Press [Square] to open",
+	Check(right, "servers' texts show the buttons instead of a PC's keys");
+	Check(WithButtons("Press [E] to open", true) == "Press " ICON_SQUARE " to open",
 	      "with a block in one's hands, too");
 }
 

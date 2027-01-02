@@ -25,6 +25,7 @@
 #include "app.h"
 #include "assets.h"
 #include "audio_ps2.h"
+#include "button_icons.h"
 #include "gfx_ps2.h"
 #include "language.h"
 #include "memory_card.h"
@@ -140,8 +141,9 @@ namespace {
 		gfx.Rect(0, 0, ViewW, ViewH, RGBA(0, 0, 0));
 		DrawTextCentered(gfx, center, 236.f, Tr(what), colors::Grey);
 		DrawTextCentered(gfx, center, 272.f,
-		                 Tr(progressive ? "Hold Triangle at the start for interlaced video."
-		                                : "Interlaced"),
+		                 Tr(progressive
+		                      ? "Hold " ICON_TRIANGLE " at the start for interlaced video."
+		                      : "Interlaced"),
 		                 colors::Grey);
 		gfx.End();
 	}

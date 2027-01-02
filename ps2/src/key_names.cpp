@@ -4,7 +4,8 @@
 #include <cctype>
 #include <cstring>
 
-#include "language.h"
+#include "button_icons.h"
+
 
 namespace ps2 {
 	namespace {
@@ -14,9 +15,11 @@ namespace ps2 {
 			bool scripted;
 		};
 		constexpr Key Keys[] = {
-		  {"E", "D-pad down", true},    {"V", "Select + R1", true}, {"R", "Square", false},
-		  {"F", "D-pad right", false},  {"M", "D-pad up", false}, {"SPACEBAR", "Cross", false},
-		  {"SPACE", "Cross", false},    {"CTRL", "Circle", false}, {"SHIFT", "L3", false},
+		  {"E", ICON_DPAD_DOWN, true}, {"V", ICON_SELECT " + " ICON_R1, true},
+		  {"R", ICON_SQUARE, false},   {"F", ICON_DPAD_RIGHT, false},
+		  {"M", ICON_DPAD_UP, false},  {"SPACEBAR", ICON_CROSS, false},
+		  {"SPACE", ICON_CROSS, false}, {"CTRL", ICON_CIRCLE, false},
+		  {"SHIFT", ICON_L3, false},
 		};
 
 		/** Letters of other alphabets have several bytes, all of them from 0x80. */
@@ -45,18 +48,20 @@ namespace ps2 {
 			return text.substr(start, end - start);
 		}
 
+		bool IsPair(char open, char close) {
+			for (const char *pair : {"[]", "<>", "()", "''", "\"\""})
+				if (open == pair[0] && close == pair[1])
+					return true;
+			return false;
+		}
+
 		/** Is what lies from `start` to `end` the name of a key, or just a letter? */
 		bool IsMeant(const std::string &text, std::size_t start, std::size_t end, bool scripted) {
-			static const char *const pairs[] = {"[]", "<>", "()", "''", "\"\""};
 			bool brackets = false;
-			for (const char *pair : pairs) {
-				if (start > 0 && end < text.size() && text[start - 1] == pair[0] &&
-				    text[end] == pair[1]) {
-					brackets = pair[0] == '[' || pair[0] == '<';
-					start--;
-					end++;
-					break;
-				}
+			if (start > 0 && end < text.size() && IsPair(text[start - 1], text[end])) {
+				brackets = text[start - 1] == '[' || text[start - 1] == '<';
+				start--;
+				end++;
 			}
 			if (brackets && scripted)
 				return true;
@@ -89,12 +94,14 @@ namespace ps2 {
 				continue;
 			}
 			// D-pad down is for choosing a colour then, and Square copies one
-			const char *const button =
-			  holdsBlock && !strcmp(found->name, "E") ? "Square" : found->button;
-			// what is printed on the controller stays as it is
-			const bool printed = !strcmp(button, "L3") || !strcmp(button, "Select + R1");
-			out += printed ? button : Tr(button);
-			i += strlen(found->name);
+			const std::size_t end = i + strlen(found->name);
+			// a picture needs nothing around it
+			const bool framed = i > 0 && end < text.size() && text[i - 1] != '(' &&
+			                    IsPair(text[i - 1], text[end]);
+			if (framed)
+				out.pop_back();
+			out += holdsBlock && !strcmp(found->name, "E") ? ICON_SQUARE : found->button;
+			i = framed ? end + 1 : end;
 		}
 		return out;
 	}

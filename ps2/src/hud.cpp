@@ -12,8 +12,8 @@
 #include <Client/Weapon.h>
 
 #include "assets.h"
+#include "button_icons.h"
 #include "controls_screen.h"
-
 #include "language.h"
 #include "ui.h"
 
@@ -168,7 +168,8 @@ namespace ps2 {
 			// long enough to read it, and gone before the video gets interesting
 			if (state.hiddenTime < 2.5f && !state.showHelp)
 				DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.7f,
-				                 Tr("Select + Square shows the display again"), White);
+				                 Tr(ICON_SELECT " + " ICON_SQUARE " shows the display again"),
+				                 White);
 			DrawMessages(gfx, state);
 			return;
 		}
@@ -332,7 +333,7 @@ namespace ps2 {
 		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop, text.c_str(), White);
 		text = Say("Next gun: {0}", Tr(state.nextGun));
 		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop + 24.f, text.c_str(), Tint(1.f, 1.f, .5f));
-		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop + 42.f, Tr("D-pad left / right: change it"),
+		DrawTextCentered(gfx, ViewW * 0.5f, DeadTop + 42.f, Tr(ICON_DPAD_LEFT_RIGHT " change it"),
 		                 Tint(.7f, .7f, .7f));
 	}
 
@@ -412,7 +413,7 @@ namespace ps2 {
 				else if (clip == 0 && stock == 0)
 					message = "Out of Ammo";
 				else if (stock > 0 && clip < weapon.GetClipSize() / 4)
-					message = "Press [Square] to Reload";
+					message = "Press " ICON_SQUARE " to Reload";
 				break;
 			}
 		}
@@ -429,7 +430,7 @@ namespace ps2 {
 		const float left = Right - 84.f, top = Bottom - DigitHeight - 100.f;
 		if (choosing) {
 			gfx.Rect(left, top + 1.f, 86.f, 86.f, RGBA(128, 128, 128, 64));
-			const char *const hint = Tr("Right stick");
+			const char *const hint = Tr(ICON_RSTICK " choose");
 			DrawText(gfx, Right - TextWidth(hint), top - LineHeight - 2.f, hint, White);
 		}
 		// `Palette.png`: the plain and the selected frame, each as fill and outline

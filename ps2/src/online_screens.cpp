@@ -11,6 +11,7 @@
 #include <Client/Player.h>
 #include <Client/TCGameMode.h>
 
+#include "button_icons.h"
 #include "language.h"
 
 using spades::client::CTFGameMode;
@@ -80,7 +81,7 @@ namespace ps2 {
 	}
 
 	void TeamScreen::Draw(Gfx &gfx, World &world, const Settings &settings) const {
-		constexpr float W = 360.f, H = 214.f;
+		constexpr float W = 360.f, H = 197.f;
 		const float x = (ViewW - W) * 0.5f, center = ViewW * 0.5f;
 		float y = (ViewH - H) * 0.5f;
 		gfx.SetSqueeze(settings.IsWide() ? WideSqueeze : 1.f, center);
@@ -110,9 +111,12 @@ namespace ps2 {
 			                                         : White);
 		}
 		y += RowHeight + 14.f;
-		DrawText(gfx, x + 16.f, y, Tr("Up / down: team   Left / right: gun"), Grey);
-		DrawText(gfx, x + 16.f, y + SmallRowHeight,
-		         Tr(cancellable ? "Cross: go   Circle: back" : "Cross: go"), Grey);
+		const float width =
+		  DrawText(gfx, x + 16.f, y, Tr(ICON_DPAD_UP_DOWN " team   " ICON_DPAD_LEFT_RIGHT " gun"),
+		           Grey);
+		DrawText(gfx, x + 28.f + width, y,
+		         Tr(cancellable ? ICON_CROSS " go   " ICON_CIRCLE " back" : ICON_CROSS " go"),
+		         Grey);
 	}
 
 	namespace {
@@ -158,7 +162,9 @@ namespace ps2 {
 		}
 		gfx.Rect(LogLeft + 10.f, bottom - 27.f, LogW - 20.f, 1.f, Grey);
 		DrawText(gfx, LogLeft + 14.f, bottom - 22.f,
-		         Tr("Up / down: scroll   L1 / R1: a page   Square: answer   Circle: back"), Grey);
+		         Tr(ICON_DPAD_UP_DOWN " scroll   " ICON_L1 ICON_R1 " a page   " ICON_SQUARE
+		                             " answer   " ICON_CIRCLE " back"),
+		         Grey);
 	}
 
 	void DrawScores(Gfx &gfx, World &world, const Messages &messages, int ping, bool wide) {
@@ -221,10 +227,12 @@ namespace ps2 {
 			         FitText(Say("Watching: {0}", spectators), W - 180.f).c_str(), Grey);
 		messages.DrawHistory(gfx, Left + 14.f, bottom - 28.f, ChatLines);
 		if (messages.GetLogEnd() > 0)
-			DrawTextRight(gfx, Left + W - 14.f, listBottom, Tr("Up: chat log"), Grey);
+			DrawTextRight(gfx, Left + W - 14.f, listBottom, Tr(ICON_DPAD_UP " chat log"), Grey);
 		gfx.Rect(Left + 10.f, bottom - 27.f, W - 20.f, 1.f, Grey);
 		DrawText(gfx, Left + 14.f, bottom - 22.f,
-		         Tr("Square: talk to all   Triangle: to your team   Circle: close"), Grey);
+		         Tr(ICON_SQUARE " talk to all   " ICON_TRIANGLE " to your team   " ICON_CIRCLE
+		                        " close"),
+		         Grey);
 		char text[24];
 		std::snprintf(text, sizeof(text), "Ping %d", ping);
 		DrawTextRight(gfx, Left + W - 14.f, bottom - 22.f, text, White);

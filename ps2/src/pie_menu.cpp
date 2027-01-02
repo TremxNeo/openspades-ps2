@@ -11,6 +11,7 @@
 #include <Core/Math.h>
 
 #include "assets.h"
+#include "button_icons.h"
 #include "language.h"
 #include "ui.h"
 
@@ -296,9 +297,10 @@ namespace ps2 {
 				y += LineHeight;
 			}
 		} else if (tapped || (count > 1 && hintNeeded)) {
-			const char *const hint = !tapped      ? "L1 / R1: more"
-			                         : count > 1 ? "Cross: say it   Circle: close   L1 / R1: more"
-			                                     : "Cross: say it   Circle: close";
+			const char *const hint = !tapped      ? ICON_L1 ICON_R1 " more"
+			                         : count > 1 ? ICON_CROSS " say it   " ICON_CIRCLE
+			                                                  " close   " ICON_L1 ICON_R1 " more"
+			                                     : ICON_CROSS " say it   " ICON_CIRCLE " close";
 			DrawLabel(gfx, y, CenterX, Tr(hint), Shade(white, .8f * opacity), Shade(black, .7f * opacity));
 		}
 	}

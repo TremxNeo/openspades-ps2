@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "button_icons.h"
 #include "language.h"
 
 namespace ps2 {
@@ -131,7 +132,7 @@ namespace ps2 {
 		const float x = Left + 12.f, right = Left + Width - 12.f;
 		DrawText(gfx, x, y, title.c_str(), Grey);
 		if (!options.empty())
-			DrawTextRight(gfx, right, y, ("L1: " + options[option]).c_str(), Yellow);
+			DrawTextRight(gfx, right, y, (ICON_L1 " " + options[option]).c_str(), Yellow);
 		y += 22.f;
 		gfx.Rect(x, y, right - x, 24.f, RGBA(24, 24, 24, 0x80));
 		// the end of the text is what matters
@@ -152,7 +153,8 @@ namespace ps2 {
 					gfx.Rect(left, top - 1.f, columnWidth, rowHeight, Selected);
 				DrawText(gfx, left + 8.f, top, phrases[i], i == phrase ? Yellow : White);
 			}
-			DrawText(gfx, x, Top + Height - 24.f, Tr("Cross: say it   Select: type instead"), Grey);
+			DrawText(gfx, x, Top + Height - 24.f,
+			         Tr(ICON_CROSS " say it   " ICON_SELECT " type instead"), Grey);
 			return;
 		}
 
@@ -178,8 +180,10 @@ namespace ps2 {
 		}
 		y += KeyH + 6.f;
 		DrawText(gfx, x, y,
-		         Tr(numPhrases ? "Square: delete   R1: shift   Select: phrases   Start: done"
-		                       : "Square: delete   Triangle: space   R1: shift   Start: done"),
+		         Tr(numPhrases ? ICON_SQUARE " delete   " ICON_R1 " shift   " ICON_SELECT
+		                                 " phrases   " ICON_START " done"
+		                       : ICON_SQUARE " delete   " ICON_TRIANGLE " space   " ICON_R1
+		                                    " shift   " ICON_START " done"),
 		         Grey);
 	}
 } // namespace ps2

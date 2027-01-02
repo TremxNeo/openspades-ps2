@@ -1,6 +1,6 @@
 # How the game works, and what it takes from the console
 
-This is about build 14; 14.1 and 14.2 only fix some of its faults. [README.md](README.md) is the manual
+This is about build 14. The builds 14.1 to 14.3 change only little. [README.md](README.md) is the manual
 and says what is in which file. [BUILDS.md](BUILDS.md) lists all builds.
 
 1. [Resource use](#resource-use)
@@ -182,8 +182,8 @@ game compares its clock with the server's, so an emulator that runs too fast or 
 nobody faster online.
 
 **Display and menus.** The main menu, the server list, the settings and the keyboard on the
-screen were written for the controller. English, Spanish and Brazilian Portuguese are in one
-file, [`translations.txt`](translations.txt).
+screen were written for the controller, and show its buttons as pictures. English, Spanish and
+Brazilian Portuguese are in one file, [`translations.txt`](translations.txt).
 
 **Controls and aim assist.** The assist only slows the right stick down while the crosshair
 passes over an enemy that one can see. It never turns the view.

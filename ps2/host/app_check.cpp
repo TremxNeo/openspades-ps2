@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "../src/app.h"
+#include "../src/button_icons.h"
 #include "../src/language.h"
 #include "check.h"
 
@@ -394,6 +395,12 @@ void CheckApp(const std::vector<unsigned char> &vxl, const Assets &assets, HostG
 	Check(FitText("\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9", 40.f).find("\xc3.") ==
 	        std::string::npos,
 	      "no letter is cut in half");
+	const std::string buttons = ICON_CROSS " go   " ICON_DPAD_UP_DOWN;
+	Check(PlainText(buttons + "\xee\x80\xbf\xee\x81\x80\xee\x80") == buttons + "???" &&
+	        FitText(ICON_L1 ICON_L1 ICON_L1 ICON_L1, 70.f) == ICON_L1 ICON_L1 "..." &&
+	        TextWidth(ICON_L1 ICON_CROSS) == TextWidth(ICON_L1) + TextWidth(ICON_CROSS) &&
+	        TextWidth(ICON_L1) > TextWidth("L1"),
+	      "pictures of buttons are letters like all others");
 
 	// --- what is kept -----------------------------------------------------------------
 	Check(c.cardWrites == 1, "leaving the server list keeps it on the memory card");

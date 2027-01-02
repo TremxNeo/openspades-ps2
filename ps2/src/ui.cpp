@@ -8,6 +8,22 @@
 namespace ps2 {
 	namespace {
 		constexpr int NumAscii = '~' - ' ' + 1;
+		constexpr int NumButtons = sizeof(ButtonIcons) / sizeof(ButtonIcons[0]);
+		/** Between a button and what is beside it. */
+		constexpr float ButtonSpace = 1.f;
+
+		/** Goes on behind it if a button comes next (U+E000 and so on). Null if not. */
+		const SheetRect *NextButton(const char *&text) {
+			const auto byte = [&](int i) { return static_cast<unsigned char>(text[i]); };
+			if (byte(0) != 0xee || byte(1) != 0x80)
+				return nullptr;
+			const int button = byte(2) - 0x80;
+			if (button < 0 || button >= NumButtons)
+				return nullptr;
+			text += 3;
+			return &ButtonIcons[button];
+		}
+		static_assert(NumButtons <= 0x40, "the third byte says which one it is");
 
 		/** The picture of the next letter, or null if the font does not have it. */
 		const GlyphRect *NextGlyph(const char *&text) {
@@ -33,9 +49,12 @@ namespace ps2 {
 
 	float TextWidth(const char *text) {
 		float width = 0.f;
-		while (*text)
-			if (const GlyphRect *const g = NextGlyph(text))
+		while (*text) {
+			if (const SheetRect *const button = NextButton(text))
+				width += button->w + 2.f * ButtonSpace;
+			else if (const GlyphRect *const g = NextGlyph(text))
 				width += g->advance;
+		}
 		return width;
 	}
 
@@ -43,7 +62,16 @@ namespace ps2 {
 		const float start = x;
 		x = floorf(x);
 		y = floorf(y);
+		// the capital letters are between line 3 and line 15
+		constexpr float Middle = 9.f;
+		const uint32_t buttonColor = color & 0xffffffU ? (color & 0xff000000U) | 0x808080U : color;
 		while (*text) {
+			if (const SheetRect *const b = NextButton(text)) {
+				gfx.Image(x + ButtonSpace, y + Middle - (b->h >> 1), b->w, b->h, b->x, b->y, b->w,
+				          b->h, buttonColor);
+				x += b->w + 2.f * ButtonSpace;
+				continue;
+			}
 			const GlyphRect *const g = NextGlyph(text);
 			if (!g)
 				continue;
@@ -80,9 +108,9 @@ namespace ps2 {
 				length++;
 			const std::string letter = text.substr(i, length);
 			i += length;
-			const char *rest = letter.c_str();
+			const char *rest = letter.c_str(), *button = rest;
 			const GlyphRect *const g = c < 0x80 ? nullptr : NextGlyph(rest);
-			if (c < 0x80 || (g && g->w && !*rest))
+			if (c < 0x80 || (g && g->w && !*rest) || (NextButton(button) && !*button))
 				out += letter;
 			else if (c >= 0xc0) // 0x80 to 0xbf only continue a letter
 				out += letter == "\u00a0" ? ' ' : '?';

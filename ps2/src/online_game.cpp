@@ -17,6 +17,7 @@
 #include <Client/Weapon.h>
 #include <Core/Exception.h>
 
+#include "button_icons.h"
 #include "key_names.h"
 #include "language.h"
 #include "map_loader.h"
@@ -147,7 +148,7 @@ namespace ps2 {
 			gfx.Rect(center - BarWidth * 0.5f + (BarWidth - 40.f) * at, 214.f, 40.f, 8.f, Grey);
 		}
 		if (endReason.empty())
-			DrawTextCentered(gfx, center, 244.f, Tr("Circle: cancel"), Grey);
+			DrawTextCentered(gfx, center, 244.f, Tr(ICON_CIRCLE " cancel"), Grey);
 	}
 
 	stmp::optional<World &> OnlineGame::GetWorld() {
@@ -180,7 +181,7 @@ namespace ps2 {
 		PrepareWorld();
 		for (int i = 0; i < 2; i++)
 			messages.SetTeamColor(i, world->GetTeam(i).color);
-		hudState.hint = "Select: scores and chat   Start: menu";
+		hudState.hint = ICON_SELECT " scores and chat   " ICON_START " menu";
 		hudState.online = true;
 		freePosition = MakeVector3(256, 256, 4);
 		freeVelocity = MakeVector3(0, 0, 0);
@@ -436,7 +437,8 @@ namespace ps2 {
 		if (player->IsSpectator()) {
 			Player *const watched = GetWatchedPlayer();
 			hudState.watched = watched ? Say("Watching {0}", NameOf(*watched))
-			                           : Tr("L1 / R1: watch a player   Start: join a team");
+			                           : Tr(ICON_L1 ICON_R1 " watch a player   " ICON_START
+			                                                " join a team");
 			return;
 		}
 		Player *const watched = GetWatchedPlayer();

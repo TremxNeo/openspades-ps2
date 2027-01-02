@@ -7,6 +7,7 @@
 
 #include <json/json.h>
 
+#include "button_icons.h"
 #include "language.h"
 
 namespace ps2 {
@@ -409,12 +410,13 @@ namespace ps2 {
 				if (state == State::Failed) {
 					lines.push_back("");
 					lines.push_back(
-					  Say("Next try in {0} s. Triangle tries again now.",
+					  Say("Next try in {0} s. " ICON_TRIANGLE " tries again now.",
 					      std::to_string(static_cast<int>(std::max(retry, 0.f)) + 1)));
 				}
 				if (state == State::Failed || state == State::NotFound) {
 					lines.push_back(
-					  Tr("Square: type the address of a server, and join it without the list."));
+					  Tr(ICON_SQUARE
+					     " type the address of a server, and join it without the list."));
 					lines.push_back("(" + network.GetDetails() + ")");
 				}
 				break;
@@ -477,7 +479,8 @@ namespace ps2 {
 			         length, Grey);
 		}
 		DrawText(gfx, NameX, Top + Height - 26.f,
-		         Tr("Cross: join   Square: address   Triangle: refresh   Select: sort   Circle: back"),
+		         Tr(ICON_CROSS " join   " ICON_SQUARE " address   " ICON_TRIANGLE
+		                       " refresh   " ICON_SELECT " sort   " ICON_CIRCLE " back"),
 		         Grey);
 	}
 } // namespace ps2

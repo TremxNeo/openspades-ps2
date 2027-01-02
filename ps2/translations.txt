@@ -1,6 +1,7 @@
 # What the game says, in English, Spanish and Brazilian Portuguese. UTF-8.
 # `tools/make_translations.py` turns this into a table for `src/language.cpp`.
 # {0} and {1} stand for names and numbers. Texts that servers send are not in here.
+# [CROSS] is a picture of that button, ICON_CROSS in `src/button_icons.h`.
 
 # --- the main menu ------------------------------------------------------------------
 Loading...
@@ -9,9 +10,9 @@ Loading...
 Loading sounds...
   es Cargando sonidos...
   pt Carregando sons...
-Hold Triangle at the start for interlaced video.
-  es Mantén Triángulo al arrancar para vídeo entrelazado.
-  pt Segure Triângulo ao iniciar para vídeo entrelaçado.
+Hold [TRIANGLE] at the start for interlaced video.
+  es Mantén [TRIANGLE] al arrancar para vídeo entrelazado.
+  pt Segure [TRIANGLE] ao iniciar para vídeo entrelaçado.
 Interlaced
   es Entrelazado
   pt Entrelaçado
@@ -39,12 +40,12 @@ Credits
 PlayStation 2 port. Not an official release.
   es Versión para PlayStation 2. No es oficial.
   pt Versão para PlayStation 2. Não é oficial.
-Circle: back
-  es Círculo: volver
-  pt Círculo: voltar
-Cross: go on
-  es X: seguir
-  pt X: continuar
+[CIRCLE] back
+  es [CIRCLE] volver
+  pt [CIRCLE] voltar
+[CROSS] go on
+  es [CROSS] seguir
+  pt [CROSS] continuar
 Plug a controller into port 1
   es Conecta un mando al puerto 1
   pt Conecte um controle na porta 1
@@ -209,12 +210,12 @@ Inverted
 Normal
   es Normal
   pt Normal
-Hold Circle
-  es Mantener Círculo
-  pt Segurar Círculo
-Press Circle
-  es Pulsar Círculo
-  pt Apertar Círculo
+Hold [CIRCLE]
+  es Mantener [CIRCLE]
+  pt Segurar [CIRCLE]
+Press [CIRCLE]
+  es Pulsar [CIRCLE]
+  pt Apertar [CIRCLE]
 Change sounds
   es Cambian el sonido
   pt Mudam o som
@@ -269,15 +270,15 @@ Going back in {0} seconds
 Can you see this well?
   es ¿Se ve bien?
   pt Dá para ver bem?
-Cross: keep it   Circle: go back
-  es X: dejar así   Círculo: volver
-  pt X: manter   Círculo: voltar
-L1 / R1: page   Cross: change   Circle: back
-  es L1 / R1: página   X: cambiar   Círculo: volver
-  pt L1 / R1: página   X: mudar   Círculo: voltar
-L1 / R1: page   Cross: change   Start: close
-  es L1 / R1: página   X: cambiar   Start: cerrar
-  pt L1 / R1: página   X: mudar   Start: fechar
+[CROSS] keep it   [CIRCLE] go back
+  es [CROSS] dejar así   [CIRCLE] volver
+  pt [CROSS] manter   [CIRCLE] voltar
+[L1][R1] page   [CROSS] change   [CIRCLE] back
+  es [L1][R1] página   [CROSS] cambiar   [CIRCLE] volver
+  pt [L1][R1] página   [CROSS] mudar   [CIRCLE] voltar
+[L1][R1] page   [CROSS] change   [START] close
+  es [L1][R1] página   [CROSS] cambiar   [START] cerrar
+  pt [L1][R1] página   [CROSS] mudar   [START] fechar
 
 # --- the list of servers ----------------------------------------------------------------
 The network is off.
@@ -352,9 +353,9 @@ Map
 Mode
   es Modo
   pt Modo
-Cross: join   Square: address   Triangle: refresh   Select: sort   Circle: back
-  es X: entrar   Cuadrado: IP   Triángulo: actualizar   Select: orden   Círculo: volver
-  pt X: entrar   Quadrado: IP   Triângulo: atualizar   Select: ordem   Círculo: voltar
+[CROSS] join   [SQUARE] address   [TRIANGLE] refresh   [SELECT] sort   [CIRCLE] back
+  es [CROSS] entrar   [SQUARE] dirección   [TRIANGLE] actualizar   [SELECT] orden   [CIRCLE] volver
+  pt [CROSS] entrar   [SQUARE] endereço   [TRIANGLE] atualizar   [SELECT] ordem   [CIRCLE] voltar
 The machine itself says that it has no network adapter. Every
   es La propia máquina dice que no tiene adaptador de red. Toda
   pt A própria máquina diz que não tem adaptador de rede. Todo
@@ -406,23 +407,23 @@ give out addresses (DHCP). uLaunchELF's network settings on
 a memory card work without that.
   es en una memory card funciona sin eso.
   pt em um memory card funcionam sem isso.
-Next try in {0} s. Triangle tries again now.
-  es Próximo intento en {0} s. Triángulo lo intenta ya.
-  pt Nova tentativa em {0} s. Triângulo tenta agora.
-Square: type the address of a server, and join it without the list.
-  es Cuadrado: escribe la dirección de un servidor y entra sin la lista.
-  pt Quadrado: digite o endereço de um servidor e entre sem a lista.
+Next try in {0} s. [TRIANGLE] tries again now.
+  es Próximo intento en {0} s. [TRIANGLE] lo intenta ya.
+  pt Nova tentativa em {0} s. [TRIANGLE] tenta agora.
+[SQUARE] type the address of a server, and join it without the list.
+  es [SQUARE] escribe la dirección de un servidor y entra sin la lista.
+  pt [SQUARE] digite o endereço de um servidor e entre sem a lista.
 
 # --- the display ------------------------------------------------------------------------
-Select + Square shows the display again
-  es Select + Cuadrado vuelve a mostrar la pantalla
-  pt Select + Quadrado mostra as informações de novo
-Select: controls   Start: menu
-  es Select: controles   Start: menú
-  pt Select: controles   Start: menu
-Select: scores and chat   Start: menu
-  es Select: puntos y chat   Start: menú
-  pt Select: placar e chat   Start: menu
+[SELECT] + [SQUARE] shows the display again
+  es [SELECT] + [SQUARE] vuelve a mostrar la pantalla
+  pt [SELECT] + [SQUARE] mostra as informações de novo
+[SELECT] controls   [START] menu
+  es [SELECT] controles   [START] menú
+  pt [SELECT] controles   [START] menu
+[SELECT] scores and chat   [START] menu
+  es [SELECT] puntos y chat   [START] menú
+  pt [SELECT] placar e chat   [START] menu
 You died. Back in {0}.
   es Has muerto. Vuelves en {0}.
   pt Você morreu. De volta em {0}.
@@ -432,9 +433,9 @@ You will be back soon.
 Next gun: {0}
   es Próxima arma: {0}
   pt Próxima arma: {0}
-D-pad left / right: change it
-  es Cruceta izquierda / derecha: cambiar
-  pt Direcional esquerda / direita: mudar
+[DPAD_LEFT_RIGHT] change it
+  es [DPAD_LEFT_RIGHT] cambiar
+  pt [DPAD_LEFT_RIGHT] mudar
 Out of Block
   es Sin bloques
   pt Sem blocos
@@ -447,12 +448,12 @@ Reloading
 Out of Ammo
   es Sin munición
   pt Sem munição
-Press [Square] to Reload
-  es Pulsa [Cuadrado] para recargar
-  pt Aperte [Quadrado] para recarregar
-Right stick
-  es Stick derecho
-  pt Stick direito
+Press [SQUARE] to Reload
+  es Pulsa [SQUARE] para recargar
+  pt Aperte [SQUARE] para recarregar
+[RSTICK] choose
+  es [RSTICK] elegir
+  pt [RSTICK] escolher
 Insufficient blocks.
   es No tienes suficientes bloques.
   pt Blocos insuficientes.
@@ -474,21 +475,9 @@ far
 off
   es no
   pt não
-D-pad left / right
-  es Cruceta izq. / der.
-  pt Direcional esq. / dir.
-D-pad up
-  es Cruceta arriba
-  pt Direcional cima
-D-pad right
-  es Cruceta derecha
-  pt Direcional direita
-D-pad down
-  es Cruceta abajo
-  pt Direcional baixo
-closes the map
-  es cierra el mapa
-  pt fecha o mapa
+[DPAD_UP] close
+  es [DPAD_UP] cerrar
+  pt [DPAD_UP] fechar
 
 # --- the controls screen; there is not much room beside the controller ----------------------
 Place, aim, dig down
@@ -497,21 +486,6 @@ Place, aim, dig down
 Previous item
   es Anterior
   pt Anterior
-D-pad
-  es Cruceta
-  pt Direcional
-Up
-  es Arriba
-  pt Cima
-Left
-  es Izq.
-  pt Esq.
-Right
-  es Der.
-  pt Dir.
-Down
-  es Abajo
-  pt Baixo
 Small map size
   es Mapa pequeño
   pt Mapa pequeno
@@ -521,21 +495,12 @@ Flashlight
 Block colour
   es Color de bloque
   pt Cor do bloco
-Left stick
-  es Stick izq.
-  pt Stick esq.
 Move
   es Andar
   pt Andar
-Lightly
-  es Suave
-  pt De leve
-Walk quietly
-  es Sin ruido
-  pt Sem barulho
-Press (L3)
-  es Pulsar (L3)
-  pt Apertar (L3)
+Lightly: sneak
+  es Suave: sin ruido
+  pt De leve: sem ruído
 Sprint
   es Correr
   pt Correr
@@ -545,24 +510,12 @@ Shoot, dig, throw
 Next item
   es Siguiente
   pt Próximo
-Triangle
-  es Triángulo
-  pt Triângulo
 Spade / block
   es Pala/bloque
   pt Pá / bloco
-Circle
-  es Círculo
-  pt Círculo
-Cross
-  es X
-  pt X
 Jump
   es Saltar
   pt Pular
-Square
-  es Cuadrado
-  pt Quadrado
 Reload, copy
   es Recargar,
   pt Recarregar,
@@ -572,15 +525,12 @@ a block's colour
 Look
   es Mirar
   pt Olhar
-Press (R3)
-  es Mantener (R3)
-  pt Segurar (R3)
-Quick
-  es Frases
-  pt Frases
-messages (hold it)
-  es rápidas
-  pt rápidas
+Quick messages
+  es Frases rápidas
+  pt Frases rápidas
+(hold it)
+  es (mantenlo)
+  pt (segure)
 Scores, chat
   es Puntos, chat
   pt Placar, chat
@@ -590,18 +540,18 @@ This page
 Menu
   es Menú
   pt Menu
-With a block in your hands, hold R2 and move to build a line.
-  es Con un bloque en la mano, mantén R2 y muévete para hacer una línea.
-  pt Com um bloco na mão, segure R2 e ande para construir uma linha.
-Quick messages on a touch screen: tap R3, right stick, then Cross.
-  es Frases en pantalla táctil: toca R3, stick derecho y luego X.
-  pt Frases em tela de toque: toque R3, stick direito e X.
-Select + Square: hide the display, for pictures and videos.
-  es Select + Cuadrado: oculta los datos, para fotos y vídeos.
-  pt Select + Quadrado: esconde as informações, para fotos e vídeos.
-For servers: D-pad down is a PC's E key, Select + R1 is V.
-  es Para servidores: cruceta abajo es la tecla E de un PC, y Select + R1 es V.
-  pt Para servidores: direcional baixo é a tecla E de um PC, e Select + R1 é V.
+With a block in your hands, hold [R2] and move to build a line.
+  es Con un bloque en la mano, mantén [R2] y muévete para hacer una línea.
+  pt Com um bloco na mão, segure [R2] e ande para construir uma linha.
+Quick messages on a touch screen: tap [R3], [RSTICK], then [CROSS]
+  es Frases en pantalla táctil: toca [R3], [RSTICK] y luego [CROSS]
+  pt Frases em tela de toque: toque [R3], [RSTICK] e [CROSS]
+[SELECT] + [SQUARE] hide the display, for pictures and videos.
+  es [SELECT] + [SQUARE] oculta los datos, para fotos y vídeos.
+  pt [SELECT] + [SQUARE] esconde as informações, para fotos e vídeos.
+For servers: [DPAD_DOWN] is a PC's E key, [SELECT] + [R1] is V.
+  es Para servidores: [DPAD_DOWN] es la tecla E de un PC, y [SELECT] + [R1] es V.
+  pt Para servidores: [DPAD_DOWN] é a tecla E de um PC, e [SELECT] + [R1] é V.
 Game {0} ms, graphics {1} ms
   es Juego {0} ms, gráficos {1} ms
   pt Jogo {0} ms, gráficos {1} ms
@@ -622,9 +572,9 @@ Unpacking the map
 Preparing the map
   es Preparando el mapa
   pt Preparando o mapa
-Circle: cancel
-  es Círculo: cancelar
-  pt Círculo: cancelar
+[CIRCLE] cancel
+  es [CIRCLE] cancelar
+  pt [CIRCLE] cancelar
 The connection has ended.
   es La conexión ha terminado.
   pt A conexão terminou.
@@ -682,27 +632,27 @@ Spectators
 Spectator
   es Espectador
   pt Espectador
-Up / down: team   Left / right: gun
-  es Arriba / abajo: equipo   Izq. / der.: arma
-  pt Cima / baixo: time   Esq. / dir.: arma
-Cross: go   Circle: back
-  es X: entrar   Círculo: volver
-  pt X: entrar   Círculo: voltar
-Cross: go
-  es X: entrar
-  pt X: entrar
+[DPAD_UP_DOWN] team   [DPAD_LEFT_RIGHT] gun
+  es [DPAD_UP_DOWN] equipo   [DPAD_LEFT_RIGHT] arma
+  pt [DPAD_UP_DOWN] time   [DPAD_LEFT_RIGHT] arma
+[CROSS] go   [CIRCLE] back
+  es [CROSS] entrar   [CIRCLE] volver
+  pt [CROSS] entrar   [CIRCLE] voltar
+[CROSS] go
+  es [CROSS] entrar
+  pt [CROSS] entrar
 Watching: {0}
   es Mirando: {0}
   pt Assistindo: {0}
 Watching {0}
   es Mirando a {0}
   pt Assistindo {0}
-L1 / R1: watch a player   Start: join a team
-  es L1 / R1: mirar a un jugador   Start: unirse a un equipo
-  pt L1 / R1: assistir a um jogador   Start: entrar em um time
-Square: talk to all   Triangle: to your team   Circle: close
-  es Cuadrado: hablar a todos   Triángulo: al equipo   Círculo: cerrar
-  pt Quadrado: falar a todos   Triângulo: ao time   Círculo: fechar
+[L1][R1] watch a player   [START] join a team
+  es [L1][R1] mirar a un jugador   [START] unirse a un equipo
+  pt [L1][R1] assistir a um jogador   [START] entrar em um time
+[SQUARE] talk to all   [TRIANGLE] to your team   [CIRCLE] close
+  es [SQUARE] hablar a todos   [TRIANGLE] al equipo   [CIRCLE] cerrar
+  pt [SQUARE] falar a todos   [TRIANGLE] ao time   [CIRCLE] fechar
 Compass and team
   es Brújula y equipo
   pt Bússola e time
@@ -751,18 +701,18 @@ Day
 Night
   es Noche
   pt Noite
-It is night. D-pad right: flashlight
-  es Es de noche. Cruceta derecha: linterna
-  pt É noite. Direcional direita: lanterna
-Up: chat log
-  es Arriba: mensajes
-  pt Cima: mensagens
+It is night. Flashlight: [DPAD_RIGHT]
+  es Es de noche. Linterna: [DPAD_RIGHT]
+  pt É noite. Lanterna: [DPAD_RIGHT]
+[DPAD_UP] chat log
+  es [DPAD_UP] mensajes
+  pt [DPAD_UP] mensagens
 Chat log
   es Mensajes
   pt Mensagens
-Up / down: scroll   L1 / R1: a page   Square: answer   Circle: back
-  es Arriba / abajo: mover   L1 / R1: página   Cuadrado: hablar   Círculo: volver
-  pt Cima / baixo: mover   L1 / R1: página   Quadrado: falar   Círculo: voltar
+[DPAD_UP_DOWN] scroll   [L1][R1] a page   [SQUARE] answer   [CIRCLE] back
+  es [DPAD_UP_DOWN] mover   [L1][R1] página   [SQUARE] hablar   [CIRCLE] volver
+  pt [DPAD_UP_DOWN] mover   [L1][R1] página   [SQUARE] falar   [CIRCLE] voltar
 Say something
   es Di algo
   pt Diga algo
@@ -772,9 +722,9 @@ To everybody
 To your team
   es A tu equipo
   pt Ao seu time
-Cross: say it   Select: type instead
-  es X: decirlo   Select: escribir
-  pt X: dizer   Select: digitar
+[CROSS] say it   [SELECT] type instead
+  es [CROSS] decirlo   [SELECT] escribir
+  pt [CROSS] dizer   [SELECT] digitar
 Shift
   es Mayús.
   pt Maiúsc.
@@ -787,21 +737,21 @@ Delete
 Done
   es Listo
   pt Pronto
-Square: delete   R1: shift   Select: phrases   Start: done
-  es Cuadrado: borrar   R1: mayús.   Select: frases   Start: fin
-  pt Quadrado: apagar   R1: maiúsc.   Select: frases   Start: fim
-Square: delete   Triangle: space   R1: shift   Start: done
-  es Cuadrado: borrar   Triángulo: espacio   R1: mayús.   Start: fin
-  pt Quadrado: apagar   Triângulo: espaço   R1: maiúsc.   Start: fim
-L1 / R1: more
-  es L1 / R1: más
-  pt L1 / R1: mais
-Cross: say it   Circle: close   L1 / R1: more
-  es X: decirlo   Círculo: cerrar   L1 / R1: más
-  pt X: dizer   Círculo: fechar   L1 / R1: mais
-Cross: say it   Circle: close
-  es X: decirlo   Círculo: cerrar
-  pt X: dizer   Círculo: fechar
+[SQUARE] delete   [R1] shift   [SELECT] phrases   [START] done
+  es [SQUARE] borrar   [R1] mayús.   [SELECT] frases   [START] fin
+  pt [SQUARE] apagar   [R1] maiúsc.   [SELECT] frases   [START] fim
+[SQUARE] delete   [TRIANGLE] space   [R1] shift   [START] done
+  es [SQUARE] borrar   [TRIANGLE] espacio   [R1] mayús.   [START] fin
+  pt [SQUARE] apagar   [TRIANGLE] espaço   [R1] maiúsc.   [START] fim
+[L1][R1] more
+  es [L1][R1] más
+  pt [L1][R1] mais
+[CROSS] say it   [CIRCLE] close   [L1][R1] more
+  es [CROSS] decirlo   [CIRCLE] cerrar   [L1][R1] más
+  pt [CROSS] dizer   [CIRCLE] fechar   [L1][R1] mais
+[CROSS] say it   [CIRCLE] close
+  es [CROSS] decirlo   [CIRCLE] cerrar
+  pt [CROSS] dizer   [CIRCLE] fechar
 This server does not offer a quick menu.
   es Este servidor no ofrece un menú rápido.
   pt Este servidor não oferece um menu rápido.

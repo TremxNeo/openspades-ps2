@@ -161,16 +161,17 @@ $(BUILD)/%.o: $(BUILD)/%.c
 endif
 endif
 
-$(GEN): tools/make_assets.py $(PAK)
+BUTTONS := tools/button_icons.py src/button_icons.h
+$(GEN): tools/make_assets.py $(BUTTONS) $(PAK)
 	@mkdir -p $(dir $@)
-	python3 tools/make_assets.py --resources $(RES) --pak $(PAK) \
-	  --adpenc $(PS2SDK)/bin/adpenc --out $(dir $@)
+	python3 -B tools/make_assets.py --resources $(RES) --pak $(PAK) \
+	  --adpenc $(PS2SDK)/bin/adpenc --buttons src/button_icons.h --out $(dir $@)
 
 TEXTS := $(BUILD)/gen/translations_gen.h
 $(BUILD)/port/language.o $(BUILD)/host-obj/port/language.o: $(TEXTS)
-$(TEXTS): tools/make_translations.py translations.txt
+$(TEXTS): tools/make_translations.py translations.txt $(BUTTONS)
 	@mkdir -p $(dir $@)
-	python3 tools/make_translations.py translations.txt $@
+	python3 -B tools/make_translations.py translations.txt src/button_icons.h $@
 
 $(PAK):
 	@echo "$(PAK) is missing: run ./downloadpak.sh in Resources/ first" >&2

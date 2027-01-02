@@ -8,6 +8,7 @@
 #include <new>
 #include <vector>
 
+#include "button_icons.h"
 #include "language.h"
 #include "ui.h"
 
@@ -141,8 +142,7 @@ namespace ps2 {
 		DrawText(gfx, x, Top + 40.f,
 		         Say("Small map: {0}", Tr(smallMap[static_cast<int>(settings.smallMap)])).c_str(),
 		         white);
-		DrawText(gfx, x, Top + 58.f, Tr("D-pad left / right"), grey);
-		DrawText(gfx, x, Top + Height - 36.f, Tr("D-pad up"), grey);
-		DrawText(gfx, x, Top + Height - 18.f, Tr("closes the map"), grey);
+		DrawText(gfx, x, Top + 58.f, Tr(ICON_DPAD_LEFT_RIGHT " change it"), grey);
+		DrawText(gfx, x, Top + Height - 18.f, Tr(ICON_DPAD_UP " close"), grey);
 	}
 } // namespace ps2

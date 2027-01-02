@@ -2,6 +2,7 @@
 #include "menu.h"
 
 #include <algorithm>
+#include "button_icons.h"
 #include "language.h"
 
 namespace ps2 {
@@ -144,7 +145,7 @@ namespace ps2 {
 				case Tongue: return LanguageNames[s.language];
 				case Assist: return Tr(Settings::AssistNames[s.assist]);
 				case LookUpDown: return Tr(s.invertLook ? "Inverted" : "Normal");
-				case Crouch: return Tr(s.holdToCrouch ? "Hold Circle" : "Press Circle");
+				case Crouch: return Tr(s.holdToCrouch ? "Hold " ICON_CIRCLE : "Press " ICON_CIRCLE);
 				case Speed: return onOff(s.showSpeed);
 				case Damage: return onOff(s.damageNumbers);
 				case Walls: return Tr(s.echo ? "Change sounds" : "Off");
@@ -306,7 +307,8 @@ namespace ps2 {
 			const std::string left = Say("Going back in {0} seconds",
 			                             std::to_string(static_cast<int>(confirmTime) + 1));
 			const char *const lines[3] = {Tr("Can you see this well?"),
-			                              Tr("Cross: keep it   Circle: go back"), left.c_str()};
+			                              Tr(ICON_CROSS " keep it   " ICON_CIRCLE " go back"),
+			                              left.c_str()};
 			gfx.Rect(ViewW * 0.5f - 160.f, ViewH * 0.5f - 46.f, 320.f, 92.f, Panel);
 			for (int i = 0; i < 3; i++)
 				DrawTextCentered(gfx, ViewW * 0.5f, ViewH * 0.5f - 34.f + i * 26.f, lines[i],
@@ -323,8 +325,9 @@ namespace ps2 {
 		for (const Item *i = shown.items; *i != End; i++)
 			height += *i == Gap ? RowHeight * 0.5f : RowHeight;
 		const char *const hint =
-		  Tr(context == Context::Title ? "L1 / R1: page   Cross: change   Circle: back"
-		                               : "L1 / R1: page   Cross: change   Start: close");
+		  Tr(context == Context::Title
+		       ? ICON_L1 ICON_R1 " page   " ICON_CROSS " change   " ICON_CIRCLE " back"
+		       : ICON_L1 ICON_R1 " page   " ICON_CROSS " change   " ICON_START " close");
 		// some languages need longer words
 		float valueX = Left + 146.f, headerWidth = 0.f;
 		for (const Item *i = shown.items; *i != End; i++)

@@ -132,7 +132,7 @@ they do: E copies a colour, and V walks quietly. Here, D-pad down is E, or Squar
 block in your hands. V is Select + R1. On servers with piqueserver's `markers.py`, twice V,
 which is holding Select and pressing R1 twice, shows your team on their maps where you look.
 Moving the left stick never does that by accident. When the server's texts name such a key,
-the game writes the PS2's button there instead.
+the game shows a picture of the PS2's button there instead.
 
 **Quick messages**: hold R3, point at one with the right stick, and let go of R3. L1 and R1
 turn to the next ring. They go to your team, unless you look at somebody: then it is
@@ -297,6 +297,8 @@ Written for the PS2, in `ps2/src/`:
 - `grass.cpp`: where grass grows, and the blades, which VU0 bends in the wind.
 - `language.cpp`, `translations.txt`: the menus in other languages. To correct one, or to add
   another, change that file. `tools/make_translations.py` makes a table of it.
+- `button_icons.h`: the pictures of the controller's buttons in all texts. They are letters
+  for the game, and `tools/button_icons.py` draws them.
 - `clouds.cpp`: the clouds. VU1 draws them like the models of players.
 - `controls_screen.cpp`: the drawing of the controller.
 - `flashlights.cpp`: the flashlights of others. Rays in a cone find what they shine on, and

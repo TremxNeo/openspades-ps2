@@ -16,6 +16,7 @@
 #include <Client/Player.h>
 #include <Client/Weapon.h>
 
+#include "button_icons.h"
 #include "language.h"
 
 using spades::Handle;
@@ -37,7 +38,7 @@ namespace ps2 {
 	namespace {
 		constexpr float Pi = static_cast<float>(M_PI);
 		constexpr float MaxPitch = 1.5f; // about 86 degrees
-		constexpr const char *NightNotice = "It is night. D-pad right: flashlight";
+		constexpr const char *NightNotice = "It is night. Flashlight: " ICON_DPAD_RIGHT;
 
 		SoundParam Volume(float volume, float referenceDistance = 1.f) {
 			SoundParam param;
